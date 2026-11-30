@@ -119,13 +119,18 @@ checkout does not consume the quota.
 The limit is enforced in four places:
 
 - `PaymentLinkForm::generatePaymentLink()` throws a validation error.
-- `pages::pay.show::mount()` renders the "cannot be processed" notice instead
-  of redirecting to Stripe.
+- `pages::pay.show::mount()` renders the "cannot be processed" notice with the
+  monthly payment limit instead of redirecting to Stripe.
 - `pages::handle.show` hides the pay button and `checkout()` refuses to run.
 - `pages::payments` disables the generate button and shows the counter.
+- `pages::handle.book::mount()` shows the "Bookings paused" page when the
+  monthly booking allowance is the only blocker.
 
-Clients see a generic message, never the photographer's billing state:
-`Payment cannot be processed at the moment. Please contact us.`
+When the quota is exhausted, the payment link explains that the photographer
+has reached the monthly payment limit included in their plan. The public
+booking page does the same for the monthly booking allowance (see
+`docs/bookings.md`). Neither page exposes storage, revenue or subscription
+details.
 
 ## Camera uploads and the storage wall
 

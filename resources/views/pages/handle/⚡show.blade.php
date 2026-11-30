@@ -4,7 +4,9 @@ use App\Models\Team;
 use App\Services\Booking\BookingPageGate;
 use App\Services\FakePaymentService;
 use App\Services\PaymentPlanLimitService;
+use App\Support\Countries;
 use Facades\App\Services\StripeConnectService;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
@@ -29,6 +31,22 @@ class extends Component
     public $amount;
 
     public $description;
+
+    public bool $needsInvoice = false;
+
+    public string $legalName = '';
+
+    public string $taxId = '';
+
+    public string $address = '';
+
+    public string $city = '';
+
+    public string $state = '';
+
+    public string $postalCode = '';
+
+    public string $country = '';
 
     /**
      * The photographer used up the monthly payment quota. The public profile
@@ -80,13 +98,15 @@ class extends Component
         $this->validate([
             'amount' => 'required|integer|min:1',
             'description' => 'required|string|max:255',
+            ...$this->invoiceRules(),
         ]);
 
         if (FakePaymentService::enabled()) {
             app(FakePaymentService::class)->createPayment(
                 $this->team,
                 $this->amount * 100,
-                $this->description
+                $this->description,
+                ['invoice' => $this->invoiceCustomerData()],
             );
 
             return redirect()->route('handle.pay.success', [
@@ -101,9 +121,62 @@ class extends Component
             route('handle.pay.cancel', ['handle' => $this->team->handle]),
             $this->amount * 100,
             $this->description,
+            $this->invoiceMetadata(),
         );
 
         return redirect()->away($checkoutUrl);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function invoiceRules(): array
+    {
+        return [
+            'needsInvoice' => ['boolean'],
+            'legalName' => [$this->needsInvoice ? 'required' : 'nullable', 'string', 'max:255'],
+            'taxId' => [$this->needsInvoice ? 'required' : 'nullable', 'string', 'max:32'],
+            'address' => [$this->needsInvoice ? 'required' : 'nullable', 'string', 'max:255'],
+            'city' => [$this->needsInvoice ? 'required' : 'nullable', 'string', 'max:120'],
+            'state' => ['nullable', 'string', 'max:120'],
+            'postalCode' => [$this->needsInvoice ? 'required' : 'nullable', 'string', 'max:20'],
+            'country' => [
+                $this->needsInvoice ? 'required' : 'nullable',
+                'string',
+                'size:2',
+                Rule::in(array_keys(Countries::options())),
+            ],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function invoiceMetadata(): array
+    {
+        if (! $this->needsInvoice) {
+            return [];
+        }
+
+        return array_filter([
+            'invoice_legal_name' => trim($this->legalName),
+            'invoice_tax_id' => strtoupper(trim($this->taxId)),
+            'invoice_address' => trim($this->address),
+            'invoice_city' => trim($this->city),
+            'invoice_state' => trim($this->state),
+            'invoice_postal_code' => trim($this->postalCode),
+            'invoice_country' => strtoupper(trim($this->country)),
+        ], fn (string $value): bool => $value !== '');
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function invoiceCustomerData(): array
+    {
+        return collect($this->invoiceMetadata())
+            ->mapWithKeys(fn (string $value, string $key): array => [str_replace('invoice_', '', $key) => $value])
+            ->all();
     }
 }; ?>
 
@@ -203,6 +276,7 @@ class extends Component
                 </div>
                 <x-ts-input wire:model="amount" type="number" :label="__('Amount (in :currency)', ['currency' => strtoupper($team->stripe_currency ?? 'EUR')])" required />
                 <x-ts-input wire:model="description" :label="__('Note or Description')" type="text" required />
+                <x-invoice-details-fields :open="$needsInvoice" />
                 <div class="flex">
                     <x-ts-spacer />
                     <x-ts-button type="submit" variant="primary">{{ __('Continue to Payment') }}</x-ts-button>

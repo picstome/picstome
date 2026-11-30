@@ -39,9 +39,19 @@ class BookingConfirmed extends Notification
         $startsAt = $booking->starts_at->setTimezone($timezone);
         $endsAt = $booking->ends_at->setTimezone($timezone);
 
-        $paidNow = $booking->payment_kind === PaymentKind::Deposit
-            ? $booking->deposit_amount
-            : $booking->total_amount;
+        $payment = $booking->payments()
+            ->whereIn('payment_kind', [PaymentKind::Full->value, PaymentKind::Deposit->value])
+            ->latest('id')
+            ->first();
+
+        $isPaid = $payment !== null;
+        $paidNow = $isPaid
+            ? match ($booking->payment_kind) {
+                PaymentKind::Deposit => $booking->deposit_amount,
+                PaymentKind::Full, PaymentKind::Balance => $booking->total_amount,
+                default => 0,
+            }
+        : 0;
         $pending = max(0, $booking->total_amount - $paidNow);
 
         $mail = (new MailMessage)
@@ -51,8 +61,11 @@ class BookingConfirmed extends Notification
             ->line($this->row(__('Session'), $booking->product_name))
             ->line($this->row(__('Date'), $startsAt->isoFormat('LL')))
             ->line($this->row(__('Time'), $startsAt->format('H:i').' - '.$endsAt->format('H:i')))
-            ->line($this->row(__('Total'), $this->money($booking->total_amount)))
-            ->line($this->row(__('Paid now'), $this->money($paidNow)));
+            ->line($this->row(__('Total'), $this->money($booking->total_amount)));
+
+        if ($isPaid) {
+            $mail->line($this->row(__('Paid now'), $this->money($paidNow)));
+        }
 
         if ($pending > 0) {
             $mail->line($this->row(__('Pending'), $this->money($pending)));

@@ -75,6 +75,23 @@ it('hides the booking section from the biolink by default', function () {
         ->assertDontSee('Book a session');
 });
 
+it('explains the monthly booking limit instead of showing a 404', function () {
+    $this->team->update(['monthly_payment_limit' => 1]);
+
+    Booking::factory()->for($this->team)->create([
+        'status' => BookingStatus::Confirmed,
+        'source' => 'public',
+        'starts_at' => CarbonImmutable::parse('2026-06-01 09:00', 'Europe/Madrid'),
+        'ends_at' => CarbonImmutable::parse('2026-06-01 10:00', 'Europe/Madrid'),
+        'created_at' => now(),
+    ]);
+
+    get('/@'.$this->team->handle.'/book')
+        ->assertSuccessful()
+        ->assertSee('Not accepting bookings right now')
+        ->assertSee('monthly booking limit of 1');
+});
+
 it('opens the public booking page', function () {
     Livewire::test('pages::handle.book', ['handle' => $this->team->handle])
         ->assertSet('step', 'datetime')
@@ -188,4 +205,46 @@ it('keeps the booking pending when only Bizum is available', function () {
 
     Notification::assertSentOnDemand(BookingPendingBizum::class);
     Notification::assertSentTo($this->user, BookingPendingBizumForPhotographer::class);
+});
+
+it('stores the invoice details the client enters before paying', function () {
+    Livewire::test('pages::handle.book', ['handle' => $this->team->handle])
+        ->call('selectDate', '2026-06-01')
+        ->call('selectSlot', '09:00')
+        ->call('continueToDetails')
+        ->set('form.name', 'Ana Torres')
+        ->set('form.email', 'ana@example.com')
+        ->set('form.needsInvoice', true)
+        ->set('form.legalName', 'Ana Torres Studio SL')
+        ->set('form.taxId', 'b12345678')
+        ->set('form.address', 'Calle Mayor 1')
+        ->set('form.city', 'Madrid')
+        ->set('form.postalCode', '28013')
+        ->set('form.country', 'ES')
+        ->set('form.acceptedPolicy', true)
+        ->call('submitDetails')
+        ->assertHasNoErrors()
+        ->assertSet('step', 'payment');
+
+    $customer = Customer::query()->where('email', 'ana@example.com')->sole();
+
+    expect($customer->legal_name)->toBe('Ana Torres Studio SL')
+        ->and($customer->tax_id)->toBe('B12345678')
+        ->and($customer->address)->toBe('Calle Mayor 1')
+        ->and($customer->city)->toBe('Madrid')
+        ->and($customer->postal_code)->toBe('28013')
+        ->and($customer->country)->toBe('ES');
+});
+
+it('requires the fiscal fields when the client asks for an invoice', function () {
+    Livewire::test('pages::handle.book', ['handle' => $this->team->handle])
+        ->call('selectDate', '2026-06-01')
+        ->call('selectSlot', '09:00')
+        ->call('continueToDetails')
+        ->set('form.name', 'Ana Torres')
+        ->set('form.email', 'ana@example.com')
+        ->set('form.needsInvoice', true)
+        ->set('form.acceptedPolicy', true)
+        ->call('submitDetails')
+        ->assertHasErrors(['form.legalName', 'form.taxId', 'form.address', 'form.city', 'form.postalCode', 'form.country']);
 });

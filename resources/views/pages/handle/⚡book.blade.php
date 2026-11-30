@@ -53,6 +53,10 @@ class extends Component
 
     public ?int $bookingId = null;
 
+    public bool $bookingUnavailable = false;
+
+    public ?int $monthlyBookingLimit = null;
+
     /**
      * Availability per month, cached across Livewire requests so clicking a
      * day does not recompute the whole month.
@@ -74,7 +78,16 @@ class extends Component
         $this->month = $today->format('Y-m');
         $this->date = $today->toDateString();
 
-        abort_unless($this->isBookable(), 404);
+        if (! $this->isBookable()) {
+            if (app(BookingPageGate::class)->isBlockedByPlanLimit($this->team)) {
+                $this->bookingUnavailable = true;
+                $this->monthlyBookingLimit = (int) $this->team->monthly_payment_limit;
+
+                return;
+            }
+
+            abort(404);
+        }
 
         if ($productUlid !== null) {
             $this->product = $this->team->products()->active()->where('ulid', $productUlid)->firstOrFail();
@@ -312,6 +325,13 @@ class extends Component
                     'email' => $this->form->email,
                     'phone' => $this->form->phone !== '' ? $this->form->phone : null,
                     'notes' => $this->form->notes !== '' ? $this->form->notes : null,
+                    'legal_name' => $this->form->needsInvoice ? $this->form->legalName : null,
+                    'tax_id' => $this->form->needsInvoice ? $this->form->taxId : null,
+                    'address' => $this->form->needsInvoice ? $this->form->address : null,
+                    'city' => $this->form->needsInvoice ? $this->form->city : null,
+                    'state' => $this->form->needsInvoice ? $this->form->state : null,
+                    'postal_code' => $this->form->needsInvoice ? $this->form->postalCode : null,
+                    'country' => $this->form->needsInvoice ? $this->form->country : null,
                 ],
                 PaymentMethod::Card,
                 $this->settings->cancellation_policy,
@@ -492,6 +512,35 @@ class extends Component
 }; ?>
 
 <div class="mx-auto w-full max-w-3xl px-4 py-10">
+    @if ($bookingUnavailable)
+        <x-ts-card class="text-center">
+            <div class="flex flex-col items-center">
+                <span class="bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300 flex size-16 items-center justify-center rounded-2xl">
+                    <x-icon name="calendar-days" class="size-8" />
+                </span>
+
+                <x-ts-badge color="amber" size="sm" class="mt-5">{{ __('Bookings paused') }}</x-ts-badge>
+
+                <x-ts-heading size="xl" level="1" class="text-brand-ink dark:text-brand-cream mt-4 font-semibold">
+                    {{ __('Not accepting bookings right now') }}
+                </x-ts-heading>
+
+                <x-ts-text class="text-brand-ink/70 dark:text-brand-sage/80 mt-2 max-w-lg">
+                    {{ __('This photographer has reached the monthly booking limit of :limit included in their plan.', ['limit' => $monthlyBookingLimit]) }}
+                </x-ts-text>
+
+                <x-ts-text class="text-brand-ink/70 dark:text-brand-sage/80 mt-2 max-w-lg">
+                    {{ __('Please try again next month or contact the photographer directly to arrange a session.') }}
+                </x-ts-text>
+
+                <div class="mt-7 flex flex-wrap items-center justify-center gap-2">
+                    <x-ts-button :href="route('handle.show', ['handle' => $team->handle])" variant="primary" wire:navigate>
+                        {{ __('Back to profile') }}
+                    </x-ts-button>
+                </div>
+            </div>
+        </x-ts-card>
+    @else
     <div class="mb-8 text-center">
         @if ($team->brand_logo_icon_url)
             <img src="{{ $team->brand_logo_icon_url.'&w=192&h=192' }}" class="mx-auto mb-4 size-20 rounded" alt="{{ $team->name }}" />
@@ -661,6 +710,8 @@ class extends Component
                     <x-ts-input wire:model="form.notes" :label="__('Anything we should know?')" />
                 </div>
 
+                <x-invoice-details-fields prefix="form" :open="$form->needsInvoice" />
+
                 @if ($form->hasPolicy)
                     <div class="mt-5 rounded-lg bg-zinc-50 p-4 text-sm text-zinc-600 dark:bg-white/5 dark:text-zinc-300">
                         <p class="mb-2 font-semibold">{{ __('Cancellation policy') }}</p>
@@ -803,5 +854,6 @@ class extends Component
                 </x-ts-callout>
             </div>
         </x-ts-card>
+    @endif
     @endif
 </div>

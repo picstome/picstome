@@ -9,6 +9,7 @@ use App\Livewire\Forms\ManualBookingForm;
 use App\Models\Booking;
 use App\Models\BookingSetting;
 use App\Models\CalendarBlock;
+use App\Models\Product;
 use App\Models\Team;
 use App\Services\Booking\AvailabilityService;
 use App\Services\Booking\BookingFulfilmentService;
@@ -42,6 +43,8 @@ new class extends Component
     public ?int $selectedBookingId = null;
 
     public ?int $pendingCancelId = null;
+
+    public ?int $pendingDeleteId = null;
 
     public string $cancelReason = '';
 
@@ -281,6 +284,14 @@ new class extends Component
     public function products()
     {
         return $this->team->products()->active()->orderBy('sort_order')->orderBy('name')->get();
+    }
+
+    #[Computed]
+    public function manualProduct(): ?Product
+    {
+        return $this->products->first(
+            fn (Product $product): bool => $product->id === (int) $this->manualForm->product_id,
+        );
     }
 
     /**
@@ -546,6 +557,40 @@ new class extends Component
         $this->closeModal('booking-detail');
 
         $this->toast()->success(__('Booking cancelled.'))->send();
+    }
+
+    public function requestBookingDelete(int $bookingId): void
+    {
+        $this->pendingDeleteId = $bookingId;
+
+        $this->openModal('delete-booking');
+    }
+
+    /**
+     * Cancelled bookings are history: deleting one only removes the record
+     * from the panel. Its payments stay in the database with no booking.
+     */
+    public function deleteBooking(): void
+    {
+        if ($this->pendingDeleteId === null) {
+            return;
+        }
+
+        $booking = $this->team->bookings()
+            ->where('status', BookingStatus::Cancelled)
+            ->findOrFail($this->pendingDeleteId);
+
+        $booking->delete();
+
+        $this->pendingDeleteId = null;
+        $this->selectedBookingId = null;
+
+        $this->refreshCalendar();
+
+        $this->closeModal('delete-booking');
+        $this->closeModal('booking-detail');
+
+        $this->toast()->success(__('Booking deleted.'))->send();
     }
 
     public function formatAmount(int $minorUnits, string $currency): string
@@ -938,6 +983,36 @@ new class extends Component
                 <x-ts-input wire:model="manualForm.notes" :label="__('Notes')" />
             </div>
 
+            <div class="space-y-4 rounded-lg border border-zinc-200 p-4 dark:border-white/10">
+                <x-ts-heading size="sm">{{ __('Payment') }}</x-ts-heading>
+
+                <x-ts-select wire:model.live="manualForm.payment_status" :label="__('Payment status')">
+                    <x-ts-select-option value="unpaid">{{ __('Not paid yet') }}</x-ts-select-option>
+                    <x-ts-select-option value="deposit">{{ __('Deposit paid') }}</x-ts-select-option>
+                    <x-ts-select-option value="full">{{ __('Fully paid') }}</x-ts-select-option>
+                </x-ts-select>
+
+                @if ($manualForm->payment_status === 'deposit')
+                    <div>
+                        <x-ts-input
+                            wire:model="manualForm.amount_paid"
+                            type="number"
+                            step="0.01"
+                            min="0.01"
+                            :label="__('Amount paid')"
+                            :description="$this->manualProduct ? __('Deposit configured for this product: :amount', ['amount' => $this->formatAmount($this->manualProduct->depositAmount(BookingSetting::forTeam($this->team)), $this->manualProduct->currency)]) : null"
+                        />
+                        @error('manualForm.amount_paid')
+                            <p class="mt-1 text-sm text-red-600 dark:text-red-400">{{ $message }}</p>
+                        @enderror
+                    </div>
+                @elseif ($manualForm->payment_status === 'full')
+                    <x-ts-text variant="subtle" size="sm">
+                        {{ __('The full amount of the booking will be recorded as paid.') }}
+                    </x-ts-text>
+                @endif
+            </div>
+
             <div class="flex items-center gap-3">
                 <x-ts-spacer />
                 <x-ts-button type="button" variant="secondary" wire:click="closeModal('manual-booking')">
@@ -1072,6 +1147,10 @@ new class extends Component
                     <x-ts-button type="button" variant="secondary" wire:click="requestCancel({{ $booking->id }})">
                         {{ __('Cancel booking') }}
                     </x-ts-button>
+                @elseif ($booking->status === \App\Enums\BookingStatus::Cancelled)
+                    <x-ts-button type="button" variant="danger" wire:click="requestBookingDelete({{ $booking->id }})">
+                        {{ __('Delete booking') }}
+                    </x-ts-button>
                 @endif
             </div>
         @endif
@@ -1098,6 +1177,24 @@ new class extends Component
                 </x-ts-button>
                 <x-ts-button type="button" variant="danger" wire:click="cancelBooking">
                     {{ __('Cancel booking') }}
+                </x-ts-button>
+            </div>
+        </div>
+    </x-ts-modal>
+
+    <x-ts-modal name="delete-booking" class="w-full sm:max-w-md">
+        <div class="space-y-4">
+            <x-ts-heading size="lg">{{ __('Delete booking') }}</x-ts-heading>
+            <x-ts-text>
+                {{ __('This action cannot be undone. The booking will disappear from the panel.') }}
+            </x-ts-text>
+            <div class="flex items-center gap-3">
+                <x-ts-spacer />
+                <x-ts-button type="button" variant="secondary" wire:click="closeModal('delete-booking')">
+                    {{ __('Cancel') }}
+                </x-ts-button>
+                <x-ts-button type="button" variant="danger" wire:click="deleteBooking">
+                    {{ __('Delete permanently') }}
                 </x-ts-button>
             </div>
         </div>

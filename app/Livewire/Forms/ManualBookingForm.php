@@ -2,10 +2,12 @@
 
 namespace App\Livewire\Forms;
 
+use App\Enums\PaymentKind;
 use App\Models\Booking;
 use App\Models\Team;
 use App\Services\Booking\BookingService;
 use Carbon\CarbonImmutable;
+use Illuminate\Validation\Rule;
 use Livewire\Form;
 
 /**
@@ -30,6 +32,11 @@ class ManualBookingForm extends Form
 
     public string $notes = '';
 
+    /** unpaid | deposit | full */
+    public string $payment_status = 'unpaid';
+
+    public string $amount_paid = '';
+
     /**
      * @return array<string, mixed>
      */
@@ -43,6 +50,8 @@ class ManualBookingForm extends Form
             'email' => ['required', 'email', 'max:255'],
             'phone' => ['nullable', 'string', 'max:50'],
             'notes' => ['nullable', 'string', 'max:2000'],
+            'payment_status' => ['required', Rule::in(['unpaid', 'deposit', 'full'])],
+            'amount_paid' => ['nullable', 'numeric', 'min:0.01'],
         ];
     }
 
@@ -58,7 +67,19 @@ class ManualBookingForm extends Form
 
         $product = $team->products()->active()->findOrFail((int) $this->product_id);
 
+        if ($this->payment_status === 'deposit') {
+            $this->validate([
+                'amount_paid' => ['required', 'numeric', 'min:0.01', 'max:'.($product->price / 100)],
+            ]);
+        }
+
         $startsAt = CarbonImmutable::parse($this->date.' '.$this->start_time, $timezone);
+
+        $paymentKind = match ($this->payment_status) {
+            'deposit' => PaymentKind::Deposit,
+            'full' => PaymentKind::Full,
+            default => null,
+        };
 
         return $service->createManual(
             $team,
@@ -70,6 +91,10 @@ class ManualBookingForm extends Form
                 'phone' => $this->phone !== '' ? $this->phone : null,
             ],
             $this->notes !== '' ? $this->notes : null,
+            $paymentKind,
+            $paymentKind === PaymentKind::Deposit
+                ? (int) round((float) $this->amount_paid * 100)
+                : null,
         );
     }
 
@@ -77,6 +102,7 @@ class ManualBookingForm extends Form
     {
         $this->reset([
             'product_id', 'date', 'start_time', 'name', 'email', 'phone', 'notes',
+            'payment_status', 'amount_paid',
         ]);
 
         $this->resetErrorBag();

@@ -11,8 +11,6 @@ use App\Models\BookingSetting;
 use App\Models\InvoiceSetting;
 use App\Models\Payment;
 use App\Models\Photoshoot;
-use App\Notifications\BookingConfirmed;
-use App\Notifications\BookingPaid;
 use App\Notifications\BookingPendingBizum;
 use App\Notifications\BookingPendingBizumForPhotographer;
 use App\Services\BizumReference;
@@ -32,7 +30,10 @@ use Illuminate\Support\Facades\Notification;
  */
 class BookingFulfilmentService
 {
-    public function __construct(private readonly InvoiceFromPaymentService $invoices) {}
+    public function __construct(
+        private readonly InvoiceFromPaymentService $invoices,
+        private readonly BookingNotifier $notifier,
+    ) {}
 
     /**
      * Record the money and confirm the booking.
@@ -55,9 +56,11 @@ class BookingFulfilmentService
                 return $existing;
             }
 
-            $amount = $kind === PaymentKind::Deposit
-                ? $booking->deposit_amount
-                : $booking->total_amount;
+            $amount = match ($kind) {
+                PaymentKind::Deposit => $booking->deposit_amount,
+                PaymentKind::Balance => $booking->balance_amount,
+                PaymentKind::Full => $booking->total_amount,
+            };
 
             $payment = $booking->team->payments()->create([
                 'booking_id' => $booking->id,
@@ -94,7 +97,7 @@ class BookingFulfilmentService
 
         $this->createInvoiceDraft($payment);
 
-        $this->notifyConfirmed($booking->fresh());
+        $this->notifier->confirmed($booking->fresh());
 
         return $payment;
     }
@@ -159,9 +162,13 @@ class BookingFulfilmentService
                 return;
             }
 
-            $invoice = $this->invoices->createFromPayment($payment);
+            $invoice = match ($payment->payment_kind) {
+                PaymentKind::Deposit => $this->invoices->createFromBookingDeposit($payment),
+                PaymentKind::Balance => $this->invoices->linkBalancePayment($payment),
+                default => $this->invoices->createFromPayment($payment),
+            };
 
-            if ($this->shouldAutoIssue($payment)) {
+            if ($invoice !== null && $payment->payment_kind !== PaymentKind::Balance && $this->shouldAutoIssue($payment)) {
                 app(InvoiceIssuanceService::class)->issue($invoice);
             }
         } catch (\Throwable $exception) {
@@ -188,21 +195,5 @@ class BookingFulfilmentService
             ['team_id' => $payment->team_id],
             config('invoices.defaults'),
         )->hasCompleteIssuerData();
-    }
-
-    private function notifyConfirmed(Booking $booking): void
-    {
-        Notification::route('mail', $booking->customer_email)
-            ->notify(new BookingConfirmed($booking));
-
-        $owner = $booking->team->owner;
-
-        if ($owner === null) {
-            Log::warning('Booking has no owner to notify', ['booking' => $booking->ulid]);
-
-            return;
-        }
-
-        $owner->notify(new BookingPaid($booking));
     }
 }

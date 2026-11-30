@@ -63,7 +63,7 @@ class PaymentLinkService
         $email = $customerDetails['email'] ?? null;
         $phone = $customerDetails['phone'] ?? null;
 
-        $customer = $this->customer($team, $name, $email, $phone);
+        $customer = $this->customer($team, $name, $email, $phone, $this->invoiceDetails($metadata));
         $photoshoot = $this->photoshoot($team, $metadata, $customer, $description, $name);
 
         $payment = $team->payments()->create([
@@ -199,7 +199,13 @@ class PaymentLinkService
             return $payment;
         }
 
-        $customer = $this->customer($payment->team, $payment->customer_name, $payment->customer_email, $payment->customer_phone);
+        $customer = $this->customer(
+            $payment->team,
+            $payment->customer_name,
+            $payment->customer_email,
+            $payment->customer_phone,
+            $this->invoiceDetails($payment->metadata ?? []),
+        );
         $photoshoot = null;
 
         if ($payment->photoshoot_id === null && $this->usesBookingMetadata($payment->metadata ?? [])) {
@@ -262,18 +268,23 @@ class PaymentLinkService
             ]);
     }
 
-    private function customer(Team $team, ?string $name, ?string $email, ?string $phone = null): Customer
+    /**
+     * @param  array<string, string|null>  $invoice
+     */
+    private function customer(Team $team, ?string $name, ?string $email, ?string $phone = null, array $invoice = []): Customer
     {
+        $invoice = $this->normalizedInvoice($invoice);
+
         if (blank($email)) {
-            return $team->customers()->create([
+            return $team->customers()->create(array_merge([
                 'name' => $name ?: __('Customer'),
                 'phone' => $phone,
-            ]);
+            ], $invoice));
         }
 
         $customer = $team->customers()->firstOrCreate(
             ['email' => $email],
-            ['name' => $name ?: $email, 'phone' => $phone],
+            array_merge(['name' => $name ?: $email, 'phone' => $phone], $invoice),
         );
 
         $updates = [];
@@ -286,11 +297,55 @@ class PaymentLinkService
             $updates['phone'] = $phone;
         }
 
+        foreach ($invoice as $field => $value) {
+            if (filled($value) && $customer->{$field} !== $value) {
+                $updates[$field] = $value;
+            }
+        }
+
         if ($updates !== []) {
             $customer->update($updates);
         }
 
         return $customer;
+    }
+
+    /**
+     * Read the invoice details that the payment page stored in the metadata.
+     *
+     * @param  array<string, mixed>  $metadata
+     * @return array<string, string|null>
+     */
+    private function invoiceDetails(array $metadata): array
+    {
+        return [
+            'legal_name' => $metadata['invoice_legal_name'] ?? null,
+            'tax_id' => $metadata['invoice_tax_id'] ?? null,
+            'address' => $metadata['invoice_address'] ?? null,
+            'city' => $metadata['invoice_city'] ?? null,
+            'state' => $metadata['invoice_state'] ?? null,
+            'postal_code' => $metadata['invoice_postal_code'] ?? null,
+            'country' => $metadata['invoice_country'] ?? null,
+        ];
+    }
+
+    /**
+     * @param  array<string, string|null>  $invoice
+     * @return array<string, string>
+     */
+    private function normalizedInvoice(array $invoice): array
+    {
+        $values = array_filter($invoice, fn (?string $value): bool => filled($value));
+
+        if (isset($values['tax_id'])) {
+            $values['tax_id'] = strtoupper($values['tax_id']);
+        }
+
+        if (isset($values['country'])) {
+            $values['country'] = strtoupper($values['country']);
+        }
+
+        return $values;
     }
 
     /**
@@ -349,6 +404,7 @@ class PaymentLinkService
             $payment->customer_name,
             $payment->customer_email,
             $payment->customer_phone,
+            $this->invoiceDetails($payment->metadata ?? []),
         );
 
         return $this->booking($payment, $photoshoot, $payment->metadata ?? [], $customer);

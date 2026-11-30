@@ -202,3 +202,120 @@ it('keeps the invoice as a draft when auto issue is on but fiscal data is missin
     expect($invoice->status)->toBe(Invoice::STATUS_DRAFT)
         ->and($invoice->number)->toBeNull();
 });
+
+it('notifies the client and the photographer when a manual booking is created', function () {
+    $booking = app(BookingService::class)->createManual(
+        $this->team,
+        $this->product,
+        CarbonImmutable::parse('2026-06-01 11:00', 'Europe/Madrid'),
+        ['name' => 'Luis Ramos', 'email' => 'luis@example.com'],
+    );
+
+    expect($booking->status)->toBe(BookingStatus::Confirmed)
+        ->and($booking->source)->toBe('manual');
+
+    Notification::assertSentOnDemand(
+        BookingConfirmed::class,
+        fn (BookingConfirmed $notification, $channels, $notifiable): bool => $notifiable->routes['mail'] === 'luis@example.com'
+            && $notification->booking->is($booking),
+    );
+
+    Notification::assertSentTo($this->user, BookingPaid::class);
+
+    $clientBody = implode(' ', (new BookingConfirmed($booking))->toMail($this->user)->introLines);
+    $photographerBody = implode(' ', (new BookingPaid($booking))->toMail($this->user)->introLines);
+
+    expect($clientBody)->not->toContain('Paid now')
+        ->and($clientBody)->toContain('Pending')
+        ->and($photographerBody)->not->toContain('Paid now')
+        ->and($photographerBody)->toContain('Pending');
+});
+
+it('records a deposit on a manual booking', function () {
+    $booking = app(BookingService::class)->createManual(
+        $this->team,
+        $this->product,
+        CarbonImmutable::parse('2026-06-01 11:00', 'Europe/Madrid'),
+        ['name' => 'Luis Ramos', 'email' => 'luis@example.com'],
+        paymentKind: PaymentKind::Deposit,
+        paidAmount: 6000,
+    );
+
+    $payment = $booking->payments()->sole();
+    $invoice = $payment->invoice;
+
+    expect($booking->payment_kind)->toBe(PaymentKind::Deposit)
+        ->and($booking->deposit_amount)->toBe(6000)
+        ->and($booking->balance_amount)->toBe(14000)
+        ->and($payment->amount)->toBe(6000)
+        ->and($invoice->paidAmount())->toBe(60.0)
+        ->and($invoice->pendingAmount())->toBe(140.0);
+
+    Notification::assertSentOnDemand(BookingConfirmed::class);
+    Notification::assertSentTo($this->user, BookingPaid::class);
+
+    $clientBody = implode(' ', (new BookingConfirmed($booking))->toMail($this->user)->introLines);
+    $photographerBody = implode(' ', (new BookingPaid($booking))->toMail($this->user)->introLines);
+
+    expect($clientBody)->toContain('Paid now')
+        ->and($clientBody)->toContain('Pending')
+        ->and($photographerBody)->toContain('Paid now')
+        ->and($photographerBody)->toContain('Pending');
+});
+
+it('records a full payment on a manual booking', function () {
+    $booking = app(BookingService::class)->createManual(
+        $this->team,
+        $this->product,
+        CarbonImmutable::parse('2026-06-01 11:00', 'Europe/Madrid'),
+        ['name' => 'Luis Ramos', 'email' => 'luis@example.com'],
+        paymentKind: PaymentKind::Full,
+    );
+
+    $payment = $booking->payments()->sole();
+
+    expect($booking->payment_kind)->toBe(PaymentKind::Full)
+        ->and($payment->amount)->toBe(20000)
+        ->and($payment->invoice->isPaid())->toBeTrue();
+});
+
+it('invoices the full booking when only the deposit has been paid', function () {
+    $payment = app(BookingFulfilmentService::class)->pay(
+        $this->booking,
+        PaymentKind::Deposit,
+        PaymentMethod::Card,
+    );
+
+    $invoice = $payment->invoice;
+
+    expect($invoice)->not->toBeNull()
+        ->and((float) $invoice->total)->toBe(200.0)
+        ->and($invoice->paidAmount())->toBe(50.0)
+        ->and($invoice->pendingAmount())->toBe(150.0)
+        ->and((float) $invoice->amount_due)->toBe(150.0)
+        ->and($invoice->paid_at)->toBeNull()
+        ->and($invoice->isPaid())->toBeFalse();
+});
+
+it('links the balance payment to the deposit invoice', function () {
+    $deposit = app(BookingFulfilmentService::class)->pay(
+        $this->booking,
+        PaymentKind::Deposit,
+        PaymentMethod::Card,
+    );
+
+    $balance = app(BookingFulfilmentService::class)->pay(
+        $this->booking->fresh(),
+        PaymentKind::Balance,
+        PaymentMethod::Card,
+    );
+
+    $invoice = $deposit->fresh()->invoice;
+
+    expect($balance->amount)->toBe(15000)
+        ->and($balance->invoice_id)->toBe($invoice->id)
+        ->and($this->team->invoices()->count())->toBe(1)
+        ->and($invoice->fresh()->pendingAmount())->toBe(0.0)
+        ->and((float) $invoice->fresh()->amount_due)->toBe(0.0)
+        ->and($invoice->fresh()->isPaid())->toBeTrue();
+});

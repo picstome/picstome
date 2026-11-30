@@ -424,12 +424,11 @@ new class extends Component
                     <x-ts-input wire:model="form.city" :label="__('City')" />
                     <x-ts-input wire:model="form.state" :label="__('State / Province')" />
                     <x-ts-input wire:model="form.postal_code" :label="__('Postal code')" />
-                    <x-ts-input
-                        wire:model="form.country"
-                        :label="__('Country')"
-                        :description="__('Two letter country code, for example ES.')"
-                        maxlength="2"
-                    />
+                    <x-ts-select wire:model="form.country" :label="__('Country')">
+                        @foreach (\App\Support\Countries::options() as $code => $name)
+                            <x-ts-select-option value="{{ $code }}">{{ $name }}</x-ts-select-option>
+                        @endforeach
+                    </x-ts-select>
                 </div>
             @else
                 <div class="grid gap-4 sm:grid-cols-2">

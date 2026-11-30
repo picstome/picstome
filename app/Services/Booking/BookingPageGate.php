@@ -16,6 +16,26 @@ class BookingPageGate
 {
     public function canBook(Team $team): bool
     {
+        return $this->isConfigured($team)
+            && app(BookingPlanLimitService::class)->canReceive($team);
+    }
+
+    /**
+     * The page is configured and only the monthly booking allowance blocks it.
+     * The booking page uses this to explain the limit instead of showing a 404.
+     */
+    public function isBlockedByPlanLimit(Team $team): bool
+    {
+        return $this->isConfigured($team)
+            && ! app(BookingPlanLimitService::class)->canReceive($team);
+    }
+
+    /**
+     * Feature flag, photographer access, products and at least one payment
+     * method. The monthly allowance is checked separately.
+     */
+    private function isConfigured(Team $team): bool
+    {
         if (! config('picstome.bookings_feature_enabled', true)) {
             return false;
         }
@@ -25,10 +45,6 @@ class BookingPageGate
         }
 
         if (! $team->products()->active()->exists()) {
-            return false;
-        }
-
-        if (! app(BookingPlanLimitService::class)->canReceive($team)) {
             return false;
         }
 

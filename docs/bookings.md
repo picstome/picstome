@@ -63,12 +63,36 @@ configuration working when the booking feature flags are disabled.
 - The shared "require phone" option and the Bizum phone/instructions are edited
   from this page or Payment settings.
 
+## Manual bookings
+
+Photographers can add a booking from the agenda for clients who call or book in
+person. Besides the session and customer details, the form can record money
+already received:
+
+- **Not paid yet**: the booking is confirmed, no `Payment` is created and the
+  confirmation emails show the full amount as pending.
+- **Deposit paid**: the photographer enters the amount received. The booking
+  stores that amount as the deposit, creates a `Payment`, and the invoice covers
+  the full booking with the balance pending.
+- **Fully paid**: the total is recorded as a payment and the invoice is marked
+  paid.
+
+Recorded manual payments use cash as the payment method. They create the same
+`Payment`, invoice and confirmation notifications as a paid public booking, so
+the client and photographer emails show consistent "Paid now" and "Pending"
+amounts.
+
 ## Plan limit
 
 Free plans use `teams.monthly_payment_limit` as a monthly allowance for public
 bookings, the same counter as payment links. Only `source = public` bookings
 count; manual bookings created by the photographer do not. `NULL` means
 unlimited (paid and lifetime plans).
+
+When the monthly allowance is the only reason a team cannot take bookings,
+`/@handle/book` renders an explanatory "Bookings paused" page with the monthly
+limit instead of returning a 404. The 404 is kept for the other cases: feature
+disabled, photographer without access, no active products or no payment method.
 
 ## Migrations
 

@@ -332,3 +332,52 @@ it('edits and deletes a product', function () {
 
     expect($this->team->products()->count())->toBe(0);
 });
+
+it('keeps the location search usable on mobile', function () {
+    $this->actingAs($this->user);
+
+    $page = visit('/bookings/settings?tab=products');
+    $page->resize(375, 812);
+    $page->click('New product');
+    $page->wait(0.5);
+
+    $metrics = json_decode($page->script(<<<'JS'
+(() => {
+    const input = Array.from(document.querySelectorAll('input')).find(
+        (element) => element.getAttribute('wire:model') === 'productForm.location_name'
+    );
+    const search = Array.from(document.querySelectorAll('button')).find(
+        (element) => element.textContent.trim() === 'Search'
+    );
+    const location = Array.from(document.querySelectorAll('button')).find(
+        (element) => element.textContent.trim() === 'My location'
+    );
+
+    if (!input || !search || !location) {
+        return JSON.stringify({ missing: true });
+    }
+
+    const inputRect = input.getBoundingClientRect();
+    const searchRect = search.getBoundingClientRect();
+    const locationRect = location.getBoundingClientRect();
+    const overlaps = (a, b) => !(
+        a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top
+    );
+
+    return JSON.stringify({
+        inputWidth: inputRect.width,
+        searchWidth: searchRect.width,
+        overlap: overlaps(inputRect, searchRect)
+            || overlaps(inputRect, locationRect)
+            || overlaps(searchRect, locationRect),
+        overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+    });
+})()
+JS), true);
+
+    expect($metrics)->not->toHaveKey('missing')
+        ->and($metrics['inputWidth'])->toBeGreaterThan(250)
+        ->and($metrics['searchWidth'])->toBeGreaterThan(250)
+        ->and($metrics['overlap'])->toBeFalse()
+        ->and($metrics['overflow'])->toBeFalse();
+})->group('browser');

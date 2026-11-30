@@ -32,12 +32,15 @@ use LogicException;
  */
 class BookingService
 {
-    public function __construct(private readonly AvailabilityService $availability) {}
+    public function __construct(
+        private readonly AvailabilityService $availability,
+        private readonly BookingNotifier $notifier,
+    ) {}
 
     /**
      * Reserve a slot while the client pays.
      *
-     * @param  array{name: string, email: string, phone?: ?string, notes?: ?string, customer_id?: ?int}  $customer
+     * @param  array{name: string, email: string, phone?: ?string, notes?: ?string, customer_id?: ?int, legal_name?: ?string, tax_id?: ?string, address?: ?string, city?: ?string, state?: ?string, postal_code?: ?string, country?: ?string}  $customer
      */
     public function hold(
         Team $team,
@@ -108,10 +111,11 @@ class BookingService
      * phone or in person.
      *
      * It is confirmed straight away because the photographer is the one
-     * entering it. Cash is only the placeholder method; marking it paid is a
-     * separate step once the payment is actually received.
+     * entering it. When money has already been received, the photographer can
+     * record a deposit or the full payment in the same step. Otherwise the
+     * booking stays confirmed but unpaid.
      *
-     * @param  array{name: string, email: string, phone?: ?string, notes?: ?string, customer_id?: ?int}  $customer
+     * @param  array{name: string, email: string, phone?: ?string, notes?: ?string, customer_id?: ?int, legal_name?: ?string, tax_id?: ?string, address?: ?string, city?: ?string, state?: ?string, postal_code?: ?string, country?: ?string}  $customer
      */
     public function createManual(
         Team $team,
@@ -119,6 +123,8 @@ class BookingService
         CarbonImmutable $startsAt,
         array $customer,
         ?string $notes = null,
+        ?PaymentKind $paymentKind = null,
+        ?int $paidAmount = null,
     ): Booking {
         $booking = $this->hold(
             $team,
@@ -130,7 +136,30 @@ class BookingService
             'manual',
         );
 
-        return $this->confirm($booking, PaymentMethod::Cash);
+        $booking = $this->confirm($booking, PaymentMethod::Cash);
+
+        if ($paymentKind === null) {
+            $this->notifier->confirmed($booking);
+
+            return $booking;
+        }
+
+        if ($paymentKind === PaymentKind::Deposit && $paidAmount !== null) {
+            $paidAmount = min(max(0, $paidAmount), $booking->total_amount);
+
+            $booking->update([
+                'deposit_amount' => $paidAmount,
+                'balance_amount' => max(0, $booking->total_amount - $paidAmount),
+            ]);
+        }
+
+        app(BookingFulfilmentService::class)->pay(
+            $booking->fresh(),
+            $paymentKind,
+            PaymentMethod::Cash,
+        );
+
+        return $booking->fresh();
     }
 
     /**
@@ -141,7 +170,7 @@ class BookingService
      * already has one and created when it does not, so manual bookings and the
      * public page feed the same address book.
      *
-     * @param  array{name: string, email: string, phone?: ?string, notes?: ?string, customer_id?: ?int}  $customer
+     * @param  array{name: string, email: string, phone?: ?string, notes?: ?string, customer_id?: ?int, legal_name?: ?string, tax_id?: ?string, address?: ?string, city?: ?string, state?: ?string, postal_code?: ?string, country?: ?string}  $customer
      */
     private function customerFor(Team $team, array $customer): Customer
     {
@@ -154,11 +183,11 @@ class BookingService
         $existing = $team->customers()->where('email', $customer['email'])->first();
 
         if ($existing === null) {
-            return $team->customers()->create([
+            return $team->customers()->create(array_merge([
                 'email' => $customer['email'],
                 'name' => $customer['name'],
                 'phone' => $customer['phone'] ?? null,
-            ]);
+            ], $this->customerFiscalData($customer)));
         }
 
         // The email is the identity, but the name typed in the latest booking
@@ -174,11 +203,34 @@ class BookingService
             $updates['phone'] = $customer['phone'];
         }
 
+        foreach ($this->customerFiscalData($customer) as $field => $value) {
+            if ($value !== null && $existing->{$field} !== $value) {
+                $updates[$field] = $value;
+            }
+        }
+
         if ($updates !== []) {
             $existing->update($updates);
         }
 
         return $existing;
+    }
+
+    /**
+     * @param  array<string, mixed>  $customer
+     * @return array<string, string|null>
+     */
+    private function customerFiscalData(array $customer): array
+    {
+        return [
+            'legal_name' => filled($customer['legal_name'] ?? null) ? (string) $customer['legal_name'] : null,
+            'tax_id' => filled($customer['tax_id'] ?? null) ? strtoupper((string) $customer['tax_id']) : null,
+            'address' => filled($customer['address'] ?? null) ? (string) $customer['address'] : null,
+            'city' => filled($customer['city'] ?? null) ? (string) $customer['city'] : null,
+            'state' => filled($customer['state'] ?? null) ? (string) $customer['state'] : null,
+            'postal_code' => filled($customer['postal_code'] ?? null) ? (string) $customer['postal_code'] : null,
+            'country' => filled($customer['country'] ?? null) ? strtoupper((string) $customer['country']) : null,
+        ];
     }
 
     /**
