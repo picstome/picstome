@@ -13,6 +13,9 @@
     and `text-center` on the label keep the arrows from shifting when months
     have names of different lengths.
 
+    The strip is centred on every screen so the month sits over the middle of
+    the calendar it controls, instead of hanging on the left edge.
+
     The parent Livewire component must expose a `goToMonth(string $month)`
     action that accepts a `Y-m` string and ignores anything invalid.
 --}}
@@ -34,7 +37,7 @@
     $neighbourEnabledClass = 'text-zinc-500 hover:text-brand-green dark:text-zinc-400 dark:hover:text-brand-sage';
 @endphp
 
-<div {{ $attributes->class(['flex min-w-0 items-center justify-center gap-1 sm:justify-start']) }} data-test="month-switcher">
+<div {{ $attributes->class(['flex min-w-0 items-center justify-center gap-1']) }} data-test="month-switcher">
     <x-ts-button
         type="button"
         variant="ghost"
@@ -59,11 +62,11 @@
     </button>
 
     @if ($compact)
-        <span class="min-w-32 text-center text-sm font-semibold capitalize whitespace-nowrap sm:min-w-36">
+        <span class="min-w-0 text-center text-sm font-semibold capitalize whitespace-nowrap sm:min-w-36">
             {{ $label($monthStart) }}
         </span>
     @else
-        <x-ts-heading size="xl" level="2" class="min-w-40 text-center capitalize whitespace-nowrap">
+        <x-ts-heading size="xl" level="2" class="min-w-0 text-center capitalize whitespace-nowrap sm:min-w-40">
             {{ $label($monthStart) }}
         </x-ts-heading>
     @endif

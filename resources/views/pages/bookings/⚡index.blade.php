@@ -687,12 +687,16 @@ new class extends Component
     </div>
 
     @if ($view === 'month')
-        <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div class="mb-4 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+            <span></span>
+
             <x-month-switcher :month-start="$this->monthStart" />
 
-            <x-ts-button type="button" variant="secondary" size="sm" wire:click="goToday">
-                {{ __('Today') }}
-            </x-ts-button>
+            <div class="flex justify-end">
+                <x-ts-button type="button" variant="secondary" size="sm" wire:click="goToday">
+                    {{ __('Today') }}
+                </x-ts-button>
+            </div>
         </div>
 
         <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
