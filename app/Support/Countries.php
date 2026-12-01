@@ -44,6 +44,22 @@ class Countries
     }
 
     /**
+     * Options shaped for TallStackUI's searchable select.
+     *
+     * @return list<array{label: string, value: string}>
+     */
+    public static function selectOptions(?string $locale = null): array
+    {
+        $options = [];
+
+        foreach (self::options($locale) as $code => $name) {
+            $options[] = ['label' => $name, 'value' => $code];
+        }
+
+        return $options;
+    }
+
+    /**
      * @return list<string>
      */
     public static function codes(): array

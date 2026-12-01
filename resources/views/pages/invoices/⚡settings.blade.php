@@ -51,11 +51,14 @@ new class extends Component
                 <x-ts-input wire:model="form.city" :label="__('City')" />
                 <x-ts-input wire:model="form.state" :label="__('State / Province')" />
                 <x-ts-input wire:model="form.postal_code" :label="__('Postal code')" />
-                <x-ts-select wire:model="form.country" :label="__('Country')">
-                    @foreach (\App\Support\Countries::options() as $code => $name)
-                        <x-ts-select-option value="{{ $code }}">{{ $name }}</x-ts-select-option>
-                    @endforeach
-                </x-ts-select>
+                <x-ts-select
+                    wire:model="form.country"
+                    :label="__('Country')"
+                    :placeholder="__('Select a country')"
+                    :options="\App\Support\Countries::selectOptions()"
+                    searchable
+                    required
+                />
                 <x-ts-input wire:model="form.email" :label="__('Email')" type="email" />
                 <x-ts-input wire:model="form.phone" :label="__('Phone')" />
             </div>

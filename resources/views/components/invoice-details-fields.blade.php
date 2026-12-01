@@ -25,12 +25,14 @@
             <x-ts-input wire:model="{{ $field('city') }}" :label="__('City')" required />
             <x-ts-input wire:model="{{ $field('state') }}" :label="__('State / Province')" />
             <x-ts-input wire:model="{{ $field('postalCode') }}" :label="__('Postal code')" required />
-            <x-ts-select wire:model="{{ $field('country') }}" :label="__('Country')" required>
-                <x-ts-select-option value="">{{ __('Select a country') }}</x-ts-select-option>
-                @foreach (\App\Support\Countries::options() as $code => $name)
-                    <x-ts-select-option value="{{ $code }}">{{ $name }}</x-ts-select-option>
-                @endforeach
-            </x-ts-select>
+            <x-ts-select
+                wire:model="{{ $field('country') }}"
+                :label="__('Country')"
+                :placeholder="__('Select a country')"
+                :options="\App\Support\Countries::selectOptions()"
+                searchable
+                required
+            />
         </div>
     </div>
 @endif

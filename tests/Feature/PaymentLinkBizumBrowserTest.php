@@ -49,3 +49,22 @@ JS), true);
     expect(abs($boxes['bizum']['top'] - $boxes['card']['top']))->toBeLessThan(2)
         ->and($boxes['bizum']['left'])->toBeLessThan($boxes['card']['left']);
 })->group('browser');
+
+it('searches the country list in the invoice form', function () {
+    $user = User::factory()->withPersonalTeam()->create();
+    $team = $user->currentTeam;
+    $team->update([
+        'bizum_enabled' => true,
+        'bizum_phone' => '600123123',
+    ]);
+
+    $page = visit('/@'.$team->handle.'/pay/120/Session');
+
+    $page->assertSee('Do you need an invoice?')
+        ->click('input[type="checkbox"]')
+        ->wait(0.5)
+        ->click('[dusk="tallstackui_select_open_close"]')
+        ->fill('[dusk="tallstackui_select_search_input"]', 'spain')
+        ->wait(0.6)
+        ->assertSee('Spain');
+})->group('browser');

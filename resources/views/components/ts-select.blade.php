@@ -7,6 +7,7 @@
     'searchable' => false,
     'multiple' => false,
     'name' => null,
+    'options' => [],
 ])
 
 @php
@@ -23,15 +24,26 @@
     };
 @endphp
 
-<x-select.native
-    :$label
-    :hint="$description"
-    @class([$sizeClasses, 'w-full'])
-    {{ $attributes }}
->
-    @if ($placeholder)
-        <option value="">{{ $placeholder }}</option>
-    @endif
+@if ($searchable)
+    <x-select.styled
+        :$label
+        :hint="$description"
+        :$placeholder
+        :$options
+        searchable
+        {{ $attributes }}
+    />
+@else
+    <x-select.native
+        :$label
+        :hint="$description"
+        @class([$sizeClasses, 'w-full'])
+        {{ $attributes }}
+    >
+        @if ($placeholder)
+            <option value="">{{ $placeholder }}</option>
+        @endif
 
-    {{ $slot }}
-</x-select.native>
+        {{ $slot }}
+    </x-select.native>
+@endif
