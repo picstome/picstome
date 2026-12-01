@@ -114,7 +114,7 @@ it('blocks and unblocks a day from the monthly availability view', function () {
 });
 
 it('moves the monthly availability editor with the month switcher', function () {
-    $this->travelTo(Carbon\CarbonImmutable::parse('2026-06-01 05:00:00', 'UTC'));
+    $this->travelTo(CarbonImmutable::parse('2026-06-01 05:00:00', 'UTC'));
 
     Livewire::actingAs($this->user)
         ->test('pages::bookings.settings')
@@ -127,7 +127,7 @@ it('moves the monthly availability editor with the month switcher', function () 
 });
 
 it('opens the monthly availability editor in the month of the query string', function () {
-    $this->travelTo(Carbon\CarbonImmutable::parse('2026-06-01 05:00:00', 'UTC'));
+    $this->travelTo(CarbonImmutable::parse('2026-06-01 05:00:00', 'UTC'));
 
     Livewire::actingAs($this->user);
     Livewire::withQueryParams(['month' => '2026-09'])
