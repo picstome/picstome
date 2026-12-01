@@ -200,7 +200,7 @@ new class extends Component
             <x-ts-input wire:model="form.name" :label="__('Photoshoot Name')" type="text" />
 
             @if ($this->customers)
-                <x-ts-select wire:model.live="form.customer" :label="__('Customer')" variant="listbox" searchable>
+                <x-ts-select wire:model.live="form.customer" :label="__('Customer')" searchable>
                     <x-ts-select-option value="">{{ __('New customer') }}</x-ts-select-option>
                     @foreach ($this->customers as $customer)
                         <x-ts-select-option value="{{ $customer->id }}">

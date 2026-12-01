@@ -2,6 +2,7 @@
 
 use App\Models\Gallery;
 use App\Models\Photo;
+use App\Models\Photoshoot;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
@@ -427,6 +428,48 @@ it('shows the uploaded summary with a link to the gallery', function () {
     JS, 10000);
 
     expect($dismissed)->toBe(1);
+
+    $page->assertNoJavascriptErrors();
+})->group('browser');
+
+test('editing a gallery searches the photoshoot list instead of scrolling it', function () {
+    Photoshoot::factory()->for($this->team)->count(6)->create();
+    Photoshoot::factory()->for($this->team)->create(['name' => 'Boda de Ana y Luis']);
+
+    $gallery = Gallery::factory()->for($this->team)->create();
+
+    // The tab bar only renders when the gallery has photos, and it is the
+    // readiness signal used to wait for Alpine.
+    Photo::factory()->for($gallery)->create(['status' => 'processed']);
+
+    $this->actingAs($this->user);
+
+    $page = visit('/galleries/'.$gallery->id);
+
+    waitForAlpine($page, '[role=tablist] button');
+
+    $page->click('[data-gallery-actions]')
+        ->click('[role=menuitem]:has-text("Edit")');
+
+    waitForBrowserValue($page, <<<'JS'
+        const button = document.querySelector('[dusk="tallstackui_select_open_close"]');
+
+        return button && button.offsetParent !== null ? 1 : null;
+    JS, 15000);
+
+    $page->click('[dusk="tallstackui_select_open_close"]:visible')
+        ->fill('[dusk="tallstackui_select_search_input"]:visible', 'boda')
+        ->wait(0.6);
+
+    $matches = waitForBrowserValue($page, <<<'JS'
+        const items = Array.from(document.querySelectorAll('[dusk="tallstackui_select_options"] li'))
+            .map((item) => item.innerText.trim())
+            .filter((text) => text !== '');
+
+        return items.length === 1 && items[0].includes('Boda de Ana y Luis') ? items : null;
+    JS, 10000);
+
+    expect($matches)->toHaveCount(1);
 
     $page->assertNoJavascriptErrors();
 })->group('browser');

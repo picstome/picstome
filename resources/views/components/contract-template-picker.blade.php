@@ -18,6 +18,7 @@
     <x-ts-select
         x-model="template"
         x-on:change="publicTemplate = $event.target.selectedOptions[0]?.dataset.public === '1'"
+        x-on:select="publicTemplate = $event.detail.select['data-public'] === '1'"
         :label="__('Template')"
         :placeholder="__('Select a template')"
     >
