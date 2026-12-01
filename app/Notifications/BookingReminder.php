@@ -3,6 +3,7 @@
 namespace App\Notifications;
 
 use App\Models\Booking;
+use App\Notifications\Concerns\FormatsBookingAmounts;
 use App\Notifications\Concerns\FormatsBookingEmail;
 use App\Services\Booking\BookingCalendarFile;
 use App\Support\MailBranding;
@@ -16,9 +17,14 @@ use Illuminate\Notifications\Notification;
  *
  * The same class handles both configured reminders; the wording adapts to the
  * date, so changing 72/24 hours in the settings does not need another email.
+ *
+ * It repeats the money summary (total, already paid, still pending) so the
+ * client arrives at the session knowing what is left to pay, and the
+ * photographer gets the same numbers in the agenda.
  */
 class BookingReminder extends Notification
 {
+    use FormatsBookingAmounts;
     use FormatsBookingEmail;
     use Queueable;
 
@@ -49,6 +55,10 @@ class BookingReminder extends Notification
 
         if (filled($booking->product?->location_name)) {
             $mail->line($this->row(__('Location'), $booking->product->location_name));
+        }
+
+        foreach ($this->bookingAmountRows($booking) as $row) {
+            $mail->line($row);
         }
 
         if (filled($booking->policy_snapshot)) {

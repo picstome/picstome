@@ -1,12 +1,17 @@
 <?php
 
 use App\Enums\BookingStatus;
+use App\Enums\PaymentKind;
+use App\Enums\PaymentMethod;
+use App\Enums\PaymentStatus;
 use App\Models\Booking;
 use App\Models\BookingReminder;
 use App\Models\BookingSetting;
 use App\Models\Product;
 use App\Models\User;
 use App\Notifications\BookingReminder as BookingReminderNotification;
+use App\Notifications\BookingReminderForPhotographer as BookingReminderForPhotographerNotification;
+use App\Services\Booking\BookingFulfilmentService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
@@ -90,6 +95,96 @@ it('does not send reminders for cancelled bookings', function () {
     $this->artisan('bookings:send-reminders');
 
     expect(BookingReminder::query()->count())->toBe(0);
+});
+
+it('shows the total and the pending amount in the reminder', function () {
+    $this->booking->update([
+        'total_amount' => 20000,
+        'deposit_amount' => 5000,
+        'balance_amount' => 15000,
+    ]);
+
+    $body = implode(' ', (new BookingReminderNotification($this->booking->fresh(), 'reminder_first'))->toMail($this->user)->introLines);
+
+    expect($body)->toContain('Total')
+        ->and($body)->toContain('200.00')
+        ->and($body)->toContain('Pending')
+        ->and($body)->toContain('200.00')
+        ->and($body)->not->toContain('Paid now');
+});
+
+it('shows what is already paid in the reminder', function () {
+    $this->booking->update([
+        'total_amount' => 20000,
+        'deposit_amount' => 5000,
+        'balance_amount' => 15000,
+    ]);
+
+    app(BookingFulfilmentService::class)->pay(
+        $this->booking->fresh(),
+        PaymentKind::Deposit,
+        PaymentMethod::Cash,
+    );
+
+    $body = implode(' ', (new BookingReminderNotification($this->booking->fresh(), 'reminder_first'))->toMail($this->user)->introLines);
+
+    expect($body)->toContain('Total')
+        ->and($body)->toContain('200.00')
+        ->and($body)->toContain('Paid now')
+        ->and($body)->toContain('50.00')
+        ->and($body)->toContain('Pending')
+        ->and($body)->toContain('150.00');
+});
+
+it('sends the photographer a reminder with the same amounts', function () {
+    $this->booking->update([
+        'total_amount' => 20000,
+        'deposit_amount' => 5000,
+        'balance_amount' => 15000,
+    ]);
+
+    app(BookingFulfilmentService::class)->pay(
+        $this->booking->fresh(),
+        PaymentKind::Deposit,
+        PaymentMethod::Cash,
+    );
+
+    $this->travelTo(CarbonImmutable::parse('2026-06-07 10:00:00', 'UTC'));
+    $this->artisan('bookings:send-reminders')->assertSuccessful();
+
+    Notification::assertSentTo($this->user, BookingReminderForPhotographerNotification::class);
+
+    $body = implode(' ', (new BookingReminderForPhotographerNotification($this->booking->fresh(), 'reminder_first'))->toMail($this->user)->introLines);
+
+    expect($body)->toContain('Paid now')
+        ->and($body)->toContain('50.00')
+        ->and($body)->toContain('Pending')
+        ->and($body)->toContain('150.00')
+        ->and($body)->toContain('ana@example.com');
+});
+
+it('does not count an unconfirmed Bizum as paid in the reminder', function () {
+    $this->booking->update([
+        'total_amount' => 20000,
+        'deposit_amount' => 5000,
+        'balance_amount' => 15000,
+    ]);
+
+    $this->team->payments()->create([
+        'booking_id' => $this->booking->id,
+        'amount' => 5000,
+        'currency' => 'eur',
+        'description' => 'Deposit',
+        'customer_email' => $this->booking->customer_email,
+        'payment_kind' => PaymentKind::Deposit,
+        'payment_method' => PaymentMethod::Bizum,
+        'status' => PaymentStatus::PendingBizum,
+    ]);
+
+    $body = implode(' ', (new BookingReminderNotification($this->booking->fresh(), 'reminder_first'))->toMail($this->user)->introLines);
+
+    expect($body)->not->toContain('Paid now')
+        ->and($body)->toContain('Pending');
 });
 
 it('does not send a late reminder for a booking created inside the window', function () {

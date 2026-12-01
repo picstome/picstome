@@ -24,6 +24,12 @@ new class extends Component
     /** weekly | monthly */
     public string $scheduleView = 'weekly';
 
+    /**
+     * Month shown by the monthly availability editor, Y-m. It travels in the
+     * URL as `?month=`, the same key the agenda uses, so a reload keeps the
+     * month being edited.
+     */
+    #[Url(as: 'month')]
     public string $blockMonth = '';
 
     public BookingSettingsForm $settingsForm;
@@ -36,7 +42,9 @@ new class extends Component
 
         $this->settingsForm->setTeam($this->team);
 
-        $this->blockMonth = CarbonImmutable::now($this->settingsForm->timezone)->format('Y-m');
+        $this->blockMonth = app(MonthGrid::class)
+            ->monthStart($this->blockMonth ?: null, $this->settingsForm->timezone)
+            ->format('Y-m');
     }
 
     #[Computed]
@@ -103,7 +111,7 @@ new class extends Component
     #[Computed]
     public function blockMonthStart(): CarbonImmutable
     {
-        return CarbonImmutable::parse($this->blockMonth.'-01', $this->settingsForm->timezone)->startOfMonth();
+        return app(MonthGrid::class)->monthStart($this->blockMonth ?: null, $this->settingsForm->timezone);
     }
 
     /**
@@ -140,14 +148,19 @@ new class extends Component
         return $days;
     }
 
-    public function previousBlockMonth(): void
+    /**
+     * Navigation for `x-month-switcher` in the monthly availability editor.
+     * Invalid values are ignored so a hand-edited `?month=` cannot break it.
+     */
+    public function goToBlockMonth(string $month): void
     {
-        $this->changeBlockMonth(-1);
-    }
+        if (! app(MonthGrid::class)->isValidMonth($month)) {
+            return;
+        }
 
-    public function nextBlockMonth(): void
-    {
-        $this->changeBlockMonth(1);
+        $this->blockMonth = $month;
+
+        unset($this->blockMonthStart, $this->blockDays);
     }
 
     public function toggleBlockedDay(string $date): void
@@ -178,15 +191,6 @@ new class extends Component
         unset($this->blockDays);
 
         $this->toast()->success($wasBlocked ? __('Day unblocked.') : __('Day blocked.'))->send();
-    }
-
-    private function changeBlockMonth(int $delta): void
-    {
-        $month = $this->blockMonthStart->addMonthsNoOverflow($delta);
-
-        $this->blockMonth = $month->format('Y-m');
-
-        unset($this->blockMonthStart, $this->blockDays);
     }
 
     public function copyMondayToAll(): void
@@ -307,13 +311,11 @@ new class extends Component
                     </x-ts-button>
                 </div>
             @else
-                <div class="flex items-center justify-between gap-3">
-                    <x-ts-button type="button" variant="ghost" icon="chevron-left" wire:click="previousBlockMonth" />
-                    <span class="text-sm font-semibold capitalize">
-                        {{ $this->blockMonthStart->translatedFormat('F Y') }}
-                    </span>
-                    <x-ts-button type="button" variant="ghost" icon="chevron-right" wire:click="nextBlockMonth" />
-                </div>
+                <x-month-switcher
+                    :month-start="$this->blockMonthStart"
+                    method="goToBlockMonth"
+                    compact
+                />
 
                 <p class="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
                     {{ __('Click a day to block it. Click again to unblock it.') }}

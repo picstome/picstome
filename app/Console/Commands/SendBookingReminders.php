@@ -7,7 +7,9 @@ use App\Models\Booking;
 use App\Models\BookingReminder;
 use App\Models\BookingSetting;
 use App\Notifications\BookingReminder as BookingReminderNotification;
+use App\Notifications\BookingReminderForPhotographer as BookingReminderForPhotographerNotification;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 
 /**
@@ -35,7 +37,7 @@ class SendBookingReminders extends Command
         $sent = 0;
 
         Booking::query()
-            ->with(['product', 'team.bookingSetting'])
+            ->with(['product', 'team.bookingSetting', 'team.owner'])
             ->where('status', BookingStatus::Confirmed->value)
             ->where('starts_at', '>', $now)
             ->where('starts_at', '<=', $now->copy()->addHours($maxHours + 1))
@@ -82,6 +84,14 @@ class SendBookingReminders extends Command
 
                         Notification::route('mail', $booking->customer_email)
                             ->notify(new BookingReminderNotification($booking, $reminder['type']));
+
+                        $owner = $booking->team->owner;
+
+                        if ($owner === null) {
+                            Log::warning('Booking reminder has no owner to notify', ['booking' => $booking->ulid]);
+                        } else {
+                            $owner->notify(new BookingReminderForPhotographerNotification($booking, $reminder['type']));
+                        }
 
                         $sent++;
                     }

@@ -25,6 +25,7 @@ use Illuminate\View\View;
 use Laravel\Cashier\Cashier;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 use TallStackUi\Traits\Interactions;
 
@@ -43,6 +44,11 @@ class extends Component
     /** product | datetime | details | payment | bizum */
     public string $step = 'product';
 
+    /**
+     * Displayed month, Y-m. It travels in the URL so a shared or reloaded
+     * public booking link reopens the same month instead of today.
+     */
+    #[Url]
     public string $month = '';
 
     public string $date = '';
@@ -74,9 +80,10 @@ class extends Component
         $this->form->phoneRequired = (bool) $this->team->phone_required;
         $this->form->hasPolicy = filled($settings->cancellation_policy);
 
-        $today = CarbonImmutable::now($settings->timezone);
-        $this->month = $today->format('Y-m');
-        $this->date = $today->toDateString();
+        $monthStart = $this->resolveMonth($this->month ?: null, $settings->timezone, $settings->horizon_days);
+
+        $this->month = $monthStart->format('Y-m');
+        $this->date = app(MonthGrid::class)->selectedDate($monthStart, $settings->timezone)->toDateString();
 
         if (! $this->isBookable()) {
             if (app(BookingPageGate::class)->isBlockedByPlanLimit($this->team)) {
@@ -134,13 +141,42 @@ class extends Component
     #[Computed]
     public function monthStart(): CarbonImmutable
     {
-        return CarbonImmutable::parse($this->month.'-01', $this->timezone)->startOfMonth();
+        return app(MonthGrid::class)->monthStart($this->month ?: null, $this->timezone);
     }
 
     #[Computed]
     public function monthEnd(): CarbonImmutable
     {
         return $this->monthStart->endOfMonth();
+    }
+
+    /**
+     * Last month the studio will offer, derived from the booking horizon.
+     * The public calendar never pages past it.
+     */
+    #[Computed]
+    public function horizonMonthStart(): CarbonImmutable
+    {
+        return CarbonImmutable::now($this->timezone)
+            ->startOfDay()
+            ->addDays($this->settings->horizon_days)
+            ->startOfMonth();
+    }
+
+    /** No month before the current one is offered to clients. */
+    #[Computed]
+    public function isFirstMonth(): bool
+    {
+        return $this->monthStart->lessThanOrEqualTo(
+            CarbonImmutable::now($this->timezone)->startOfMonth(),
+        );
+    }
+
+    /** The public calendar stops at the booking horizon. */
+    #[Computed]
+    public function isLastMonth(): bool
+    {
+        return $this->monthStart->greaterThanOrEqualTo($this->horizonMonthStart);
     }
 
     /**
@@ -264,14 +300,22 @@ class extends Component
         $this->startBooking();
     }
 
-    public function previousMonth(): void
+    /**
+     * Navigation entry point of `x-month-switcher`. The public calendar is
+     * clamped to the booking horizon so nobody can page into months the
+     * studio will never offer.
+     */
+    public function goToMonth(string $month): void
     {
-        $this->changeMonth(-1);
-    }
+        $start = $this->resolveMonth($month, $this->timezone, $this->settings->horizon_days);
 
-    public function nextMonth(): void
-    {
-        $this->changeMonth(1);
+        $this->month = $start->format('Y-m');
+        $this->date = app(MonthGrid::class)->selectedDate($start, $this->timezone)->toDateString();
+        $this->slot = '';
+
+        unset($this->monthStart, $this->monthEnd, $this->calendarDays, $this->daySlots);
+
+        $this->loadMonthAvailability();
     }
 
     public function selectDate(string $date): void
@@ -475,21 +519,25 @@ class extends Component
         return app(BookingPageGate::class)->canBook($this->team);
     }
 
-    private function changeMonth(int $delta): void
+    /**
+     * Month requested by the visitor, clamped to the first month the studio
+     * still offers (today) and to its booking horizon. An invalid or missing
+     * value falls back to the current month instead of throwing, so a
+     * hand-edited `?month=` never breaks the public page.
+     *
+     * @return CarbonImmutable Start of the month that will be displayed.
+     */
+    private function resolveMonth(?string $month, string $timezone, int $horizonDays): CarbonImmutable
     {
-        $month = CarbonImmutable::parse($this->month.'-01', $this->timezone)
-            ->startOfMonth()
-            ->addMonthsNoOverflow($delta);
+        $current = CarbonImmutable::now($timezone)->startOfMonth();
+        $requested = app(MonthGrid::class)->monthStart($month, $timezone);
+        $horizon = CarbonImmutable::now($timezone)->startOfDay()->addDays($horizonDays)->startOfMonth();
 
-        $this->month = $month->format('Y-m');
-        $this->date = $month->toDateString();
-        $this->slot = '';
+        if ($requested->lessThan($current)) {
+            return $current;
+        }
 
-        // Drop the cached month values: they were computed for the previous
-        // month during this same request, and the render would reuse them.
-        unset($this->monthStart, $this->monthEnd, $this->calendarDays);
-
-        $this->loadMonthAvailability();
+        return $requested->greaterThan($horizon) ? $horizon : $requested;
     }
 
     private function loadMonthAvailability(): void
@@ -592,11 +640,12 @@ class extends Component
 
     @if ($step === 'datetime')
         <div class="rounded-xl border border-zinc-200 bg-white p-4 dark:border-white/10 dark:bg-white/5">
-            <div class="flex items-center justify-between">
-                <x-ts-button type="button" variant="ghost" icon="chevron-left" wire:click="previousMonth" />
-                <span class="text-sm font-semibold capitalize">{{ $this->monthStart->translatedFormat('F Y') }}</span>
-                <x-ts-button type="button" variant="ghost" icon="chevron-right" wire:click="nextMonth" />
-            </div>
+            <x-month-switcher
+                :month-start="$this->monthStart"
+                :previous-disabled="$this->isFirstMonth"
+                :next-disabled="$this->isLastMonth"
+                compact
+            />
 
             <div class="mt-3 grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-zinc-400">
                 @foreach ([__('Mon'), __('Tue'), __('Wed'), __('Thu'), __('Fri'), __('Sat'), __('Sun')] as $day)

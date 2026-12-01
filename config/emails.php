@@ -8,6 +8,7 @@ use App\Notifications\BookingPaid;
 use App\Notifications\BookingPendingBizum;
 use App\Notifications\BookingPendingBizumForPhotographer;
 use App\Notifications\BookingReminder;
+use App\Notifications\BookingReminderForPhotographer;
 use App\Notifications\CameraUploadsPaused;
 use App\Notifications\ContractExecuted;
 use App\Notifications\ContractPdfFailed;
@@ -245,6 +246,41 @@ return [
             ['key' => 'Reminder: your session is on :date', 'label' => 'Subject', 'type' => 'text'],
             ['key' => 'This is a reminder of your session.', 'label' => 'Body', 'type' => 'textarea'],
             ['key' => 'Location', 'label' => 'Body', 'type' => 'text'],
+            ['key' => 'Total', 'label' => 'Body', 'type' => 'text'],
+            ['key' => 'Paid now', 'label' => 'Body', 'type' => 'text'],
+            ['key' => 'Pending', 'label' => 'Body', 'type' => 'text'],
+        ],
+    ],
+
+    'booking_reminder_photographer' => [
+        'notification' => BookingReminderForPhotographer::class,
+        'label' => [
+            'en' => 'Booking reminder (photographer)',
+            'es' => 'Recordatorio de reserva (fotógrafo)',
+        ],
+        'description' => [
+            'en' => 'Gives the studio the same paid and pending amounts the client just received.',
+            'es' => 'Da al estudio los mismos importes pagados y pendientes que acaba de recibir el cliente.',
+        ],
+        'trigger' => [
+            'en' => 'The bookings:send-reminders command, together with the client reminder.',
+            'es' => 'El comando bookings:send-reminders, junto con el recordatorio del cliente.',
+        ],
+        'when' => [
+            'en' => 'At the configured hours before the session',
+            'es' => 'A las horas configuradas antes de la sesión',
+        ],
+        'recipients' => [
+            'en' => 'Team owner',
+            'es' => 'Propietario del equipo',
+        ],
+        'fields' => [
+            ['key' => 'Reminder: session with :name on :date', 'label' => 'Subject', 'type' => 'text'],
+            ['key' => 'Upcoming session', 'label' => 'Heading', 'type' => 'text'],
+            ['key' => 'Total', 'label' => 'Body', 'type' => 'text'],
+            ['key' => 'Paid now', 'label' => 'Body', 'type' => 'text'],
+            ['key' => 'Pending', 'label' => 'Body', 'type' => 'text'],
+            ['key' => 'Open the agenda', 'label' => 'Button', 'type' => 'text'],
         ],
     ],
 

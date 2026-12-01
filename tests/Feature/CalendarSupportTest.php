@@ -17,6 +17,40 @@ it('builds a monday-first grid covering the whole weeks of a month', function ()
         ->and(collect($days)->contains(fn ($day) => $day->toDateString() === '2026-06-30'))->toBeTrue();
 });
 
+it('only accepts Y-m month strings from the URL', function () {
+    $grid = app(MonthGrid::class);
+
+    expect($grid->isValidMonth('2027-01'))->toBeTrue()
+        ->and($grid->isValidMonth('2027-12'))->toBeTrue()
+        ->and($grid->isValidMonth('2027-13'))->toBeFalse()
+        ->and($grid->isValidMonth('2027-00'))->toBeFalse()
+        ->and($grid->isValidMonth('2027-1'))->toBeFalse()
+        ->and($grid->isValidMonth('garbage'))->toBeFalse()
+        ->and($grid->isValidMonth(''))->toBeFalse();
+});
+
+it('falls back to the current month when the URL month is missing or invalid', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-06-15 10:00:00', 'UTC'));
+
+    $grid = app(MonthGrid::class);
+
+    expect($grid->monthStart(null, 'Europe/Madrid')->format('Y-m'))->toBe('2026-06')
+        ->and($grid->monthStart('not-a-month', 'Europe/Madrid')->format('Y-m'))->toBe('2026-06')
+        ->and($grid->monthStart('2027-01', 'Europe/Madrid')->format('Y-m'))->toBe('2027-01')
+        ->and($grid->monthStart('2027-01', 'Europe/Madrid')->day)->toBe(1);
+});
+
+it('selects today inside the current month and the first day elsewhere', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-06-15 10:00:00', 'UTC'));
+
+    $grid = app(MonthGrid::class);
+
+    expect($grid->selectedDate(CarbonImmutable::parse('2026-06-01'), 'Europe/Madrid')->toDateString())
+        ->toBe('2026-06-15')
+        ->and($grid->selectedDate(CarbonImmutable::parse('2026-09-01'), 'Europe/Madrid')->toDateString())
+        ->toBe('2026-09-01');
+});
+
 it('detects whether a block covers a whole day', function () {
     $dayStart = CarbonImmutable::parse('2026-06-05 00:00', 'Europe/Madrid');
     $dayEnd = $dayStart->endOfDay()->startOfSecond();

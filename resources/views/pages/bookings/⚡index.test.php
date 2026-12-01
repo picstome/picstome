@@ -75,8 +75,38 @@ it('changes month on the first click', function () {
     Livewire::actingAs($this->user)
         ->test('pages::bookings.index')
         ->assertSee('June 2026')
-        ->call('nextMonth')
-        ->assertSee('July 2026');
+        ->assertSee('May 2026')
+        ->assertSee('July 2026')
+        ->call('goToMonth', '2026-07')
+        ->assertSee('July 2026')
+        ->assertSet('month', '2026-07');
+});
+
+it('jumps to a neighbouring month by clicking its name', function () {
+    Livewire::actingAs($this->user)
+        ->test('pages::bookings.index')
+        ->assertSeeHtml('data-test="month-switcher"')
+        ->assertSeeHtml("goToMonth('2026-07')")
+        ->assertSeeHtml("goToMonth('2026-05')")
+        ->call('goToMonth', '2026-05')
+        ->assertSee('May 2026')
+        ->assertSet('selectedDate', '2026-05-01');
+});
+
+it('opens the month requested in the query string', function () {
+    Livewire::actingAs($this->user);
+    Livewire::withQueryParams(['month' => '2027-01'])
+        ->test('pages::bookings.index')
+        ->assertSet('month', '2027-01')
+        ->assertSee('January 2027');
+});
+
+it('falls back to the current month when the query string month is invalid', function () {
+    Livewire::actingAs($this->user);
+    Livewire::withQueryParams(['month' => 'not-a-month'])
+        ->test('pages::bookings.index')
+        ->assertSet('month', '2026-06')
+        ->assertSee('June 2026');
 });
 
 it('shows the products tab', function () {
