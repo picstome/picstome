@@ -67,3 +67,61 @@ it('returns no results when the API fails', function () {
 
     expect(app(LocationSearch::class)->search('Zaragoza'))->toBeEmpty();
 });
+
+it('uses a language supported by photon for unsupported locales', function () {
+    app()->setLocale('es');
+
+    Http::fake([
+        'photon.komoot.io/*' => Http::response([
+            'features' => [[
+                'geometry' => ['coordinates' => [1.6730541, 41.2083363]],
+                'properties' => ['name' => 'Cubelles', 'city' => 'Cubelles', 'country' => 'España'],
+            ]],
+        ]),
+    ]);
+
+    $results = app(LocationSearch::class)->search('Cubelles');
+
+    expect($results)->toHaveCount(1)
+        ->and($results[0]['label'])->toBe('Cubelles, España');
+
+    Http::assertSent(fn ($request): bool => $request['lang'] === 'default');
+});
+
+it('does not cache an http failure', function () {
+    Http::fakeSequence()
+        ->push('down', 500)
+        ->push([
+            'features' => [[
+                'geometry' => ['coordinates' => [-0.8891, 41.6488]],
+                'properties' => ['name' => 'Plaza del Pilar'],
+            ]],
+        ]);
+
+    $search = app(LocationSearch::class);
+
+    expect($search->search('Zaragoza'))->toBeEmpty()
+        ->and($search->search('Zaragoza'))->toHaveCount(1);
+
+    Http::assertSentCount(2);
+});
+
+it('does not cache a photon language validation error', function () {
+    Http::fakeSequence()
+        ->push([
+            'lang' => [['message' => 'Language is not supported. Supported are: default, de, en, fr']],
+        ])
+        ->push([
+            'features' => [[
+                'geometry' => ['coordinates' => [-0.8891, 41.6488]],
+                'properties' => ['name' => 'Plaza del Pilar'],
+            ]],
+        ]);
+
+    $search = app(LocationSearch::class);
+
+    expect($search->search('Zaragoza'))->toBeEmpty()
+        ->and($search->search('Zaragoza'))->toHaveCount(1);
+
+    Http::assertSentCount(2);
+});

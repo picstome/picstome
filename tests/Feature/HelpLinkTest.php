@@ -27,6 +27,13 @@ it('uses the article for a gallery and its photo viewer', function () {
         ->and($help->url('galleries.photos.show'))->toBe('https://docs.picstome.com/culling/rating/');
 });
 
+it('links the bookings screen to the bookings article', function () {
+    $help = app(HelpLink::class);
+
+    expect($help->url('bookings'))->toBe('https://docs.picstome.com/bookings/')
+        ->and($help->url('bookings.settings'))->toBe('https://docs.picstome.com/bookings/');
+});
+
 it('falls back to the route prefix for child routes', function () {
     $help = app(HelpLink::class);
 

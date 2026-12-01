@@ -54,6 +54,9 @@ class Payment extends Model
     /**
      * The booking this payment settles, if it came from the booking flow.
      */
+    /**
+     * @return BelongsTo<Booking, $this>
+     */
     public function booking(): BelongsTo
     {
         return $this->belongsTo(Booking::class);

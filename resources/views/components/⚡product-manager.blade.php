@@ -417,21 +417,22 @@ new class extends Component
                 </x-ts-field>
 
                 <div class="sm:col-span-2">
-                    <div class="flex flex-wrap items-end gap-2">
-                        <div class="min-w-0 flex-1">
+                    <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end">
+                        <div class="min-w-0">
                             <x-ts-input
                                 wire:model="productForm.location_name"
                                 :label="__('Location')"
                                 :description="__('Town, beach or venue. Search it and the coordinates are filled automatically.')"
                             />
                         </div>
-                        <x-ts-button type="button" variant="secondary" icon="magnifying-glass" wire:click="searchLocation">
+                        <x-ts-button type="button" variant="secondary" icon="magnifying-glass" wire:click="searchLocation" class="w-full sm:w-auto">
                             {{ __('Search') }}
                         </x-ts-button>
                         <x-ts-button
                             type="button"
                             variant="ghost"
                             icon="map-pin"
+                            class="w-full sm:w-auto"
                             x-on:click="navigator.geolocation?.getCurrentPosition(
                                 (position) => $wire.useCurrentLocation(position.coords.latitude, position.coords.longitude),
                                 () => $wire.locationFailed()
@@ -448,7 +449,7 @@ new class extends Component
                                     type="button"
                                     wire:key="location-result-{{ $index }}"
                                     wire:click="selectLocation({{ $index }})"
-                                    class="flex w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-zinc-50 dark:hover:bg-white/5"
+                                    class="flex w-full flex-col items-start gap-1 px-3 py-2 text-left hover:bg-zinc-50 sm:flex-row sm:items-center sm:justify-between sm:gap-3 dark:hover:bg-white/5"
                                 >
                                     <span class="min-w-0 truncate text-sm">{{ $result['label'] }}</span>
                                     <span class="shrink-0 text-xs text-zinc-500 dark:text-zinc-400">

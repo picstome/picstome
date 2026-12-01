@@ -171,6 +171,18 @@ the issuer is Spanish and the invoice is not in euros:
 - `vat_amount_eur` and `irpf_amount_eur` store the taxes in euros, as required
   by article 12 of RD 1619/2012.
 
+## Invoices created from payments
+
+`InvoiceFromPaymentService` creates a draft from a `Payment`. Payment-link and
+manual payments are invoiced for the amount received.
+
+A booking deposit is different: the draft invoice covers the **full booking
+total** and keeps the remaining balance in `amount_due`, so the client sees the
+deposit paid and the pending amount on the same document. When the balance is
+paid, it is linked to the same invoice and `amount_due`/`paid_at` are
+recalculated. A full booking payment produces an invoice marked as paid from
+the start.
+
 ## Preview
 
 Before issuing, the create flow can render the invoice document as HTML from

@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\BookingStatus;
+use App\Enums\PaymentKind;
 use App\Enums\PaymentMethod;
 use App\Models\AvailabilityWindow;
 use App\Models\Booking;
@@ -246,6 +247,45 @@ it('confirms a pending Bizum booking', function () {
     ]));
 });
 
+it('creates a manual booking with a deposit payment', function () {
+    Livewire::actingAs($this->user)
+        ->test('pages::bookings.index')
+        ->call('openManualModal', '2026-06-01')
+        ->set('manualForm.product_id', $this->product->id)
+        ->set('manualForm.start_time', '09:00')
+        ->set('manualForm.name', 'Luis Ramos')
+        ->set('manualForm.email', 'luis@example.com')
+        ->set('manualForm.payment_status', 'deposit')
+        ->set('manualForm.amount_paid', '60')
+        ->call('saveManualBooking')
+        ->assertHasNoErrors();
+
+    $booking = Booking::query()->sole();
+    $payment = $booking->payments()->sole();
+
+    expect($booking->payment_kind)->toBe(PaymentKind::Deposit)
+        ->and($payment->amount)->toBe(6000)
+        ->and($booking->deposit_amount)->toBe(6000)
+        ->and($booking->balance_amount)->toBe(14000)
+        ->and($payment->invoice->pendingAmount())->toBe(140.0);
+});
+
+it('rejects a manual deposit higher than the booking total', function () {
+    Livewire::actingAs($this->user)
+        ->test('pages::bookings.index')
+        ->call('openManualModal', '2026-06-01')
+        ->set('manualForm.product_id', $this->product->id)
+        ->set('manualForm.start_time', '09:00')
+        ->set('manualForm.name', 'Luis Ramos')
+        ->set('manualForm.email', 'luis@example.com')
+        ->set('manualForm.payment_status', 'deposit')
+        ->set('manualForm.amount_paid', '300')
+        ->call('saveManualBooking')
+        ->assertHasErrors('manualForm.amount_paid');
+
+    expect(Booking::query()->count())->toBe(0);
+});
+
 it('cancels a booking after confirmation', function () {
     $booking = Booking::factory()->for($this->team)->create([
         'starts_at' => CarbonImmutable::parse('2026-06-01 09:00', 'Europe/Madrid'),
@@ -258,4 +298,34 @@ it('cancels a booking after confirmation', function () {
         ->call('cancelBooking');
 
     expect($booking->fresh()->status)->toBe(BookingStatus::Cancelled);
+});
+
+it('deletes a cancelled booking from the panel', function () {
+    $booking = Booking::factory()->for($this->team)->create([
+        'status' => BookingStatus::Cancelled,
+        'starts_at' => CarbonImmutable::parse('2026-06-01 09:00', 'Europe/Madrid'),
+        'ends_at' => CarbonImmutable::parse('2026-06-01 10:00', 'Europe/Madrid'),
+    ]);
+
+    Livewire::actingAs($this->user)
+        ->test('pages::bookings.index')
+        ->call('requestBookingDelete', $booking->id)
+        ->call('deleteBooking');
+
+    expect(Booking::find($booking->id))->toBeNull();
+});
+
+it('does not delete a booking that was not cancelled', function () {
+    $booking = Booking::factory()->for($this->team)->create([
+        'status' => BookingStatus::Confirmed,
+        'starts_at' => CarbonImmutable::parse('2026-06-01 09:00', 'Europe/Madrid'),
+        'ends_at' => CarbonImmutable::parse('2026-06-01 10:00', 'Europe/Madrid'),
+    ]);
+
+    Livewire::actingAs($this->user)
+        ->test('pages::bookings.index')
+        ->call('requestBookingDelete', $booking->id)
+        ->call('deleteBooking');
+
+    expect(Booking::find($booking->id))->not->toBeNull();
 });

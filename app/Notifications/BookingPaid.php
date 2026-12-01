@@ -39,13 +39,23 @@ class BookingPaid extends Notification
         $startsAt = $booking->starts_at->setTimezone($timezone);
         $endsAt = $booking->ends_at->setTimezone($timezone);
 
-        $paidNow = $booking->payment_kind === PaymentKind::Deposit
-            ? $booking->deposit_amount
-            : $booking->total_amount;
+        $payment = $booking->payments()
+            ->whereIn('payment_kind', [PaymentKind::Full->value, PaymentKind::Deposit->value])
+            ->latest('id')
+            ->first();
+
+        $isPaid = $payment !== null;
+        $paidNow = $isPaid
+            ? ($booking->payment_kind === PaymentKind::Deposit
+                ? $booking->deposit_amount
+                : $booking->total_amount)
+            : 0;
         $pending = max(0, $booking->total_amount - $paidNow);
 
         $mail = (new MailMessage)
-            ->subject(__('New booking paid: :name', ['name' => $booking->product_name]))
+            ->subject($isPaid
+                ? __('New booking paid: :name', ['name' => $booking->product_name])
+                : __('New booking: :name', ['name' => $booking->product_name]))
             ->greeting(__('New booking'))
             ->line($this->row(__('Customer'), $booking->customer_name))
             ->line($this->row(__('Email'), $booking->customer_email));
@@ -58,8 +68,11 @@ class BookingPaid extends Notification
             ->line($this->row(__('Session'), $booking->product_name))
             ->line($this->row(__('Date'), $startsAt->isoFormat('LL')))
             ->line($this->row(__('Time'), $startsAt->format('H:i').' - '.$endsAt->format('H:i')))
-            ->line($this->row(__('Total'), $this->money($booking->total_amount)))
-            ->line($this->row(__('Paid now'), $this->money($paidNow)));
+            ->line($this->row(__('Total'), $this->money($booking->total_amount)));
+
+        if ($isPaid) {
+            $mail->line($this->row(__('Paid now'), $this->money($paidNow)));
+        }
 
         if ($pending > 0) {
             $mail->line($this->row(__('Pending'), $this->money($pending)));
@@ -77,11 +90,6 @@ class BookingPaid extends Notification
                 .'['.__('Outlook Calendar').']('.$links->outlook($booking).') · '
                 .'['.__('iCloud Calendar').']('.$links->ics($booking).')'
             );
-
-        $payment = $booking->payments()
-            ->whereIn('payment_kind', [PaymentKind::Full->value, PaymentKind::Deposit->value])
-            ->latest('id')
-            ->first();
 
         $invoice = $payment?->invoice()->first();
 

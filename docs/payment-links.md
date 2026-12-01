@@ -36,6 +36,21 @@ default). The scheduler task `payments:expire-pending-bizum` marks them as
 expired every five minutes.
 
 
+## Invoice details
+
+Before choosing card or Bizum, the client can tick **Do you need an invoice?**
+and fill in the legal name, tax ID and fiscal address. The fields are validated
+and stored in the payment metadata (`invoice_*`). When the card payment is
+confirmed on the success page, or when the photographer confirms a Bizum
+transfer, `PaymentLinkService` copies them to the customer and the draft invoice
+uses them.
+
+Card-only teams no longer redirect straight to Stripe on page load: the payment
+page renders first so the client can decide whether they need an invoice before
+leaving for checkout. The public-profile payment modal only collects the amount
+and the note, then redirects to this page, so both entry points share the same
+invoice and payment-method flow.
+
 ## Dated payment links
 
 When a payment link carries a session date and time, completing the payment

@@ -2,9 +2,7 @@
 
 use App\Models\Team;
 use App\Services\Booking\BookingPageGate;
-use App\Services\FakePaymentService;
 use App\Services\PaymentPlanLimitService;
-use Facades\App\Services\StripeConnectService;
 use Illuminate\View\View;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
@@ -82,29 +80,13 @@ class extends Component
             'description' => 'required|string|max:255',
         ]);
 
-        if (FakePaymentService::enabled()) {
-            app(FakePaymentService::class)->createPayment(
-                $this->team,
-                $this->amount * 100,
-                $this->description
-            );
-
-            return redirect()->route('handle.pay.success', [
-                'handle' => $this->team->handle,
-                'fake' => 1,
-            ]);
-        }
-
-        $checkoutUrl = StripeConnectService::createCheckoutSession(
-            $this->team,
-            route('handle.pay.success', ['handle' => $this->team->handle]).'?session_id={CHECKOUT_SESSION_ID}',
-            route('handle.pay.cancel', ['handle' => $this->team->handle]),
-            $this->amount * 100,
-            $this->description,
-        );
-
-        return redirect()->away($checkoutUrl);
+        return redirect()->route('handle.pay', [
+            'handle' => $this->team->handle,
+            'amount' => $this->amount,
+            'description' => $this->description,
+        ]);
     }
+
 }; ?>
 
 

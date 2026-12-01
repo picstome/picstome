@@ -20,11 +20,11 @@
     <x-ts-input wire:model="{{ $prefix }}.city" :label="__('City')" :required="false" />
     <x-ts-input wire:model="{{ $prefix }}.state" :label="__('State / Province')" :required="false" />
     <x-ts-input wire:model="{{ $prefix }}.postal_code" :label="__('Postal code')" :required="false" />
-    <x-ts-input
+    <x-ts-select
         wire:model="{{ $prefix }}.country"
         :label="__('Country')"
-        :description="__('Two letter country code, for example ES.')"
-        :required="false"
-        maxlength="2"
+        :placeholder="__('Select a country')"
+        :options="\App\Support\Countries::selectOptions()"
+        searchable
     />
 </div>

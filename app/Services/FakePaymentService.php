@@ -39,9 +39,15 @@ class FakePaymentService
     public function createPayment(Team $team, int $amount, string $description, array $attributes = []): Payment
     {
         $email = $attributes['email'] ?? null;
+        $invoice = is_array($attributes['invoice'] ?? null) ? $attributes['invoice'] : [];
+        unset($attributes['invoice']);
 
         if ($email) {
-            $this->findOrCreateCustomer($team, $email);
+            $customer = $this->findOrCreateCustomer($team, $email);
+
+            if ($invoice !== []) {
+                $customer->update($invoice);
+            }
         }
 
         return $team->payments()->create([

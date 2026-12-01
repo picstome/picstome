@@ -306,3 +306,91 @@ it('requires the phone number when the team enabled the shared option', function
 
     expect($this->team->payments()->count())->toBe(0);
 });
+
+it('collects invoice details on a Bizum payment link', function () {
+    $this->team->update([
+        'bizum_enabled' => true,
+        'bizum_phone' => '600123123',
+    ]);
+
+    Livewire::test('pages::pay.show', [
+        'handle' => $this->team->handle,
+        'amount' => 100,
+        'description' => 'Wedding session',
+    ])
+        ->assertSee('Do you need an invoice?')
+        ->call('showBizumForm')
+        ->set('name', 'Ana Torres')
+        ->set('email', 'ana@example.com')
+        ->set('needsInvoice', true)
+        ->set('legalName', 'Ana Torres Studio SL')
+        ->set('taxId', 'b12345678')
+        ->set('address', 'Calle Mayor 1')
+        ->set('city', 'Madrid')
+        ->set('postalCode', '28013')
+        ->set('country', 'ES')
+        ->call('payWithBizum')
+        ->assertHasNoErrors();
+
+    $payment = $this->team->payments()->sole();
+
+    expect($payment->metadata['invoice_legal_name'])->toBe('Ana Torres Studio SL')
+        ->and($payment->metadata['invoice_tax_id'])->toBe('B12345678')
+        ->and($payment->metadata['invoice_country'])->toBe('ES');
+
+    app(PaymentLinkService::class)->confirmBizum($payment);
+
+    $customer = $this->team->customers()->where('email', 'ana@example.com')->sole();
+    $invoice = $payment->fresh()->invoice;
+
+    expect($customer->legal_name)->toBe('Ana Torres Studio SL')
+        ->and($customer->tax_id)->toBe('B12345678')
+        ->and($customer->postal_code)->toBe('28013')
+        ->and($invoice->invoice_type)->toBe(Invoice::TYPE_FULL)
+        ->and($invoice->invoice_data['customer']['tax_id'])->toBe('B12345678');
+});
+
+it('copies the card payment invoice details to the customer', function () {
+    $mockSession = [
+        'metadata' => [
+            'description' => 'Wedding session',
+            'invoice_legal_name' => 'Ana Torres Studio SL',
+            'invoice_tax_id' => 'B12345678',
+            'invoice_address' => 'Calle Mayor 1',
+            'invoice_city' => 'Madrid',
+            'invoice_postal_code' => '28013',
+            'invoice_country' => 'ES',
+        ],
+        'line_items' => [
+            'data' => [
+                ['description' => 'Wedding session'],
+            ],
+        ],
+        'payment_status' => 'paid',
+        'payment_intent' => 'pi_card_invoice_details',
+        'amount_total' => 10000,
+        'currency' => 'eur',
+        'customer_details' => [
+            'email' => 'ana@example.com',
+            'name' => 'Ana Torres',
+        ],
+    ];
+
+    StripeConnectService::shouldReceive('getCheckoutSession')
+        ->once()
+        ->andReturn($mockSession);
+
+    Livewire::test('pages::pay.success', [
+        'handle' => $this->team->handle,
+        'session_id' => 'sess_card_invoice_details',
+    ])->assertOk();
+
+    $customer = $this->team->customers()->where('email', 'ana@example.com')->sole();
+    $invoice = $this->team->payments()->sole()->invoice;
+
+    expect($customer->legal_name)->toBe('Ana Torres Studio SL')
+        ->and($customer->tax_id)->toBe('B12345678')
+        ->and($customer->city)->toBe('Madrid')
+        ->and($invoice->invoice_type)->toBe(Invoice::TYPE_FULL)
+        ->and($invoice->invoice_data['customer']['legal_name'])->toBe('Ana Torres Studio SL');
+});

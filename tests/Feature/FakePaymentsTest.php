@@ -55,21 +55,20 @@ it('shows the success page for fake payments', function () {
     ])->assertOk()->assertSee('Payment Successful!');
 });
 
-it('creates a payment for the team when paying from the public profile', function () {
-    config(['picstome.payments_fake' => true]);
-
+it('sends the visitor to the payment page from the public profile', function () {
     Livewire::test('pages::handle.show', ['handle' => $this->team->handle])
         ->assertOk()
         ->submit([
             'amount' => 80,
             'description' => 'Bono',
         ], 'checkout')
-        ->assertRedirect(route('handle.pay.success', [
+        ->assertRedirect(route('handle.pay', [
             'handle' => $this->team->handle,
-            'fake' => 1,
+            'amount' => 80,
+            'description' => 'Bono',
         ]));
 
-    expect(Payment::where('team_id', $this->team->id)->count())->toBe(1);
+    expect(Payment::where('team_id', $this->team->id)->count())->toBe(0);
 });
 
 it('never enables the fake mode outside the local environment', function () {
@@ -105,7 +104,39 @@ it('uses Stripe when the fake mode is disabled', function () {
         'handle' => $this->team->handle,
         'amount' => 150,
         'description' => 'Sesión de prueba',
-    ])->assertRedirect('https://checkout.stripe.test/session');
+    ])
+        ->call('checkout')
+        ->assertRedirect('https://checkout.stripe.test/session');
 
     expect(Payment::where('team_id', $this->team->id)->count())->toBe(0);
+});
+
+it('stores the invoice details entered on the payment link', function () {
+    config(['picstome.payments_fake' => true]);
+
+    Livewire::test('pages::pay.show', [
+        'handle' => $this->team->handle,
+        'amount' => 150,
+        'description' => 'Sesión de prueba',
+    ])
+        ->assertSee('Do you need an invoice?')
+        ->set('email', 'cliente@example.com')
+        ->set('needsInvoice', true)
+        ->set('legalName', 'Cliente Studio SL')
+        ->set('taxId', 'b12345678')
+        ->set('address', 'Calle Mayor 1')
+        ->set('city', 'Madrid')
+        ->set('postalCode', '28013')
+        ->set('country', 'ES')
+        ->call('pay')
+        ->assertHasNoErrors();
+
+    $customer = $this->team->customers()->where('email', 'cliente@example.com')->sole();
+
+    expect($customer->legal_name)->toBe('Cliente Studio SL')
+        ->and($customer->tax_id)->toBe('B12345678')
+        ->and($customer->address)->toBe('Calle Mayor 1')
+        ->and($customer->city)->toBe('Madrid')
+        ->and($customer->postal_code)->toBe('28013')
+        ->and($customer->country)->toBe('ES');
 });

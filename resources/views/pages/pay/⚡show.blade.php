@@ -4,8 +4,10 @@ use App\Models\Team;
 use App\Services\FakePaymentService;
 use App\Services\PaymentLinkService;
 use App\Services\PaymentPlanLimitService;
+use App\Support\Countries;
 use Carbon\CarbonImmutable;
 use Facades\App\Services\StripeConnectService;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Laravel\Cashier\Cashier;
@@ -46,6 +48,8 @@ class extends Component
      */
     public bool $paymentUnavailable = false;
 
+    public ?int $monthlyPaymentLimit = null;
+
     public int $amount = 0;
 
     public string $description = '';
@@ -57,6 +61,22 @@ class extends Component
     public ?string $phone = null;
 
     public bool $bizumFormVisible = false;
+
+    public bool $needsInvoice = false;
+
+    public string $legalName = '';
+
+    public string $taxId = '';
+
+    public string $address = '';
+
+    public string $city = '';
+
+    public string $state = '';
+
+    public string $postalCode = '';
+
+    public string $country = '';
 
     public function mount(string $handle, ?int $amount = null, ?string $description = null)
     {
@@ -76,21 +96,13 @@ class extends Component
 
         if (! app(PaymentPlanLimitService::class)->canReceive($this->team)) {
             $this->paymentUnavailable = true;
+            $this->monthlyPaymentLimit = (int) $this->team->monthly_payment_limit;
 
             return;
         }
 
-        if (FakePaymentService::enabled()) {
-            return;
-        }
-
-        // When Bizum is available the visitor chooses the method first. Teams
-        // without Bizum keep the original direct redirect to Stripe.
-        if ($this->team->canAcceptBizumPayments()) {
-            return;
-        }
-
-        $this->checkout();
+        // The page always asks how the visitor wants to pay, so the invoice
+        // details can be collected before leaving for Stripe.
     }
 
     /**
@@ -104,13 +116,17 @@ class extends Component
             'amount' => ['required', 'integer', 'min:1'],
             'description' => ['required', 'string', 'max:255'],
             'email' => ['nullable', 'email'],
+            ...$this->invoiceRules(),
         ]);
 
         app(FakePaymentService::class)->createPayment(
             $this->team,
             $this->amount * 100,
             $this->description,
-            ['email' => $this->email]
+            [
+                'email' => $this->email,
+                'invoice' => $this->invoiceCustomerData(),
+            ],
         );
 
         return redirect()->route('handle.pay.success', [
@@ -154,6 +170,7 @@ class extends Component
             'booking_start_time' => ['nullable', 'required_if:booking,true', 'date_format:H:i'],
             'booking_end_time' => ['nullable', 'required_if:booking,true', 'date_format:H:i'],
             'timezone' => ['nullable', 'required_if:booking,true', 'string', 'max:64'],
+            ...$this->invoiceRules(),
         ]);
 
         $metadata = array_filter([
@@ -163,6 +180,7 @@ class extends Component
             'booking_start_time' => $this->booking_start_time,
             'booking_end_time' => $this->booking_end_time,
             'timezone' => $this->timezone,
+            ...$this->invoiceMetadata(),
         ], fn ($value) => $value !== null && $value !== '');
 
         $payment = app(PaymentLinkService::class)->startBizum($this->team, [
@@ -194,6 +212,63 @@ class extends Component
         return $date->isoFormat('LL').($time !== '' ? ' · '.$time : '');
     }
 
+    /**
+     * Validation for the optional invoice details collected before paying.
+     *
+     * @return array<string, mixed>
+     */
+    private function invoiceRules(): array
+    {
+        return [
+            'needsInvoice' => ['boolean'],
+            'legalName' => [$this->needsInvoice ? 'required' : 'nullable', 'string', 'max:255'],
+            'taxId' => [$this->needsInvoice ? 'required' : 'nullable', 'string', 'max:32'],
+            'address' => [$this->needsInvoice ? 'required' : 'nullable', 'string', 'max:255'],
+            'city' => [$this->needsInvoice ? 'required' : 'nullable', 'string', 'max:120'],
+            'state' => ['nullable', 'string', 'max:120'],
+            'postalCode' => [$this->needsInvoice ? 'required' : 'nullable', 'string', 'max:20'],
+            'country' => [
+                $this->needsInvoice ? 'required' : 'nullable',
+                'string',
+                'size:2',
+                Rule::in(array_keys(Countries::options())),
+            ],
+        ];
+    }
+
+    /**
+     * Invoice details stored in the payment metadata so the success page can
+     * copy them to the customer and issue the invoice.
+     *
+     * @return array<string, string>
+     */
+    private function invoiceMetadata(): array
+    {
+        if (! $this->needsInvoice) {
+            return [];
+        }
+
+        return array_filter([
+            'invoice_legal_name' => trim($this->legalName),
+            'invoice_tax_id' => strtoupper(trim($this->taxId)),
+            'invoice_address' => trim($this->address),
+            'invoice_city' => trim($this->city),
+            'invoice_state' => trim($this->state),
+            'invoice_postal_code' => trim($this->postalCode),
+            'invoice_country' => strtoupper(trim($this->country)),
+        ], fn (string $value): bool => $value !== '');
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function invoiceCustomerData(): array
+    {
+        return collect($this->invoiceMetadata())
+            ->mapWithKeys(fn (string $value, string $key): array => [str_replace('invoice_', '', $key) => $value])
+            ->all();
+    }
+
     public function rendering(View $view): void
     {
         $view->title($this->team->name.' - Pay');
@@ -208,6 +283,7 @@ class extends Component
     {
         if (! app(PaymentPlanLimitService::class)->canReceive($this->team)) {
             $this->paymentUnavailable = true;
+            $this->monthlyPaymentLimit = (int) $this->team->monthly_payment_limit;
 
             throw ValidationException::withMessages([
                 'amount' => __('Payments are not available at the moment. Please contact us.'),
@@ -234,6 +310,7 @@ class extends Component
             'booking_start_time' => ['nullable', 'required_if:booking,true', 'date_format:H:i'],
             'booking_end_time' => ['nullable', 'required_if:booking,true', 'date_format:H:i'],
             'timezone' => ['nullable', 'required_if:booking,true', 'string', 'max:64'],
+            ...$this->invoiceRules(),
         ];
 
         $this->validate($rules);
@@ -251,6 +328,7 @@ class extends Component
                 'booking_start_time' => $this->booking_start_time,
                 'booking_end_time' => $this->booking_end_time,
                 'timezone' => $this->timezone,
+                ...$this->invoiceMetadata(),
             ],
             $this->team->phone_required,
         );
@@ -274,7 +352,11 @@ class extends Component
             <x-ts-callout icon="exclamation-circle" variant="warning">
                 <x-ts-callout-heading>{{ __('Payment cannot be processed') }}</x-ts-callout-heading>
                 <x-ts-callout-text>
-                    {{ __('Payment cannot be processed at the moment. Please contact us.') }}
+                    @if ($monthlyPaymentLimit !== null)
+                        {{ __('This photographer has reached the monthly payment limit of :limit included in their plan.', ['limit' => $monthlyPaymentLimit]) }}
+                    @else
+                        {{ __('Payment cannot be processed at the moment. Please contact us.') }}
+                    @endif
                 </x-ts-callout-text>
             </x-ts-callout>
         @else
@@ -287,6 +369,8 @@ class extends Component
 
                 <p class="text-brand-ink dark:text-brand-cream mt-3 text-3xl font-black tabular-nums">{{ $this->formattedAmount }}</p>
             </div>
+
+            <x-invoice-details-fields :open="$needsInvoice" />
 
             @if ($this->bizumFormVisible)
                 <form wire:submit="payWithBizum" class="space-y-6">

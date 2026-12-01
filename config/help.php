@@ -41,6 +41,9 @@ return [
         'invoices.show' => 'money/invoices',
         'invoices.settings' => 'money/vat',
 
+        'bookings' => 'bookings',
+        'bookings.settings' => 'bookings',
+
         'payments' => 'money/stripe',
         'stripe.connect' => 'money/stripe',
 

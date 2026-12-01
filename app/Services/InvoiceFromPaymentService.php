@@ -8,6 +8,7 @@ use App\Models\InvoiceEvent;
 use App\Models\InvoiceSetting;
 use App\Models\Payment;
 use App\Models\User;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -37,6 +38,86 @@ class InvoiceFromPaymentService
             ]);
         }
 
+        return $this->createInvoice(
+            $payment,
+            $payment->amount / 100,
+            $payment->description,
+            $payment->booking_id !== null ? $payment->completed_at : null,
+            null,
+            $user,
+        );
+    }
+
+    /**
+     * An invoice for the full booking, with the deposit already linked and the
+     * balance shown as pending.
+     */
+    public function createFromBookingDeposit(Payment $payment, ?User $user = null): Invoice
+    {
+        if ($payment->invoice) {
+            throw ValidationException::withMessages([
+                'payment' => __('This payment is already invoiced.'),
+            ]);
+        }
+
+        $booking = $payment->booking()->firstOrFail();
+        $description = $booking->product_name
+            .' · '.$booking->starts_at->setTimezone($booking->timezone)->translatedFormat('j M Y');
+
+        return $this->createInvoice(
+            $payment,
+            $booking->total_amount / 100,
+            $description,
+            null,
+            $booking->balance_amount / 100,
+            $user,
+        );
+    }
+
+    /**
+     * Link the balance payment to the invoice created for the deposit.
+     */
+    public function linkBalancePayment(Payment $payment, ?User $user = null): ?Invoice
+    {
+        $booking = $payment->booking()->first();
+
+        if ($booking === null) {
+            return null;
+        }
+
+        $invoice = Invoice::query()
+            ->whereHas('payments', fn ($query) => $query->where('booking_id', $booking->id))
+            ->first();
+
+        if ($invoice === null) {
+            return $this->createFromPayment($payment, $user);
+        }
+
+        $payment->update(['invoice_id' => $invoice->id]);
+        $payment->unsetRelation('invoice');
+
+        $invoice->load('payments');
+
+        $pending = $invoice->pendingAmount();
+        $updates = ['amount_due' => $pending];
+
+        if ($invoice->paid_at === null && $pending <= 0) {
+            $updates['paid_at'] = $payment->completed_at;
+        }
+
+        $invoice->update($updates);
+
+        return $invoice;
+    }
+
+    private function createInvoice(
+        Payment $payment,
+        float $gross,
+        string $description,
+        ?CarbonInterface $paidAt,
+        ?float $amountDue,
+        ?User $user,
+    ): Invoice {
         $team = $payment->team;
 
         $settings = $team->invoiceSetting ?? InvoiceSetting::firstOrCreate(
@@ -47,16 +128,12 @@ class InvoiceFromPaymentService
         $customer = $this->customer($payment);
         $customerSnapshot = $this->snapshots->customerSnapshot($customer);
 
-        // The payment is the amount the client charged, taxes included, so
-        // it becomes the total of the invoice and the line holds the net
-        // amount the VAT is calculated from.
-        $gross = $payment->amount / 100;
         $vatPercent = (float) $settings->vat_percent;
         $net = $vatPercent > 0 ? $gross / (1 + $vatPercent / 100) : $gross;
 
         $lineItems = [[
             'id' => (string) Str::uuid(),
-            'description' => $payment->description,
+            'description' => $description,
             'quantity' => 1,
             'unit_price' => round($net, 2),
         ]];
@@ -87,11 +164,8 @@ class InvoiceFromPaymentService
             'subtotal' => $totals['subtotal'],
             'base_amount' => $totals['base_amount'],
             'total' => $totals['total'],
-            'amount_due' => $totals['amount_due'],
-            // A booking payment is money that has already been collected, so
-            // its invoice starts as paid. Manual payment-link invoices keep the
-            // previous behaviour: the photographer reviews and issues them.
-            'paid_at' => $payment->booking_id !== null ? $payment->completed_at : null,
+            'amount_due' => $amountDue ?? $totals['amount_due'],
+            'paid_at' => $paidAt,
             'invoice_data' => [
                 'line_items' => $lineItems,
                 'issuer' => $this->snapshots->issuerSnapshot($settings),
@@ -104,6 +178,7 @@ class InvoiceFromPaymentService
         ]);
 
         $payment->update(['invoice_id' => $invoice->id]);
+        $payment->unsetRelation('invoice');
 
         $invoice->recordEvent(InvoiceEvent::CREATED, $user, [
             'payment_id' => $payment->id,

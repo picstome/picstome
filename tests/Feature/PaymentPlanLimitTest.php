@@ -102,7 +102,8 @@ it('tells the client the payment cannot be processed when the quota is exhausted
         'amount' => 100,
         'description' => 'Session',
     ])->assertSet('paymentUnavailable', true)
-        ->assertSee('Payment cannot be processed at the moment. Please contact us.');
+        ->assertSet('monthlyPaymentLimit', 1)
+        ->assertSee('monthly payment limit of 1');
 });
 
 it('hides the pay button on the public profile when the quota is exhausted', function () {
