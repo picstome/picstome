@@ -215,7 +215,7 @@ class extends Component
             'customer_phone' => $this->phone,
             'photoshoot_id' => $this->photoshoot_id,
             'metadata' => $metadata,
-        ]);
+        ], $method);
 
         return redirect()->route('handle.pay.request', [
             'handle' => $this->team->handle,

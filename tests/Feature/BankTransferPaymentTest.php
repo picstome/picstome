@@ -8,6 +8,7 @@ use App\Enums\PaymentStatus;
 use App\Models\AvailabilityWindow;
 use App\Models\Booking;
 use App\Models\BookingSetting;
+use App\Models\Payment;
 use App\Models\Product;
 use App\Models\Team;
 use App\Models\User;
@@ -224,6 +225,49 @@ it('starts a pending bank transfer from a payment link', function () {
 
     Notification::assertSentTo($this->user, ManualPaymentPendingForPhotographer::class);
     Notification::assertSentOnDemand(ManualPaymentPending::class);
+});
+
+it('records the transfer method when the client submits the public form', function () {
+    // Regression: the public component computed the method but the call to
+    // startManualPayment() dropped it, so every transfer request was stored as
+    // a Bizum one and the client saw the phone instead of the account.
+    $team = transferTeam($this->team);
+
+    Livewire::test('pages::pay.show', [
+        'handle' => $team->handle,
+        'amount' => 100,
+        'description' => 'Wedding session',
+    ])
+        ->call('showTransferForm')
+        ->assertSet('manualMethod', 'transfer')
+        ->set('name', 'Ana Torres')
+        ->set('email', 'ana@example.com')
+        ->call('payWithBizum')
+        ->assertHasNoErrors();
+
+    $payment = Payment::query()->sole();
+
+    expect($payment->payment_method)->toBe(PaymentMethod::Transfer)
+        ->and($payment->status)->toBe(PaymentStatus::PendingManual);
+});
+
+it('keeps bizum as the method when the client picks the Bizum form', function () {
+    $team = $this->team->fresh();
+    $team->update(['bizum_enabled' => true, 'bizum_phone' => '600123123']);
+
+    Livewire::test('pages::pay.show', [
+        'handle' => $team->handle,
+        'amount' => 100,
+        'description' => 'Wedding session',
+    ])
+        ->call('showBizumForm')
+        ->assertSet('manualMethod', 'bizum')
+        ->set('name', 'Ana Torres')
+        ->set('email', 'ana@example.com')
+        ->call('payWithBizum')
+        ->assertHasNoErrors();
+
+    expect(Payment::query()->sole()->payment_method)->toBe(PaymentMethod::Bizum);
 });
 
 it('refuses a transfer payment link when the team has no bank account', function () {
