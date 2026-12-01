@@ -226,10 +226,46 @@ class Invoice extends Model
 
     /**
      * Amount settled by the payments linked to the invoice.
+     *
+     * This is what the payment trail proves, not what the team declares: a
+     * deposit of 60 € on a 300 € invoice returns 60 here even after the team
+     * marks the invoice as paid by hand.
+     */
+    public function amountCoveredByPayments(): float
+    {
+        return round($this->payments->sum(fn (Payment $payment) => $payment->amount / 100), 2);
+    }
+
+    /**
+     * Amount the invoice counts as paid.
+     *
+     * A manual "paid" mark is the team's statement that the invoice is
+     * settled — typically the rest was collected in cash or by transfer
+     * outside the app — so it wins over the payment trail. Otherwise it is
+     * what the linked payments cover.
      */
     public function paidAmount(): float
     {
-        return round($this->payments->sum(fn (Payment $payment) => $payment->amount / 100), 2);
+        if ($this->isMarkedPaid()) {
+            return round((float) $this->total, 2);
+        }
+
+        return $this->amountCoveredByPayments();
+    }
+
+    /**
+     * Money the manual "paid" mark accounts for but no payment row explains.
+     *
+     * Shown on the invoice so "Paid: 300 €" next to a single 60 € payment
+     * does not look like a bug: the difference was collected outside the app.
+     */
+    public function amountPaidOutsidePayments(): float
+    {
+        if (! $this->isMarkedPaid()) {
+            return 0.0;
+        }
+
+        return max(0, round($this->paidAmount() - $this->amountCoveredByPayments(), 2));
     }
 
     /**
@@ -242,10 +278,14 @@ class Invoice extends Model
 
     /**
      * Whether the linked payments settle the invoice on their own.
+     *
+     * It ignores the manual mark on purpose: the "mark as pending" action is
+     * only offered while the payments do *not* pay the invoice, so a manual
+     * mark can always be taken back.
      */
     public function isSettledByPayments(): bool
     {
-        return (float) $this->total > 0 && $this->pendingAmount() <= 0;
+        return (float) $this->total > 0 && $this->amountCoveredByPayments() >= (float) $this->total;
     }
 
     /**

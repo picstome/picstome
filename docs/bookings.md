@@ -84,6 +84,12 @@ The private (72 h / 24 h) reminders are built by `BookingReminder` (client) and
 `BookingConfirmed`, `BookingPaid` and the reminders all use the same trait, so
 the numbers in an email can never drift from the invoice.
 
+Reminder and confirmation emails report the money **of the booking**. The
+invoice has its own numbers, because a deposit invoice covers the full booking
+total and may be settled by a manual "paid" mark; see
+[invoicing.md](invoicing.md#when-an-invoice-is-created-and-when-it-is-issued)
+and [the paid/pending rules](invoicing.md#paid-pending-and-the-manual-paid-mark).
+
 ## Month navigation
 
 The agenda (`/bookings`), the monthly availability editor in the settings and

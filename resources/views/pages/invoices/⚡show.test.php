@@ -411,6 +411,116 @@ it('does not offer the paid action for a rectified invoice', function () {
     expect($original->fresh()->paid_at)->toBeNull();
 });
 
+it('clears the pending amount when a deposit invoice is marked as paid', function () {
+    // The reported case: a 300 € invoice with a 60 € deposit linked. The
+    // photographer collected the remaining 240 € outside the app and marked
+    // the invoice as paid. Before the fix the badge said "Paid" while the
+    // amount block still showed 240 € pending.
+    $invoice = $this->issuance->issue(draftInvoice($this->team, [
+        'total' => 300,
+        'amount_due' => 240,
+    ]));
+
+    Payment::factory()->for($this->team)->create([
+        'invoice_id' => $invoice->id,
+        'amount' => 6000,
+        'currency' => 'EUR',
+        'description' => 'Session exteriores · 1 feb. 2027 · Señal',
+        'completed_at' => now(),
+    ]);
+
+    $component = Livewire::actingAs($this->user)
+        ->test('pages::invoices.show', ['invoice' => $invoice->fresh()]);
+
+    expect($component->get('paidAmount'))->toBe(60.0)
+        ->and($component->get('pendingAmount'))->toBe(240.0)
+        ->and($component->get('amountPaidOutsidePayments'))->toBe(0.0);
+
+    $component->call('markAsPaid')
+        ->assertHasNoErrors()
+        ->assertSee('Paid');
+
+    expect($component->get('paidAmount'))->toBe(300.0)
+        ->and($component->get('pendingAmount'))->toBe(0.0)
+        ->and($component->get('amountPaidOutsidePayments'))->toBe(240.0);
+
+    $component->assertSeeHtml('data-test="paid-outside-payments"');
+
+    $invoice->refresh();
+
+    expect($invoice->paidAmount())->toBe(300.0)
+        ->and($invoice->pendingAmount())->toBe(0.0)
+        ->and($invoice->amountCoveredByPayments())->toBe(60.0)
+        ->and($invoice->amountPaidOutsidePayments())->toBe(240.0)
+        ->and($invoice->isPaid())->toBeTrue();
+});
+
+it('keeps the manual paid mark reversible when payments do not cover the invoice', function () {
+    $invoice = $this->issuance->issue(draftInvoice($this->team, ['total' => 300]));
+
+    Payment::factory()->for($this->team)->create([
+        'invoice_id' => $invoice->id,
+        'amount' => 6000,
+        'currency' => 'EUR',
+        'completed_at' => now(),
+    ]);
+
+    $component = Livewire::actingAs($this->user)
+        ->test('pages::invoices.show', ['invoice' => $invoice->fresh()])
+        ->call('markAsPaid')
+        ->assertHasNoErrors();
+
+    expect($invoice->fresh()->isSettledByPayments())->toBeFalse();
+
+    $component->call('markAsPending')->assertHasNoErrors();
+
+    expect($invoice->fresh()->paid_at)->toBeNull()
+        ->and($invoice->fresh()->pendingAmount())->toBe(240.0);
+});
+
+it('counts an invoice as settled by payments only when they cover the total', function () {
+    $invoice = $this->issuance->issue(draftInvoice($this->team, ['total' => 300]));
+
+    Payment::factory()->for($this->team)->create([
+        'invoice_id' => $invoice->id,
+        'amount' => 6000,
+        'currency' => 'EUR',
+        'completed_at' => now(),
+    ]);
+
+    expect($invoice->fresh()->isSettledByPayments())->toBeFalse();
+
+    Payment::factory()->for($this->team)->create([
+        'invoice_id' => $invoice->id,
+        'amount' => 24000,
+        'currency' => 'EUR',
+        'completed_at' => now(),
+    ]);
+
+    $invoice = $invoice->fresh();
+    $invoice->load('payments');
+
+    expect($invoice->isSettledByPayments())->toBeTrue()
+        ->and($invoice->isPaid())->toBeTrue()
+        ->and($invoice->pendingAmount())->toBe(0.0)
+        ->and($invoice->amountPaidOutsidePayments())->toBe(0.0);
+});
+
+it('shows the payment card for a manually paid invoice without payments', function () {
+    $invoice = $this->issuance->issue(draftInvoice($this->team, ['total' => 300]));
+
+    $component = Livewire::actingAs($this->user)
+        ->test('pages::invoices.show', ['invoice' => $invoice])
+        ->call('markAsPaid')
+        ->assertHasNoErrors();
+
+    expect($component->get('paidAmount'))->toBe(300.0)
+        ->and($component->get('pendingAmount'))->toBe(0.0)
+        ->and($component->get('amountPaidOutsidePayments'))->toBe(300.0);
+
+    $component->assertSeeHtml('data-test="paid-outside-payments"');
+});
+
 it('does not offer the paid action for a draft invoice', function () {
     $invoice = draftInvoice($this->team);
 
