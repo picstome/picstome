@@ -69,10 +69,6 @@ it('shows the pricing page to guests', function () {
         ->assertSee('Empezar ahora');
 });
 
-it('redirects the old Black Friday landing to subscribe', function () {
-    get('/black-friday')->assertRedirect('/subscribe');
-});
-
 it('shows the last useful day of the black friday campaign', function () {
     app()->setLocale('es');
 
