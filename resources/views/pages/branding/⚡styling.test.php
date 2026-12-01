@@ -16,9 +16,13 @@ beforeEach(function () {
 it('allows users to see the styling branding page', function () {
     $response = actingAs($this->user)->get('/branding/styling');
 
+    // The accent colour list is long enough to be searchable, so its options
+    // are embedded as a JSON payload instead of rendered as plain markup.
     $response->assertStatus(200)
-        ->assertSee('Picstome (default)')
         ->assertSee(route('handle.show', ['handle' => $this->team->handle]), false);
+
+    expect(searchableSelectLabels($response->getContent()))
+        ->toContain('Picstome (default)');
 });
 
 it('can change brand color', function () {

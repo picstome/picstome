@@ -57,10 +57,13 @@ test('signing page strips raw html and unsafe links from the contract body', fun
     ]);
     Signature::factory()->unsigned()->for($contract)->create(['ulid' => 'SAFE123']);
 
+    // The assertion looks for the injected tag, not for any `<img` in the
+    // page: the searchable role select renders a TallStackUI `<img>` for
+    // option images.
     get('/signatures/SAFE123/sign')
         ->assertOk()
         ->assertDontSee('onerror', false)
-        ->assertDontSee('<img', false)
+        ->assertDontSee('<img src=x', false)
         ->assertDontSee('javascript:', false)
         ->assertSee('<strong>safe</strong>', false);
 });

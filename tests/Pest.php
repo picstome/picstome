@@ -294,6 +294,35 @@ function waitForPageScrollTop(Webpage|PendingAwaitablePage $page, int $timeoutMs
 }
 
 /**
+ * Decode the option labels a searchable select embeds in the page.
+ *
+ * TallStackUI's styled select cannot render a slot, so `x-ts-select` parses the
+ * `<option>` markup and hands the options over as a base64 JSON payload. Tests
+ * that assert on the text of a long list have to look there instead of the
+ * rendered HTML.
+ *
+ * @return list<string>
+ */
+function searchableSelectLabels(string $html): array
+{
+    preg_match_all('/JSON\.parse\(atob\(\'([^\']+)\'\)\)/', html_entity_decode($html), $matches);
+
+    $labels = [];
+
+    foreach ($matches[1] as $encoded) {
+        foreach (json_decode(base64_decode($encoded), true) ?: [] as $option) {
+            $labels[] = $option['label'] ?? '';
+
+            foreach (is_array($option['value'] ?? null) ? $option['value'] : [] as $child) {
+                $labels[] = $child['label'] ?? '';
+            }
+        }
+    }
+
+    return $labels;
+}
+
+/**
  * Poll a browser-side script until it returns a truthy value.
  *
  * Livewire, Alpine and Morph render asynchronously, so fixed waits are flaky
