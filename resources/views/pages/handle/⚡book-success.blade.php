@@ -74,12 +74,14 @@ class extends Component
 
     <div class="rounded-xl border border-zinc-200 bg-white p-6 text-left dark:border-white/10 dark:bg-white/5">
         <x-ts-heading size="lg">
-            {{ $booking->status === \App\Enums\BookingStatus::PendingBizum ? __('Booking received') : __('Booking confirmed') }}
+            {{ $booking->status === \App\Enums\BookingStatus::PendingManual ? __('Booking received') : __('Booking confirmed') }}
         </x-ts-heading>
 
         <p class="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
-            @if ($booking->status === \App\Enums\BookingStatus::PendingBizum)
-                {{ __('Send the Bizum with the reference below. The photographer confirms the booking as soon as the payment arrives.') }}
+            @if ($booking->status === \App\Enums\BookingStatus::PendingManual)
+                {{ $booking->payment_method === \App\Enums\PaymentMethod::Transfer
+                    ? __('Make the bank transfer with the reference below. The photographer confirms the booking as soon as the payment arrives.')
+                    : __('Send the Bizum with the reference below. The photographer confirms the booking as soon as the payment arrives.') }}
             @else
                 {{ __('We have sent you an email with the details and a calendar file.') }}
             @endif
@@ -101,7 +103,7 @@ class extends Component
                 <span class="text-zinc-500 dark:text-zinc-400">{{ __('Total') }}</span>
                 <span class="text-right font-medium">{{ \Laravel\Cashier\Cashier::formatAmount($booking->total_amount, $booking->currency) }}</span>
             </div>
-            @if ($booking->status === \App\Enums\BookingStatus::PendingBizum)
+            @if ($booking->status === \App\Enums\BookingStatus::PendingManual)
                 <div class="flex justify-between gap-4">
                     <span class="text-zinc-500 dark:text-zinc-400">{{ __('Reference') }}</span>
                     <span class="text-right text-2xl font-black tracking-widest">{{ $booking->bizumReference() }}</span>

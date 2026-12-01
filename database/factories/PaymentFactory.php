@@ -30,10 +30,10 @@ class PaymentFactory extends Factory
     /**
      * A payment link waiting for a Bizum transfer.
      */
-    public function pendingBizum(): static
+    public function pendingManual(): static
     {
         return $this->state(fn (): array => [
-            'status' => PaymentStatus::PendingBizum,
+            'status' => PaymentStatus::PendingManual,
             'payment_method' => PaymentMethod::Bizum,
             'reference' => 'Bea-'.$this->faker->unique()->numberBetween(1, 28),
             'completed_at' => null,

@@ -88,7 +88,7 @@ class BookingSettingsForm extends Form
             'card_enabled' => [
                 'boolean',
                 function (string $attribute, mixed $value, $fail): void {
-                    if (! $value && ! $this->bizum_enabled) {
+                    if (! $value && ! $this->bizum_enabled && ! $this->bank_transfer_enabled) {
                         $fail(__('Enable at least one payment method.'));
                     }
                 },

@@ -178,7 +178,7 @@ it('does not count an unconfirmed Bizum as paid in the reminder', function () {
         'customer_email' => $this->booking->customer_email,
         'payment_kind' => PaymentKind::Deposit,
         'payment_method' => PaymentMethod::Bizum,
-        'status' => PaymentStatus::PendingBizum,
+        'status' => PaymentStatus::PendingManual,
     ]);
 
     $body = implode(' ', (new BookingReminderNotification($this->booking->fresh(), 'reminder_first'))->toMail($this->user)->introLines);

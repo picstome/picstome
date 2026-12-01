@@ -6,7 +6,7 @@ use App\Enums\BookingStatus;
 use App\Enums\PaymentKind;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
-use App\Services\BizumReference;
+use App\Services\PaymentReference;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Database\Factories\BookingFactory;
@@ -169,7 +169,7 @@ class Booking extends Model
             return $this->bizum_reference;
         }
 
-        $reference = app(BizumReference::class)->forBooking($this);
+        $reference = app(PaymentReference::class)->forBooking($this);
 
         $this->forceFill(['bizum_reference' => $reference])->saveQuietly();
 
@@ -237,7 +237,7 @@ class Booking extends Model
     {
         $query->whereIn('status', [
             BookingStatus::PendingPayment->value,
-            BookingStatus::PendingBizum->value,
+            BookingStatus::PendingManual->value,
             BookingStatus::Confirmed->value,
         ])->where(function (Builder $query) {
             $query->whereNull('hold_expires_at')

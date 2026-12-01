@@ -235,7 +235,7 @@ new class extends Component
             ->whereIn('status', [
                 BookingStatus::Confirmed->value,
                 BookingStatus::PendingPayment->value,
-                BookingStatus::PendingBizum->value,
+                BookingStatus::PendingManual->value,
             ])
             ->where('starts_at', '>=', now())
             ->orderBy('starts_at')
@@ -498,8 +498,10 @@ new class extends Component
             return null;
         }
 
-        $method = $booking->status === BookingStatus::PendingBizum
-            ? PaymentMethod::Bizum
+        // A pending booking already knows how the client paid; a manual
+        // booking confirmed by the photographer records cash.
+        $method = $booking->status === BookingStatus::PendingManual
+            ? ($booking->payment_method ?? PaymentMethod::Bizum)
             : PaymentMethod::Cash;
 
         $payment = app(BookingFulfilmentService::class)->pay(
@@ -758,7 +760,7 @@ new class extends Component
                                     @php($statusEnum = \App\Enums\BookingStatus::from($status))
                                     <span @class([
                                         'size-1.5 rounded-full',
-                                        'bg-amber-500' => $statusEnum === \App\Enums\BookingStatus::PendingPayment || $statusEnum === \App\Enums\BookingStatus::PendingBizum,
+                                        'bg-amber-500' => $statusEnum === \App\Enums\BookingStatus::PendingPayment || $statusEnum === \App\Enums\BookingStatus::PendingManual,
                                         'bg-emerald-500' => $statusEnum === \App\Enums\BookingStatus::Confirmed,
                                         'bg-blue-500' => $statusEnum === \App\Enums\BookingStatus::Completed,
                                         'bg-red-500' => $statusEnum === \App\Enums\BookingStatus::NoShow,
@@ -1105,7 +1107,7 @@ new class extends Component
                     </div>
                 </div>
 
-                @if ($booking->status === \App\Enums\BookingStatus::PendingBizum)
+                @if ($booking->status === \App\Enums\BookingStatus::PendingManual)
                     <div class="rounded-lg border border-dashed border-zinc-300 p-4 text-center dark:border-white/15">
                         <p class="text-xs text-zinc-500 dark:text-zinc-400">{{ __('Reference') }}</p>
                         <p class="text-2xl font-black tracking-widest">{{ $booking->bizumReference() }}</p>
@@ -1133,7 +1135,11 @@ new class extends Component
                 @if ($booking->status->isPending())
                     <div class="flex flex-wrap gap-2">
                         <x-ts-button type="button" variant="primary" wire:click="confirmBooking({{ $booking->id }})">
-                            {{ $booking->status === \App\Enums\BookingStatus::PendingBizum ? __('Confirm Bizum received') : __('Confirm payment received') }}
+                            {{ match (true) {
+                                $booking->status === \App\Enums\BookingStatus::PendingManual && $booking->payment_method === \App\Enums\PaymentMethod::Transfer => __('Confirm transfer received'),
+                                $booking->status === \App\Enums\BookingStatus::PendingManual => __('Confirm Bizum received'),
+                                default => __('Confirm payment received'),
+                            } }}
                         </x-ts-button>
                         <x-ts-button type="button" variant="secondary" wire:click="requestCancel({{ $booking->id }})">
                             {{ __('Cancel booking') }}

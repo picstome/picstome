@@ -50,7 +50,9 @@ class BookingPageGate
 
         $settings = BookingSetting::forTeam($team);
 
-        return $this->canPayWithCard($team, $settings) || $this->canPayWithBizum($team);
+        return $this->canPayWithCard($team, $settings)
+            || $this->canPayWithBizum($team)
+            || $this->canPayWithTransfer($team);
     }
 
     public function canPayWithCard(Team $team, BookingSetting $settings): bool
@@ -73,5 +75,10 @@ class BookingPageGate
     public function canPayWithBizum(Team $team): bool
     {
         return $team->canAcceptBizumPayments();
+    }
+
+    public function canPayWithTransfer(Team $team): bool
+    {
+        return $team->canAcceptBankTransfers();
     }
 }

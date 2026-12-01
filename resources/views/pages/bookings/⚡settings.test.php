@@ -279,6 +279,40 @@ it('saves the payment methods and the required phone', function () {
         ->and($settings->auto_issue_invoices)->toBeTrue();
 });
 
+it('saves the bank transfer details and accepts them as a payment method', function () {
+    Livewire::actingAs($this->user)
+        ->test('pages::bookings.settings')
+        ->set('settingsForm.card_enabled', false)
+        ->set('settingsForm.bizum_enabled', false)
+        ->set('settingsForm.bank_transfer_enabled', true)
+        ->set('settingsForm.bank_account_holder', 'Ana Torres Studio SL')
+        ->set('settingsForm.bank_iban', 'ES91 2100 0418 4502 0005 1332')
+        ->set('settingsForm.bank_instructions', 'Reply with the receipt.')
+        ->call('saveSettings')
+        ->assertHasNoErrors();
+
+    $team = $this->team->fresh();
+
+    expect($team->bank_transfer_enabled)->toBeTrue()
+        ->and($team->bank_account_holder)->toBe('Ana Torres Studio SL')
+        ->and($team->bank_iban)->toBe('ES91 2100 0418 4502 0005 1332')
+        ->and($team->bank_instructions)->toBe('Reply with the receipt.')
+        ->and($team->canAcceptBankTransfers())->toBeTrue();
+});
+
+it('requires a holder and an account when the bank transfer is enabled', function () {
+    Livewire::actingAs($this->user)
+        ->test('pages::bookings.settings')
+        ->set('settingsForm.bank_transfer_enabled', true)
+        ->set('settingsForm.bank_account_holder', '')
+        ->set('settingsForm.bank_iban', '')
+        ->call('saveSettings')
+        ->assertHasErrors([
+            'settingsForm.bank_account_holder',
+            'settingsForm.bank_iban',
+        ]);
+});
+
 it('rejects disabling every payment method', function () {
     Livewire::actingAs($this->user)
         ->test('pages::bookings.settings')

@@ -18,8 +18,8 @@ use App\Notifications\BookingCancelled;
 use App\Notifications\BookingCancelledForPhotographer;
 use App\Notifications\BookingConfirmed;
 use App\Notifications\BookingPaid;
-use App\Notifications\BookingPendingBizum;
-use App\Notifications\BookingPendingBizumForPhotographer;
+use App\Notifications\BookingPendingManual;
+use App\Notifications\BookingPendingManualForPhotographer;
 use App\Services\Booking\BookingFulfilmentService;
 use App\Services\Booking\BookingService;
 use Carbon\CarbonImmutable;
@@ -137,10 +137,10 @@ it('links the photographer email to the draft invoice', function () {
 });
 
 it('notifies the photographer when a booking is left pending by Bizum', function () {
-    app(BookingFulfilmentService::class)->markPendingBizum($this->booking, PaymentKind::Deposit);
+    app(BookingFulfilmentService::class)->markPendingManual($this->booking, PaymentKind::Deposit);
 
-    Notification::assertSentOnDemand(BookingPendingBizum::class);
-    Notification::assertSentTo($this->user, BookingPendingBizumForPhotographer::class);
+    Notification::assertSentOnDemand(BookingPendingManual::class);
+    Notification::assertSentTo($this->user, BookingPendingManualForPhotographer::class);
 });
 
 it('keeps the customer card and the invoice in sync with the booking name', function () {

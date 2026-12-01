@@ -96,10 +96,10 @@ new class extends Component
      * @return \Illuminate\Support\Collection<int, Payment>
      */
     #[Computed]
-    public function pendingBizumPayments()
+    public function pendingManualPayments()
     {
         return $this->team->payments()
-            ->pendingBizum()
+            ->pendingManual()
             ->latest('created_at')
             ->get();
     }
@@ -182,15 +182,15 @@ new class extends Component
     /**
      * The photographer checked the transfer and confirms it.
      */
-    public function confirmBizum(int $paymentId)
+    public function confirmManualPayment(int $paymentId)
     {
         $payment = $this->team->payments()->findOrFail($paymentId);
 
         $this->authorize('update', $payment);
 
-        $payment = app(PaymentLinkService::class)->confirmBizum($payment);
+        $payment = app(PaymentLinkService::class)->confirmManualPayment($payment);
 
-        unset($this->pendingBizumPayments, $this->payments);
+        unset($this->pendingManualPayments, $this->payments);
 
         $invoice = $payment->invoice()->first();
 
@@ -206,15 +206,15 @@ new class extends Component
         return null;
     }
 
-    public function cancelBizum(int $paymentId): void
+    public function cancelManualPayment(int $paymentId): void
     {
         $payment = $this->team->payments()->findOrFail($paymentId);
 
         $this->authorize('update', $payment);
 
-        app(PaymentLinkService::class)->cancelBizum($payment);
+        app(PaymentLinkService::class)->cancelManualPayment($payment);
 
-        unset($this->pendingBizumPayments, $this->payments);
+        unset($this->pendingManualPayments, $this->payments);
 
         $this->toast()->success(__('Bizum payment cancelled.'))->send();
     }
@@ -274,17 +274,20 @@ new class extends Component
         </div>
     </div>
 
-    @if ($this->pendingBizumPayments->isNotEmpty())
+    @if ($this->pendingManualPayments->isNotEmpty())
         <section class="mt-8">
-            <x-ts-card :heading="__('Pending Bizum payments')">
+            <x-ts-card :heading="__('Pending manual payments')">
                 <div class="divide-y divide-zinc-100 dark:divide-white/10">
-                    @foreach ($this->pendingBizumPayments as $payment)
-                        <div class="flex flex-wrap items-center gap-4 py-3" wire:key="pending-bizum-{{ $payment->id }}">
+                    @foreach ($this->pendingManualPayments as $payment)
+                        <div class="flex flex-wrap items-center gap-4 py-3" wire:key="pending-manual-{{ $payment->id }}">
                             <div class="min-w-0 flex-1">
                                 <div class="flex flex-wrap items-center gap-2">
                                     <span class="font-mono text-sm font-semibold">{{ $payment->reference }}</span>
                                     <x-ts-badge size="sm" :color="$payment->status->color()">
                                         {{ $payment->status->label() }}
+                                    </x-ts-badge>
+                                    <x-ts-badge size="sm" color="zinc">
+                                        {{ $payment->payment_method === \App\Enums\PaymentMethod::Transfer ? __('Bank transfer') : __('Bizum') }}
                                     </x-ts-badge>
                                 </div>
                                 <p class="text-brand-ink mt-1 truncate text-sm font-medium dark:text-white">
@@ -311,14 +314,14 @@ new class extends Component
                             </div>
 
                             <div class="flex shrink-0 items-center gap-2">
-                                <x-ts-button size="sm" variant="primary" wire:click="confirmBizum({{ $payment->id }})">
+                                <x-ts-button size="sm" variant="primary" wire:click="confirmManualPayment({{ $payment->id }})">
                                     {{ __('Confirm') }}
                                 </x-ts-button>
                                 <x-ts-button
                                     size="sm"
                                     variant="secondary"
-                                    wire:click="cancelBizum({{ $payment->id }})"
-                                    wire:confirm="{{ __('Cancel this Bizum payment request?') }}"
+                                    wire:click="cancelManualPayment({{ $payment->id }})"
+                                    wire:confirm="{{ __('Cancel this payment request?') }}"
                                 >
                                     {{ __('Cancel') }}
                                 </x-ts-button>

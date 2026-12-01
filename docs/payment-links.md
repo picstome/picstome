@@ -1,26 +1,43 @@
 # Payment links
 
 Payment links let a photographer request a one-off payment from a client. The
-flow supports card (Stripe Connect) and, since issue #394, Bizum.
+flow supports card (Stripe Connect) and manual payments: Bizum (issue #394) and
+bank transfer (issue #410).
 
-## Bizum on payment links
+## Manual payments on payment links
 
-Bizum is configured per team and shared with bookings. Edit it from
+Both manual methods work the same way: the client sends the money outside the
+app and the photographer confirms it by hand from **Payments**. They share the
+`pending_manual` status and the reference; `payments.payment_method` tells them
+apart (`bizum` or `transfer`).
+
+Configure them per team and shared with bookings. Edit them from
 **Payment settings** or **Bookings → Settings → Payments**; both screens write
-the same team fields and the text explains that it applies to both. It is
+the same team fields and the text explains that it applies to both. They are
 independent from the `PICSTOME_BOOKINGS_*` flags:
 
-- `teams.bizum_enabled`
-- `teams.bizum_phone`
-- `teams.bizum_instructions`
+- `teams.bizum_enabled`, `teams.bizum_phone`, `teams.bizum_instructions`
+- `teams.bank_transfer_enabled`, `teams.bank_account_holder`,
+  `teams.bank_iban`, `teams.bank_instructions`
+
+The account number is **free text on purpose**: photographers outside the EU
+need to type a local account, not a European IBAN, so no checksum is applied.
+`Team::canAcceptBankTransfers()` only requires the toggle plus a holder and an
+account; enabling it without them is treated as not configured.
+
+When at least one manual method is enabled, `/@handle/pay` stops redirecting
+straight to Stripe and shows every available method. A team can use Bizum or a
+bank transfer without Stripe onboarding; the card button is hidden when the
+connected account is not ready.
 
 When Bizum is enabled, `/@handle/pay` stops redirecting straight to Stripe and
 shows both payment methods. A team can use Bizum without Stripe onboarding;
 the card button is hidden when the connected account is not ready.
 
 The client fills in name, email and optional phone. The app creates a pending
-payment with a `PAY-XXXXXXXX` reference and shows the Bizum phone and
-instructions. The request is public at:
+payment with a `PAY-XXXXXXXX` reference and shows the details of the chosen
+method: the Bizum phone, or the account holder, the account number and the
+instructions for a transfer. The request is public at:
 
 ```
 /@handle/pay/request/{reference}
@@ -33,7 +50,8 @@ draft invoice automatically on the success page.
 
 Pending requests expire after `PICSTOME_PAYMENTS_BIZUM_EXPIRY_HOURS` (48 by
 default). The scheduler task `payments:expire-pending-bizum` marks them as
-expired every five minutes.
+expired every five minutes. The variable and the task keep their name for
+backwards compatibility, but they cover both manual methods.
 
 
 ## Invoice details

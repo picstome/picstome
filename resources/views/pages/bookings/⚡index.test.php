@@ -253,7 +253,7 @@ it('rejects a partial block whose end is before its start on the same day', func
 });
 
 it('confirms a pending Bizum booking', function () {
-    $booking = Booking::factory()->for($this->team)->pending(BookingStatus::PendingBizum)->create([
+    $booking = Booking::factory()->for($this->team)->pending(BookingStatus::PendingManual)->create([
         'starts_at' => CarbonImmutable::parse('2026-06-01 09:00', 'Europe/Madrid'),
         'ends_at' => CarbonImmutable::parse('2026-06-01 10:00', 'Europe/Madrid'),
     ]);

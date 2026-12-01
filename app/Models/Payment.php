@@ -81,9 +81,9 @@ class Payment extends Model
     /**
      * @param  Builder<Payment>  $query
      */
-    public function scopePendingBizum(Builder $query): void
+    public function scopePendingManual(Builder $query): void
     {
-        $query->where('status', PaymentStatus::PendingBizum->value);
+        $query->where('status', PaymentStatus::PendingManual->value);
     }
 
     public function isCompleted(): bool
@@ -91,9 +91,9 @@ class Payment extends Model
         return $this->status === PaymentStatus::Completed;
     }
 
-    public function isPendingBizum(): bool
+    public function isPendingManual(): bool
     {
-        return $this->status === PaymentStatus::PendingBizum;
+        return $this->status === PaymentStatus::PendingManual;
     }
 
     public function isExpired(): bool

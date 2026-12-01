@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\PaymentMethod;
 use App\Models\Team;
 use App\Services\FakePaymentService;
 use App\Services\PaymentLinkService;
@@ -62,6 +63,9 @@ class extends Component
 
     public bool $bizumFormVisible = false;
 
+    /** bizum | transfer — which manual payment the client picked. */
+    public string $manualMethod = 'bizum';
+
     public bool $needsInvoice = false;
 
     public string $legalName = '';
@@ -90,7 +94,7 @@ class extends Component
 
         $this->team = Team::where('handle', $handle)->firstOrFail();
 
-        abort_unless($this->team->hasCompletedOnboarding() || $this->team->canAcceptBizumPayments(), 404);
+        abort_unless($this->team->hasCompletedOnboarding() || $this->team->canAcceptManualPayments(), 404);
 
         $this->formattedAmount = Cashier::formatAmount($this->amount * 100, $this->team->stripe_currency ?: 'eur');
 
@@ -136,13 +140,23 @@ class extends Component
     }
 
     /**
-     * Reveal the Bizum form only when the photographer configured a phone.
+     * Reveal the manual payment form only when the photographer configured a
+     * phone or a bank account.
      */
     public function showBizumForm(): void
     {
         abort_unless($this->team->canAcceptBizumPayments(), 404);
 
         $this->bizumFormVisible = true;
+        $this->manualMethod = 'bizum';
+    }
+
+    public function showTransferForm(): void
+    {
+        abort_unless($this->team->canAcceptBankTransfers(), 404);
+
+        $this->bizumFormVisible = true;
+        $this->manualMethod = 'transfer';
     }
 
     /**
@@ -152,7 +166,16 @@ class extends Component
     {
         $this->guardPaymentLimit();
 
-        abort_unless($this->team->canAcceptBizumPayments(), 404);
+        $method = $this->manualMethod === 'transfer'
+            ? PaymentMethod::Transfer
+            : PaymentMethod::Bizum;
+
+        abort_unless(
+            $method === PaymentMethod::Transfer
+                ? $this->team->canAcceptBankTransfers()
+                : $this->team->canAcceptBizumPayments(),
+            404,
+        );
 
         $this->validate([
             'amount' => ['required', 'integer', 'min:1'],
@@ -183,7 +206,7 @@ class extends Component
             ...$this->invoiceMetadata(),
         ], fn ($value) => $value !== null && $value !== '');
 
-        $payment = app(PaymentLinkService::class)->startBizum($this->team, [
+        $payment = app(PaymentLinkService::class)->startManualPayment($this->team, [
             'amount' => $this->amount * 100,
             'currency' => $this->team->stripe_currency ?: 'eur',
             'description' => $this->description,
@@ -380,7 +403,7 @@ class extends Component
 
                     <div class="flex flex-col gap-2">
                         <x-ts-button type="submit" variant="primary" class="w-full">
-                            {{ __('Continue with Bizum') }}
+                            {{ $manualMethod === 'transfer' ? __('Continue with bank transfer') : __('Continue with Bizum') }}
                         </x-ts-button>
                         <x-ts-button type="button" variant="secondary" class="w-full" wire:click="$set('bizumFormVisible', false)">
                             {{ __('Back') }}
@@ -392,10 +415,16 @@ class extends Component
                     <form wire:submit="pay" class="space-y-4">
                         <x-ts-input wire:model="email" type="email" :label="__('Email (optional)')" />
 
-                        <div @class(['grid gap-2', 'sm:grid-cols-2' => $this->team->canAcceptBizumPayments()])>
+                        <div @class(['grid gap-2', 'sm:grid-cols-2' => $this->team->canAcceptManualPayments()])>
                             @if ($this->team->canAcceptBizumPayments())
                                 <x-ts-button type="button" variant="secondary" class="w-full" wire:click="showBizumForm">
                                     {{ __('Pay with Bizum') }}
+                                </x-ts-button>
+                            @endif
+
+                            @if ($this->team->canAcceptBankTransfers())
+                                <x-ts-button type="button" variant="secondary" class="w-full" wire:click="showTransferForm">
+                                    {{ __('Pay by bank transfer') }}
                                 </x-ts-button>
                             @endif
 
@@ -406,20 +435,37 @@ class extends Component
                     @php
                         $hasCard = $this->team->hasCompletedOnboarding();
                         $hasBizum = $this->team->canAcceptBizumPayments();
+                        $hasTransfer = $this->team->canAcceptBankTransfers();
+                        $methodCount = (int) $hasCard + (int) $hasBizum + (int) $hasTransfer;
                     @endphp
 
-                    @if ($hasCard && $hasBizum)
-                        <div class="grid gap-2 sm:grid-cols-2">
-                            <x-ts-button type="button" variant="secondary" class="w-full" wire:click="showBizumForm">
-                                {{ __('Pay with Bizum') }}
-                            </x-ts-button>
-                            <x-ts-button type="button" variant="primary" class="w-full" wire:click="checkout">
-                                {{ __('Pay by card') }}
-                            </x-ts-button>
+                    @if ($methodCount > 1)
+                        <div @class(['grid gap-2', 'sm:grid-cols-2' => $methodCount > 1])>
+                            @if ($hasCard)
+                                <x-ts-button type="button" variant="primary" class="w-full" wire:click="checkout">
+                                    {{ __('Pay by card') }}
+                                </x-ts-button>
+                            @endif
+
+                            @if ($hasBizum)
+                                <x-ts-button type="button" variant="secondary" class="w-full" wire:click="showBizumForm">
+                                    {{ __('Pay with Bizum') }}
+                                </x-ts-button>
+                            @endif
+
+                            @if ($hasTransfer)
+                                <x-ts-button type="button" variant="secondary" class="w-full" wire:click="showTransferForm">
+                                    {{ __('Pay by bank transfer') }}
+                                </x-ts-button>
+                            @endif
                         </div>
                     @elseif ($hasBizum)
                         <x-ts-button type="button" variant="secondary" class="w-full" wire:click="showBizumForm">
                             {{ __('Pay with Bizum') }}
+                        </x-ts-button>
+                    @elseif ($hasTransfer)
+                        <x-ts-button type="button" variant="secondary" class="w-full" wire:click="showTransferForm">
+                            {{ __('Pay by bank transfer') }}
                         </x-ts-button>
                     @elseif ($hasCard)
                         <x-ts-button type="button" variant="primary" class="w-full" wire:click="checkout">

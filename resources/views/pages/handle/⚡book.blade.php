@@ -139,6 +139,12 @@ class extends Component
     }
 
     #[Computed]
+    public function canPayWithTransfer(): bool
+    {
+        return app(BookingPageGate::class)->canPayWithTransfer($this->team);
+    }
+
+    #[Computed]
     public function monthStart(): CarbonImmutable
     {
         return app(MonthGrid::class)->monthStart($this->month ?: null, $this->timezone);
@@ -394,7 +400,9 @@ class extends Component
 
         $this->bookingId = $booking->id;
 
-        if ($this->depositAmount > 0 || ($this->canPayWithCard && $this->canPayWithBizum)) {
+        $manualMethods = (int) $this->canPayWithBizum + (int) $this->canPayWithTransfer;
+
+        if ($this->depositAmount > 0 || ($this->canPayWithCard && $manualMethods > 0) || $manualMethods > 1) {
             $this->step = 'payment';
 
             return null;
@@ -402,6 +410,12 @@ class extends Component
 
         if ($this->canPayWithCard) {
             return $this->payWithCard();
+        }
+
+        if ($this->canPayWithTransfer) {
+            $this->payWithTransfer();
+
+            return null;
         }
 
         if ($this->canPayWithBizum) {
@@ -469,18 +483,40 @@ class extends Component
 
     public function payWithBizum(): void
     {
+        $this->payWithManualMethod(PaymentMethod::Bizum);
+    }
+
+    public function payWithTransfer(): void
+    {
+        $this->payWithManualMethod(PaymentMethod::Transfer);
+    }
+
+    /**
+     * Both manual methods hold the slot the same way; only the instructions
+     * screen changes, so one action covers them.
+     */
+    private function payWithManualMethod(PaymentMethod $method): void
+    {
         $booking = $this->booking;
 
-        if ($booking === null || ! $this->canPayWithBizum) {
+        if ($booking === null) {
+            return;
+        }
+
+        $allowed = $method === PaymentMethod::Transfer
+            ? $this->canPayWithTransfer
+            : $this->canPayWithBizum;
+
+        if (! $allowed) {
             return;
         }
 
         $kind = $this->paymentKind === 'deposit' ? PaymentKind::Deposit : PaymentKind::Full;
 
-        app(BookingFulfilmentService::class)->markPendingBizum($booking, $kind);
+        app(BookingFulfilmentService::class)->markPendingManual($booking, $kind, $method);
 
         $this->bookingId = $booking->id;
-        $this->step = 'bizum';
+        $this->step = $method === PaymentMethod::Transfer ? 'transfer' : 'bizum';
     }
 
     public function back(): void
@@ -488,7 +524,7 @@ class extends Component
         $this->step = match ($this->step) {
             'details' => 'datetime',
             'payment' => 'details',
-            'bizum' => 'details',
+            'bizum', 'transfer' => 'details',
             default => 'product',
         };
     }
@@ -856,6 +892,11 @@ class extends Component
                         {{ __('Pay by Bizum') }}
                     </x-ts-button>
                 @endif
+                @if ($this->canPayWithTransfer)
+                    <x-ts-button type="button" variant="secondary" wire:click="payWithTransfer">
+                        {{ __('Pay by bank transfer') }}
+                    </x-ts-button>
+                @endif
             </div>
 
             <x-ts-button type="button" variant="ghost" wire:click="back">{{ __('Back') }}</x-ts-button>
@@ -894,6 +935,71 @@ class extends Component
 
                 @if (filled($this->team->bizum_instructions))
                     <p class="whitespace-pre-line text-zinc-500 dark:text-zinc-400">{{ $this->team->bizum_instructions }}</p>
+                @endif
+
+                <x-ts-callout variant="warning" icon="clock">
+                    <x-ts-callout-text>
+                        {{ __('Your slot is held for a while. If the payment does not arrive, it is released automatically.') }}
+                    </x-ts-callout-text>
+                </x-ts-callout>
+            </div>
+        </x-ts-card>
+    @endif
+
+    @if ($step === 'transfer' && $this->booking)
+        <x-ts-card :heading="__('Pay by bank transfer')">
+            <div class="space-y-4 text-sm">
+                <div class="rounded-lg bg-zinc-50 p-4 dark:bg-white/5">
+                    <p class="text-xs text-zinc-500 dark:text-zinc-400">{{ __('Session') }}</p>
+                    <p class="mt-1 text-base font-semibold">
+                        {{ $this->booking->starts_at->setTimezone($this->booking->timezone)->isoFormat('LL') }}
+                        · {{ $this->booking->starts_at->setTimezone($this->booking->timezone)->format('H:i') }}
+                        - {{ $this->booking->ends_at->setTimezone($this->booking->timezone)->format('H:i') }}
+                    </p>
+                </div>
+
+                <p>{{ __('Make the transfer with these details and the photographer will confirm your booking.') }}</p>
+
+                <div class="space-y-3">
+                    <div class="rounded-lg bg-zinc-50 p-4 dark:bg-white/5">
+                        <p class="text-xs text-zinc-500 dark:text-zinc-400">{{ __('Account holder') }}</p>
+                        <p class="mt-1 text-lg font-semibold">{{ $this->team->bank_account_holder }}</p>
+                    </div>
+
+                    <div class="rounded-lg bg-zinc-50 p-4 dark:bg-white/5">
+                        <p class="text-xs text-zinc-500 dark:text-zinc-400">{{ __('IBAN or account number') }}</p>
+                        <div class="mt-1 flex items-center justify-between gap-3">
+                            <p class="text-lg font-black tracking-wide break-all sm:text-xl">{{ $this->team->bank_iban }}</p>
+
+                            <button
+                                type="button"
+                                x-data="{ copied: false }"
+                                x-on:click="navigator.clipboard.writeText(@js($this->team->bank_iban)); copied = true; setTimeout(() => copied = false, 1500)"
+                                class="shrink-0 rounded-lg p-2 text-zinc-500 transition hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-white/10"
+                                :aria-label="__('Copy account number')"
+                            >
+                                <x-icon name="clipboard-document" class="size-5" x-show="!copied" />
+                                <x-icon name="check" class="size-5 text-emerald-500" x-show="copied" x-cloak />
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="rounded-lg bg-zinc-50 p-4 dark:bg-white/5">
+                        <p class="text-xs text-zinc-500 dark:text-zinc-400">{{ __('Amount') }}</p>
+                        <p class="mt-1 text-2xl font-bold">{{ $this->formatAmount($this->amountToPay) }}</p>
+                    </div>
+                </div>
+
+                <div class="rounded-lg border border-dashed border-zinc-300 p-4 text-center dark:border-white/15">
+                    <p class="text-xs text-zinc-500 dark:text-zinc-400">{{ __('Reference') }}</p>
+                    <p class="text-3xl font-black tracking-widest sm:text-4xl">{{ $this->reference() }}</p>
+                    <p class="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
+                        {{ __('Write it in the concept of the transfer so your payment can be matched.') }}
+                    </p>
+                </div>
+
+                @if (filled($this->team->bank_instructions))
+                    <p class="whitespace-pre-line text-zinc-500 dark:text-zinc-400">{{ $this->team->bank_instructions }}</p>
                 @endif
 
                 <x-ts-callout variant="warning" icon="clock">

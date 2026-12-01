@@ -12,8 +12,8 @@ use App\Models\Payment;
 use App\Models\Product;
 use App\Models\User;
 use App\Notifications\BookingConfirmed;
-use App\Notifications\BookingPendingBizum;
-use App\Notifications\BookingPendingBizumForPhotographer;
+use App\Notifications\BookingPendingManual;
+use App\Notifications\BookingPendingManualForPhotographer;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
@@ -222,12 +222,12 @@ it('keeps the booking pending when only Bizum is available', function () {
 
     $booking = Booking::query()->sole();
 
-    expect($booking->status)->toBe(BookingStatus::PendingBizum)
+    expect($booking->status)->toBe(BookingStatus::PendingManual)
         ->and($booking->payment_method)->toBe(PaymentMethod::Bizum)
         ->and($booking->bizum_reference)->toBe('Ana-1');
 
-    Notification::assertSentOnDemand(BookingPendingBizum::class);
-    Notification::assertSentTo($this->user, BookingPendingBizumForPhotographer::class);
+    Notification::assertSentOnDemand(BookingPendingManual::class);
+    Notification::assertSentTo($this->user, BookingPendingManualForPhotographer::class);
 });
 
 it('stores the invoice details the client enters before paying', function () {
