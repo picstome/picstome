@@ -687,43 +687,43 @@ new class extends Component
     </div>
 
     @if ($view === 'month')
-        <div class="mb-4 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-            <span></span>
-
-            <x-month-switcher :month-start="$this->monthStart" />
-
-            <div class="flex justify-end">
-                <x-ts-button type="button" variant="secondary" size="sm" wire:click="goToday">
-                    {{ __('Today') }}
-                </x-ts-button>
-            </div>
-        </div>
-
         <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
-            <div class="border-brand-green/10 overflow-hidden rounded-xl border bg-white dark:border-white/10 dark:bg-white/3">
-                <div class="grid grid-cols-7 border-b border-zinc-100 bg-zinc-50/70 dark:border-white/10 dark:bg-white/5">
-                    @foreach ($this->weekdays as $label)
-                        <div class="px-2 py-2 text-center text-xs font-semibold text-zinc-500 uppercase dark:text-zinc-400">
-                            {{ $label }}
-                        </div>
-                    @endforeach
+            <div class="min-w-0">
+                {{-- The switcher lives inside the calendar column so the month is
+                     centred over the calendar, not over the calendar plus the
+                     day panel. --}}
+                <div class="mb-4 flex items-center justify-center gap-3">
+                    <x-month-switcher :month-start="$this->monthStart" />
+
+                    <x-ts-button type="button" variant="secondary" size="sm" wire:click="goToday">
+                        {{ __('Today') }}
+                    </x-ts-button>
                 </div>
 
-                <div class="grid grid-cols-7" data-test="booking-calendar">
-                    @foreach ($this->calendarDays as $day)
-                        <button
-                            type="button"
-                            wire:key="day-{{ $day['date'] }}"
-                            wire:click="selectDay('{{ $day['date'] }}')"
-                            data-date="{{ $day['date'] }}"
-                            @class([
-                                'relative flex min-h-24 flex-col gap-1 border-r border-b border-zinc-100 p-2 text-left transition last:border-r-0 dark:border-white/10',
-                                'bg-white dark:bg-transparent' => $day['inMonth'] && ! $day['blocked'],
-                                'bg-zinc-50/70 text-zinc-400 dark:bg-white/3 dark:text-zinc-500' => ! $day['inMonth'],
-                                'bg-zinc-100/80 dark:bg-white/5' => $day['inMonth'] && $day['blocked'],
-                                'hover:bg-brand-sage-soft/70 dark:hover:bg-white/7' => $day['inMonth'] && ! $day['blocked'],
-                                'ring-brand-green ring-2 ring-inset' => $day['isSelected'],
-                            ])
+                <div class="border-brand-green/10 overflow-hidden rounded-xl border bg-white dark:border-white/10 dark:bg-white/3">
+                    <div class="grid grid-cols-7 border-b border-zinc-100 bg-zinc-50/70 dark:border-white/10 dark:bg-white/5">
+                        @foreach ($this->weekdays as $label)
+                            <div class="px-2 py-2 text-center text-xs font-semibold text-zinc-500 uppercase dark:text-zinc-400">
+                                {{ $label }}
+                            </div>
+                        @endforeach
+                    </div>
+
+                    <div class="grid grid-cols-7" data-test="booking-calendar">
+                        @foreach ($this->calendarDays as $day)
+                            <button
+                                type="button"
+                                wire:key="day-{{ $day['date'] }}"
+                                wire:click="selectDay('{{ $day['date'] }}')"
+                                data-date="{{ $day['date'] }}"
+                                @class([
+                                    'relative flex min-h-24 flex-col gap-1 border-r border-b border-zinc-100 p-2 text-left transition last:border-r-0 dark:border-white/10',
+                                    'bg-white dark:bg-transparent' => $day['inMonth'] && ! $day['blocked'],
+                                    'bg-zinc-50/70 text-zinc-400 dark:bg-white/3 dark:text-zinc-500' => ! $day['inMonth'],
+                                    'bg-zinc-100/80 dark:bg-white/5' => $day['inMonth'] && $day['blocked'],
+                                    'hover:bg-brand-sage-soft/70 dark:hover:bg-white/7' => $day['inMonth'] && ! $day['blocked'],
+                                    'ring-brand-green ring-2 ring-inset' => $day['isSelected'],
+                                ])
                         >
                             <div class="flex items-center justify-between gap-1">
                                 <span @class([
@@ -769,6 +769,7 @@ new class extends Component
                         </button>
                     @endforeach
                 </div>
+            </div>
             </div>
 
             <div class="space-y-4">
