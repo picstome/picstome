@@ -66,6 +66,16 @@ new class extends Component
     }
 
     /**
+     * Part of the paid amount that no payment row explains, because the team
+     * marked the invoice as paid by hand (cash or transfer outside the app).
+     */
+    #[Computed]
+    public function amountPaidOutsidePayments(): float
+    {
+        return $this->invoice->amountPaidOutsidePayments();
+    }
+
+    /**
      * Record the invoice as paid for the internal record of the team.
      */
     public function markAsPaid(): void
@@ -80,7 +90,7 @@ new class extends Component
         $this->invoice->recordEvent(InvoiceEvent::MARKED_PAID, Auth::user());
 
         $this->invoice->refresh();
-        unset($this->isPaid, $this->isSettledByPayments);
+        unset($this->isPaid, $this->isSettledByPayments, $this->amountPaidOutsidePayments, $this->paidAmount, $this->pendingAmount);
 
         $this->toast()->success(__('The invoice has been marked as paid.'))->send();
     }
@@ -101,7 +111,7 @@ new class extends Component
         $this->invoice->recordEvent(InvoiceEvent::MARKED_UNPAID, Auth::user());
 
         $this->invoice->refresh();
-        unset($this->isPaid, $this->isSettledByPayments);
+        unset($this->isPaid, $this->isSettledByPayments, $this->amountPaidOutsidePayments, $this->paidAmount, $this->pendingAmount);
 
         $this->toast()->success(__('The invoice has been marked as payment pending.'))->send();
     }
@@ -521,7 +531,7 @@ new class extends Component
                 </dl>
             </div>
 
-            @if ($this->invoice->payments->isNotEmpty())
+            @if ($this->invoice->payments->isNotEmpty() || $this->invoice->isMarkedPaid())
                 <div class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs dark:border-white/10 dark:bg-white/5">
                     <x-ts-heading level="3" size="sm">{{ __('Payments') }}</x-ts-heading>
 
@@ -548,10 +558,33 @@ new class extends Component
                                 </span>
                             </li>
                         @endforeach
+
+                        {{-- A manual "paid" mark explains money the payment trail
+                             does not contain. Without this row, "Paid: 300" above a
+                             single 60 € payment reads as a bug. --}}
+                        @if ($this->amountPaidOutsidePayments > 0)
+                            <li class="flex items-center justify-between gap-4" data-test="paid-outside-payments">
+                                <span class="text-zinc-600 dark:text-zinc-300">
+                                    {{ __('Collected outside the app') }}
+                                    @if ($this->invoice->paid_at)
+                                        <span class="block text-xs text-zinc-500">
+                                            {{ __('Marked as paid on :date', ['date' => $this->invoice->paid_at->isoFormat('LL')]) }}
+                                        </span>
+                                    @endif
+                                </span>
+                                <span class="whitespace-nowrap font-medium">
+                                    {{ $this->money($this->amountPaidOutsidePayments) }} {{ $this->invoice->currency }}
+                                </span>
+                            </li>
+                        @endif
                     </ul>
 
                     <x-ts-text size="sm" class="mt-3 text-zinc-500">
-                        {{ __('A payment does not replace the invoice: it is issued by the photographer.') }}
+                        @if ($this->amountPaidOutsidePayments > 0)
+                            {{ __('The difference between the paid amount and the payments above was collected outside the app and recorded by marking the invoice as paid.') }}
+                        @else
+                            {{ __('A payment does not replace the invoice: it is issued by the photographer.') }}
+                        @endif
                     </x-ts-text>
                 </div>
             @endif

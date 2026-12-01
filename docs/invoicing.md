@@ -183,6 +183,65 @@ paid, it is linked to the same invoice and `amount_due`/`paid_at` are
 recalculated. A full booking payment produces an invoice marked as paid from
 the start.
 
+## When an invoice is created, and when it is issued
+
+Every payment produces **one draft invoice**. A booking never produces two
+invoices: the deposit and the balance are the same document.
+
+`BookingFulfilmentService::pay()` always calls `createInvoiceDraft()`, whatever
+the `auto_issue_invoices` setting says. The setting only decides whether the
+draft is **issued** immediately:
+
+| `auto_issue_invoices` | Client fiscal data | Invoice type | Result |
+|---|---|---|---|
+| Off | any | full / simplified | **Draft**, the photographer issues it from the panel |
+| On | complete | full | **Issued** immediately |
+| On | incomplete or absent | simplified | **Issued** immediately while the amount is under the simplified limit |
+
+The last row is the one to keep in mind: a client who does not ask for an
+invoice gets a **simplified invoice**, and simplified invoices are exempt from
+the "complete fiscal data" guard (`InvoiceIssuanceService::guard()` returns
+before checking `missingCustomerFields()`). That is correct for a B2C sale under
+the legal limit, but it means `auto_issue_invoices` still issues a numbered
+document without the client's tax ID. Above `simplified_invoice_limit` the
+issuance fails on the limit and the invoice stays a draft.
+
+If the photographer's own fiscal data is incomplete, nothing is issued:
+`hasCompleteIssuerData()` fails first and the invoice stays a draft.
+
+## Paid, pending and the manual "paid" mark
+
+Three different concepts share the same screen, so they need names:
+
+- **Amount covered by payments** (`amountCoveredByPayments()`) is what the
+  linked `Payment` rows prove. It never changes when the team edits the
+  invoice by hand.
+- **Paid amount** (`paidAmount()`) is what the invoice counts as paid:
+  the payments, or the **full total** when the team marked it as paid.
+- **Pending** (`pendingAmount()`) is `total − paidAmount`, never negative.
+
+Marking an invoice as paid (`paid_at`) is the team's statement that it is
+settled. This is the normal case for a deposit collected in the app and the
+rest collected in cash or by transfer outside it: the payment trail shows 60 €
+on a 300 € invoice, and the manual mark is what says the other 240 € arrived.
+
+Because of that, a marked invoice shows a **"Collected outside the app"** row
+with the difference, so "Paid: 300 €" above a single 60 € payment does not look
+like a bug:
+
+```
+Paid amount                                   300,00 EUR
+Pending                                         0,00 EUR
+Session exteriores · 1 feb 2027 · Deposit       60,00 EUR  2026-12-01
+Collected outside the app                      240,00 EUR
+Marked as paid on 1 December 2026
+```
+
+`isSettledByPayments()` deliberately ignores the manual mark and compares the
+payments against the total. That keeps the "Mark as pending" action available:
+a manual mark can always be undone unless the payments genuinely cover the
+whole invoice.
+
 ## Preview
 
 Before issuing, the create flow can render the invoice document as HTML from
