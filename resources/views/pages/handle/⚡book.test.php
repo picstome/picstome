@@ -108,10 +108,33 @@ it('opens the public booking page from a product link', function () {
 it('changes month on the first click', function () {
     Livewire::test('pages::handle.book', ['handle' => $this->team->handle])
         ->assertSee('June 2026')
-        ->call('nextMonth')
+        ->call('goToMonth', '2026-07')
         ->assertSee('July 2026')
-        ->call('nextMonth')
+        ->call('goToMonth', '2026-08')
         ->assertSee('August 2026');
+});
+
+it('opens the public calendar in the month requested in the query string', function () {
+    Livewire::withQueryParams(['month' => '2026-07'])
+        ->test('pages::handle.book', ['handle' => $this->team->handle])
+        ->assertSet('month', '2026-07')
+        ->assertSee('July 2026');
+});
+
+it('clamps the public calendar to the booking horizon', function () {
+    BookingSetting::forTeam($this->team)->update(['horizon_days' => 45]);
+
+    Livewire::test('pages::handle.book', ['handle' => $this->team->handle])
+        ->call('goToMonth', '2027-06')
+        ->assertSet('month', '2026-07');
+});
+
+it('ignores a month before today and an invalid month on the public calendar', function () {
+    Livewire::test('pages::handle.book', ['handle' => $this->team->handle])
+        ->call('goToMonth', '2020-01')
+        ->assertSet('month', '2026-06')
+        ->call('goToMonth', 'garbage')
+        ->assertSet('month', '2026-06');
 });
 
 it('is not available when the feature is disabled', function () {

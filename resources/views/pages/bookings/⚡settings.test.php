@@ -5,6 +5,7 @@ use App\Models\AvailabilityWindow;
 use App\Models\BookingSetting;
 use App\Models\Product;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 
@@ -110,6 +111,30 @@ it('blocks and unblocks a day from the monthly availability view', function () {
         ->call('toggleBlockedDay', '2026-06-05');
 
     expect($this->team->calendarBlocks()->count())->toBe(0);
+});
+
+it('moves the monthly availability editor with the month switcher', function () {
+    $this->travelTo(Carbon\CarbonImmutable::parse('2026-06-01 05:00:00', 'UTC'));
+
+    Livewire::actingAs($this->user)
+        ->test('pages::bookings.settings')
+        ->set('scheduleView', 'monthly')
+        ->assertSee('June 2026')
+        ->assertSeeHtml("goToBlockMonth('2026-07')")
+        ->call('goToBlockMonth', '2026-07')
+        ->assertSet('blockMonth', '2026-07')
+        ->assertSee('July 2026');
+});
+
+it('opens the monthly availability editor in the month of the query string', function () {
+    $this->travelTo(Carbon\CarbonImmutable::parse('2026-06-01 05:00:00', 'UTC'));
+
+    Livewire::actingAs($this->user);
+    Livewire::withQueryParams(['month' => '2026-09'])
+        ->test('pages::bookings.settings')
+        ->set('scheduleView', 'monthly')
+        ->assertSet('blockMonth', '2026-09')
+        ->assertSee('September 2026');
 });
 
 it('saves a product colour', function () {

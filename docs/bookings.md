@@ -47,7 +47,10 @@ client closes the tab before Stripe calls the webhook.
 - `bookings:expire-pending` every five minutes: releases slots of unpaid
   bookings whose hold expired.
 - `bookings:send-reminders` every 15 minutes: sends the 72 h and 24 h reminders
-  toggled per photographer. Requires the scheduler to be running.
+  toggled per photographer. Requires the scheduler to be running. Each reminder
+  goes to the client and a matching copy goes to the photographer, both with
+  the same money summary (total, paid now, pending) so the studio can see what
+  is still owed without opening the agenda.
 
 ## Bizum
 
@@ -62,6 +65,45 @@ configuration working when the booking feature flags are disabled.
 - A payment link with a date creates a `Booking` with `source = payment_link`, so it appears in this agenda and blocks the slot.
 - The shared "require phone" option and the Bizum phone/instructions are edited
   from this page or Payment settings.
+
+## Reminder emails
+
+The private (72 h / 24 h) reminders are built by `BookingReminder` (client) and
+`BookingReminderForPhotographer` (studio). Both render the money summary through
+`FormatsBookingAmounts`, which reads `Booking::paidAmount()` and
+`Booking::pendingAmount()`:
+
+- **paid** is the sum of `completed` payments. A Bizum transfer the
+  photographer has not confirmed yet is *not* paid, even if the client says it
+  was sent.
+- **pending** is `total_amount - paid`, never negative.
+- A booking nobody paid shows only `Total` and `Pending`; `Paid now` appears
+  once money arrived. A booking with nothing to pay (free session) shows no
+  amount rows at all.
+
+`BookingConfirmed`, `BookingPaid` and the reminders all use the same trait, so
+the numbers in an email can never drift from the invoice.
+
+## Month navigation
+
+The agenda (`/bookings`), the monthly availability editor in the settings and
+the public booking calendar share the `x-month-switcher` component. It renders
+the visible month with its two neighbours as small, clickable names and the
+‹ › arrows right next to the month, instead of pinned to the far edge of the
+screen (issue #403). The neighbouring names are hidden on phones; the arrows are
+always available.
+
+The visible month lives in the URL as `?month=YYYY-MM`, so reloading or sharing
+a link reopens the same month:
+
+- `/bookings?month=2027-01`
+- `/bookings/settings?month=2027-01` (monthly availability editor)
+- `/@handle/book?month=2027-01` (public calendar)
+
+`App\Support\MonthGrid` validates the value (`isValidMonth`) and falls back to
+the current month, so a hand-edited URL never throws. The public calendar is
+additionally clamped to the booking horizon (`horizon_days`): it cannot page
+before the current month or past the last bookable day.
 
 ## Manual bookings
 

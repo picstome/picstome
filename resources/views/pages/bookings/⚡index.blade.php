@@ -34,7 +34,12 @@ new class extends Component
     #[Url]
     public string $view = 'month';
 
-    /** Displayed month, Y-m. */
+    /**
+     * Displayed month, Y-m. It travels in the URL so reloading or sharing
+     * `/bookings?month=2027-01` reopens the same month instead of jumping back
+     * to today.
+     */
+    #[Url]
     public string $month = '';
 
     /** Selected day, Y-m-d. */
@@ -67,10 +72,12 @@ new class extends Component
             $this->view = 'month';
         }
 
-        $today = CarbonImmutable::now($this->timezone);
+        $monthStart = app(MonthGrid::class)->monthStart($this->month ?: null, $this->timezone);
 
-        $this->month = $today->format('Y-m');
-        $this->selectedDate = $today->toDateString();
+        $this->month = $monthStart->format('Y-m');
+        $this->selectedDate = app(MonthGrid::class)
+            ->selectedDate($monthStart, $this->timezone)
+            ->toDateString();
     }
 
     #[Computed]
@@ -88,7 +95,7 @@ new class extends Component
     #[Computed]
     public function monthStart(): CarbonImmutable
     {
-        return CarbonImmutable::parse($this->month.'-01', $this->timezone)->startOfMonth();
+        return app(MonthGrid::class)->monthStart($this->month ?: null, $this->timezone);
     }
 
     #[Computed]
@@ -335,14 +342,25 @@ new class extends Component
         ];
     }
 
-    public function previousMonth(): void
+    /**
+     * Only navigation entry point: the arrows and the neighbouring month names
+     * of `x-month-switcher` both land here. Invalid values are ignored so a
+     * hand-edited URL cannot break the agenda.
+     */
+    public function goToMonth(string $month): void
     {
-        $this->changeMonth(-1);
-    }
+        $grid = app(MonthGrid::class);
 
-    public function nextMonth(): void
-    {
-        $this->changeMonth(1);
+        if (! $grid->isValidMonth($month)) {
+            return;
+        }
+
+        $monthStart = $grid->monthStart($month, $this->timezone);
+
+        $this->month = $monthStart->format('Y-m');
+        $this->selectedDate = $grid->selectedDate($monthStart, $this->timezone)->toDateString();
+
+        $this->forgetMonthComputeds();
     }
 
     public function goToday(): void
@@ -352,15 +370,7 @@ new class extends Component
         $this->month = $today->format('Y-m');
         $this->selectedDate = $today->toDateString();
 
-        unset(
-            $this->monthStart,
-            $this->monthEnd,
-            $this->calendarDays,
-            $this->monthBookings,
-            $this->monthBlocks,
-            $this->dayBookings,
-            $this->dayBlocks,
-        );
+        $this->forgetMonthComputeds();
     }
 
     public function selectDay(string $date): void
@@ -370,15 +380,7 @@ new class extends Component
         if (CarbonImmutable::parse($date)->format('Y-m') !== $this->month) {
             $this->month = CarbonImmutable::parse($date)->format('Y-m');
 
-            unset(
-                $this->monthStart,
-                $this->monthEnd,
-                $this->calendarDays,
-                $this->monthBookings,
-                $this->monthBlocks,
-                $this->dayBookings,
-                $this->dayBlocks,
-            );
+            $this->forgetMonthComputeds();
         }
     }
 
@@ -613,17 +615,12 @@ new class extends Component
         $view->title(__('Bookings'));
     }
 
-    private function changeMonth(int $delta): void
+    /**
+     * The month computeds were calculated for the previous month during this
+     * request; without dropping them the first navigation looks ignored.
+     */
+    private function forgetMonthComputeds(): void
     {
-        $month = CarbonImmutable::parse($this->month.'-01', $this->timezone)
-            ->startOfMonth()
-            ->addMonthsNoOverflow($delta);
-
-        $this->month = $month->format('Y-m');
-        $this->selectedDate = $month->toDateString();
-
-        // The month computeds were calculated for the previous month during
-        // this request; without dropping them the first click looks ignored.
         unset(
             $this->monthStart,
             $this->monthEnd,
@@ -691,17 +688,11 @@ new class extends Component
 
     @if ($view === 'month')
         <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <x-ts-heading size="xl" level="2" class="capitalize">
-                {{ $this->monthStart->translatedFormat('F Y') }}
-            </x-ts-heading>
+            <x-month-switcher :month-start="$this->monthStart" />
 
-            <div class="flex items-center gap-2">
-                <x-ts-button type="button" variant="ghost" icon="chevron-left" wire:click="previousMonth" />
-                <x-ts-button type="button" variant="secondary" size="sm" wire:click="goToday">
-                    {{ __('Today') }}
-                </x-ts-button>
-                <x-ts-button type="button" variant="ghost" icon="chevron-right" wire:click="nextMonth" />
-            </div>
+            <x-ts-button type="button" variant="secondary" size="sm" wire:click="goToday">
+                {{ __('Today') }}
+            </x-ts-button>
         </div>
 
         <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">

@@ -2,15 +2,14 @@
 
 namespace App\Notifications;
 
-use App\Enums\PaymentKind;
 use App\Models\Booking;
+use App\Notifications\Concerns\FormatsBookingAmounts;
 use App\Notifications\Concerns\FormatsBookingEmail;
 use App\Notifications\Concerns\IncludesMagicLoginLink;
 use App\Services\Booking\BookingCalendarLinks;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
-use Laravel\Cashier\Cashier;
 
 /**
  * The photographer's copy of a paid booking.
@@ -22,6 +21,7 @@ use Laravel\Cashier\Cashier;
  */
 class BookingPaid extends Notification
 {
+    use FormatsBookingAmounts;
     use FormatsBookingEmail;
     use IncludesMagicLoginLink, Queueable;
 
@@ -39,18 +39,7 @@ class BookingPaid extends Notification
         $startsAt = $booking->starts_at->setTimezone($timezone);
         $endsAt = $booking->ends_at->setTimezone($timezone);
 
-        $payment = $booking->payments()
-            ->whereIn('payment_kind', [PaymentKind::Full->value, PaymentKind::Deposit->value])
-            ->latest('id')
-            ->first();
-
-        $isPaid = $payment !== null;
-        $paidNow = $isPaid
-            ? ($booking->payment_kind === PaymentKind::Deposit
-                ? $booking->deposit_amount
-                : $booking->total_amount)
-            : 0;
-        $pending = max(0, $booking->total_amount - $paidNow);
+        $isPaid = $booking->paidAmount() > 0;
 
         $mail = (new MailMessage)
             ->subject($isPaid
@@ -67,15 +56,10 @@ class BookingPaid extends Notification
         $mail
             ->line($this->row(__('Session'), $booking->product_name))
             ->line($this->row(__('Date'), $startsAt->isoFormat('LL')))
-            ->line($this->row(__('Time'), $startsAt->format('H:i').' - '.$endsAt->format('H:i')))
-            ->line($this->row(__('Total'), $this->money($booking->total_amount)));
+            ->line($this->row(__('Time'), $startsAt->format('H:i').' - '.$endsAt->format('H:i')));
 
-        if ($isPaid) {
-            $mail->line($this->row(__('Paid now'), $this->money($paidNow)));
-        }
-
-        if ($pending > 0) {
-            $mail->line($this->row(__('Pending'), $this->money($pending)));
+        foreach ($this->bookingAmountRows($booking) as $row) {
+            $mail->line($row);
         }
 
         if (filled($booking->notes)) {
@@ -91,7 +75,11 @@ class BookingPaid extends Notification
                 .'['.__('iCloud Calendar').']('.$links->ics($booking).')'
             );
 
-        $invoice = $payment?->invoice()->first();
+        $invoice = $booking->payments()
+            ->whereNotNull('invoice_id')
+            ->latest('id')
+            ->first()
+            ?->invoice;
 
         if ($invoice !== null) {
             $mail->line(__('Invoice: :number', ['number' => $invoice->full_number ?? __('Draft')]));
@@ -109,10 +97,5 @@ class BookingPaid extends Notification
         return [
             'booking_id' => $this->booking->id,
         ];
-    }
-
-    private function money(int $minorUnits): string
-    {
-        return Cashier::formatAmount($minorUnits, $this->booking->currency);
     }
 }

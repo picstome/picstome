@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\BookingStatus;
 use App\Enums\PaymentKind;
 use App\Enums\PaymentMethod;
+use App\Enums\PaymentStatus;
 use App\Services\BizumReference;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -181,6 +182,39 @@ class Booking extends Model
     public function payments(): HasMany
     {
         return $this->hasMany(Payment::class);
+    }
+
+    /**
+     * Money collected for this booking, in minor units.
+     *
+     * It sums completed payments instead of trusting `payment_kind`: a deposit
+     * paid by card and its balance later are two rows, and a Bizum transfer
+     * that has not been confirmed by the photographer does not count as paid.
+     * Emails use this so the client and the photographer always read the same
+     * numbers as the invoice.
+     *
+     * Reads the eager-loaded relation when it is there, so listing bookings
+     * does not fire one query per row.
+     */
+    public function paidAmount(): int
+    {
+        if ($this->relationLoaded('payments')) {
+            return (int) $this->payments
+                ->where('status', PaymentStatus::Completed)
+                ->sum('amount');
+        }
+
+        return (int) $this->payments()
+            ->where('status', PaymentStatus::Completed->value)
+            ->sum('amount');
+    }
+
+    /**
+     * Money still owed on this booking, in minor units.
+     */
+    public function pendingAmount(): int
+    {
+        return max(0, $this->total_amount - $this->paidAmount());
     }
 
     /**

@@ -2,8 +2,8 @@
 
 namespace App\Notifications;
 
-use App\Enums\PaymentKind;
 use App\Models\Booking;
+use App\Notifications\Concerns\FormatsBookingAmounts;
 use App\Notifications\Concerns\FormatsBookingEmail;
 use App\Notifications\Concerns\IncludesMagicLoginLink;
 use App\Services\Booking\BookingCalendarFile;
@@ -13,7 +13,6 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
-use Laravel\Cashier\Cashier;
 
 /**
  * Confirmation sent to the client and to the photographer once a booking is
@@ -22,6 +21,7 @@ use Laravel\Cashier\Cashier;
  */
 class BookingConfirmed extends Notification
 {
+    use FormatsBookingAmounts;
     use FormatsBookingEmail;
     use IncludesMagicLoginLink, Queueable;
 
@@ -39,36 +39,16 @@ class BookingConfirmed extends Notification
         $startsAt = $booking->starts_at->setTimezone($timezone);
         $endsAt = $booking->ends_at->setTimezone($timezone);
 
-        $payment = $booking->payments()
-            ->whereIn('payment_kind', [PaymentKind::Full->value, PaymentKind::Deposit->value])
-            ->latest('id')
-            ->first();
-
-        $isPaid = $payment !== null;
-        $paidNow = $isPaid
-            ? match ($booking->payment_kind) {
-                PaymentKind::Deposit => $booking->deposit_amount,
-                PaymentKind::Full, PaymentKind::Balance => $booking->total_amount,
-                default => 0,
-            }
-        : 0;
-        $pending = max(0, $booking->total_amount - $paidNow);
-
         $mail = (new MailMessage)
             ->subject(__('Booking confirmed: :name', ['name' => $booking->product_name]))
             ->greeting(__('Hello!'))
             ->line(__('Your session is booked.'))
             ->line($this->row(__('Session'), $booking->product_name))
             ->line($this->row(__('Date'), $startsAt->isoFormat('LL')))
-            ->line($this->row(__('Time'), $startsAt->format('H:i').' - '.$endsAt->format('H:i')))
-            ->line($this->row(__('Total'), $this->money($booking->total_amount)));
+            ->line($this->row(__('Time'), $startsAt->format('H:i').' - '.$endsAt->format('H:i')));
 
-        if ($isPaid) {
-            $mail->line($this->row(__('Paid now'), $this->money($paidNow)));
-        }
-
-        if ($pending > 0) {
-            $mail->line($this->row(__('Pending'), $this->money($pending)));
+        foreach ($this->bookingAmountRows($booking, onlyWhenOwed: false) as $row) {
+            $mail->line($row);
         }
 
         if (filled($booking->policy_snapshot)) {
@@ -111,10 +91,5 @@ class BookingConfirmed extends Notification
         return [
             'booking_id' => $this->booking->id,
         ];
-    }
-
-    private function money(int $minorUnits): string
-    {
-        return Cashier::formatAmount($minorUnits, $this->booking->currency);
     }
 }
