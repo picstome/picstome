@@ -10,7 +10,10 @@ new class extends Component
 
     public function logout()
     {
-        Auth::guard('web')->logout();
+        // Sign out this browser only: the remember token is shared by every
+        // device, so Auth::logout() would invalidate the others' recaller
+        // cookies too.
+        Auth::guard('web')->logoutCurrentDevice();
 
         Session::invalidate();
         Session::regenerateToken();
