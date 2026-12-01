@@ -34,7 +34,8 @@ new #[Layout('layouts.guest')] class extends Component
 
     public function logout()
     {
-        Auth::guard('web')->logout();
+        // Keep the other devices signed in; only this browser should log out.
+        Auth::guard('web')->logoutCurrentDevice();
 
         Session::invalidate();
         Session::regenerateToken();

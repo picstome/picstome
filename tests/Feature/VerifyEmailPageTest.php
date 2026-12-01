@@ -129,6 +129,20 @@ describe('Email Verification', function () {
 
         expect($user->fresh()->hasVerifiedEmail())->toBeTrue();
     });
+
+    it('logging out from the verification screen keeps other devices signed in', function () {
+        $user = User::factory()->unverified()->create([
+            'remember_token' => 'verify-device-token',
+        ]);
+
+        actingAs($user);
+
+        Livewire::test('pages::verify-email')
+            ->call('logout')
+            ->assertRedirect('/');
+
+        expect($user->fresh()->remember_token)->toBe('verify-device-token');
+    });
 });
 
 it('includes the return URL in the verification email', function () {

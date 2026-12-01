@@ -153,6 +153,23 @@ it('switches to the account the link belongs to', function () {
     assertAuthenticatedAs($target->fresh());
 });
 
+it('switching accounts keeps the previous account signed in on its other devices', function () {
+    $phoneOwner = User::factory()->create(['remember_token' => 'phone-device-token']);
+    $target = User::factory()->create();
+
+    // The desktop browser is signed in as the same account as the phone.
+    actingAs($phoneOwner);
+
+    $this->get(app(MagicLoginLink::class)->for($target))
+        ->assertRedirect('/');
+
+    assertAuthenticatedAs($target->fresh());
+
+    // Rotation would invalidate the recaller cookie the phone uses after its
+    // own session expires.
+    expect($phoneOwner->fresh()->remember_token)->toBe('phone-device-token');
+});
+
 it('keeps the intended URL and its query string in the login link', function () {
     Notification::fake();
 

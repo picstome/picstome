@@ -40,8 +40,11 @@ class MagicLoginController extends Controller
 
         $user = $record->user;
 
+        // Only drop this browser's session when the link belongs to another
+        // account. Auth::logout() would also rotate the shared remember token
+        // and sign that account out of its other devices.
         if (Auth::check() && ! Auth::user()->is($user)) {
-            Auth::logout();
+            Auth::logoutCurrentDevice();
         }
 
         Auth::login($user, remember: true);
