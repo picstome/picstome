@@ -80,6 +80,20 @@ it('handles handle with special characters', function () {
         ->assertStatus(404);
 });
 
+it('redirects to the payment page after entering the amount and description', function () {
+    $team = Team::factory()->create(['handle' => 'publicteam', 'name' => 'Public Team']);
+
+    Livewire::test('pages::handle.show', ['handle' => $team->handle])
+        ->set('amount', 80)
+        ->set('description', 'Bono')
+        ->call('checkout')
+        ->assertRedirect(route('handle.pay', [
+            'handle' => $team->handle,
+            'amount' => 80,
+            'description' => 'Bono',
+        ]));
+});
+
 it('fails validation if amount is missing', function () {
     $team = Team::factory()->create(['handle' => 'publicteam', 'name' => 'Public Team']);
 

@@ -55,21 +55,20 @@ it('shows the success page for fake payments', function () {
     ])->assertOk()->assertSee('Payment Successful!');
 });
 
-it('creates a payment for the team when paying from the public profile', function () {
-    config(['picstome.payments_fake' => true]);
-
+it('sends the visitor to the payment page from the public profile', function () {
     Livewire::test('pages::handle.show', ['handle' => $this->team->handle])
         ->assertOk()
         ->submit([
             'amount' => 80,
             'description' => 'Bono',
         ], 'checkout')
-        ->assertRedirect(route('handle.pay.success', [
+        ->assertRedirect(route('handle.pay', [
             'handle' => $this->team->handle,
-            'fake' => 1,
+            'amount' => 80,
+            'description' => 'Bono',
         ]));
 
-    expect(Payment::where('team_id', $this->team->id)->count())->toBe(1);
+    expect(Payment::where('team_id', $this->team->id)->count())->toBe(0);
 });
 
 it('never enables the fake mode outside the local environment', function () {

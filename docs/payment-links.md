@@ -47,8 +47,9 @@ uses them.
 
 Card-only teams no longer redirect straight to Stripe on page load: the payment
 page renders first so the client can decide whether they need an invoice before
-leaving for checkout. The same form is available in the payment modal on the
-public profile.
+leaving for checkout. The public-profile payment modal only collects the amount
+and the note, then redirects to this page, so both entry points share the same
+invoice and payment-method flow.
 
 ## Dated payment links
 
