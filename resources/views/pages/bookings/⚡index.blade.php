@@ -45,6 +45,14 @@ new class extends Component
     /** Selected day, Y-m-d. */
     public string $selectedDate = '';
 
+    /**
+     * Booking whose detail panel is open.
+     *
+     * It travels in the URL as `?booking=123` so an email or a notification can
+     * open the exact booking instead of dropping the photographer on the
+     * agenda to search for it.
+     */
+    #[Url(as: 'booking')]
     public ?int $selectedBookingId = null;
 
     public ?int $pendingCancelId = null;
@@ -78,6 +86,34 @@ new class extends Component
         $this->selectedDate = app(MonthGrid::class)
             ->selectedDate($monthStart, $this->timezone)
             ->toDateString();
+
+        if ($this->selectedBookingId !== null) {
+            $this->openBookingFromUrl($this->selectedBookingId);
+        }
+    }
+
+    /**
+     * Open the booking requested in the URL, moving the calendar to its month.
+     *
+     * A stale link (the booking was deleted, or it belongs to another team)
+     * falls back to the plain agenda instead of throwing a 404: the
+     * photographer still lands on a usable screen.
+     */
+    private function openBookingFromUrl(int $bookingId): void
+    {
+        $booking = $this->team->bookings()->find($bookingId);
+
+        if ($booking === null) {
+            $this->selectedBookingId = null;
+
+            return;
+        }
+
+        $this->month = $booking->starts_at->setTimezone($this->timezone)->format('Y-m');
+        $this->selectedDate = $booking->starts_at->setTimezone($this->timezone)->toDateString();
+        $this->forgetMonthComputeds();
+
+        $this->openModal('booking-detail');
     }
 
     #[Computed]

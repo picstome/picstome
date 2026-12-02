@@ -64,9 +64,9 @@ class BookingPendingManualForPhotographer extends Notification
                     : __('Bizum'),
             ]))
             ->line(__('Confirm it from the agenda when the payment arrives.'))
-            ->action(__('Open the agenda'), route('bookings', ['view' => 'agenda']));
+            ->action(__('Open the agenda'), $booking->agendaUrl());
 
-        return $this->addMagicLoginLink($mail, $notifiable, route('bookings', ['view' => 'agenda'], absolute: false));
+        return $this->addMagicLoginLink($mail, $notifiable, $booking->agendaUrl());
     }
 
     public function toArray(object $notifiable): array

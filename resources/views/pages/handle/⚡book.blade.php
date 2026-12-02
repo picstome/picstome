@@ -547,6 +547,13 @@ class extends Component
     private function startBooking(): void
     {
         $this->step = 'datetime';
+
+        // A product with a deposit is usually asking for the deposit, not the
+        // full price: preselect it so the client confirms the sum the studio
+        // expects. The full payment stays one click away. It also keeps the
+        // chosen amount in sync when the product changes.
+        $this->paymentKind = $this->depositAmount > 0 ? 'deposit' : 'full';
+
         $this->loadMonthAvailability();
     }
 

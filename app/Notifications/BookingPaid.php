@@ -84,12 +84,12 @@ class BookingPaid extends Notification
         if ($invoice !== null) {
             $mail->line(__('Invoice: :number', ['number' => $invoice->full_number ?? __('Draft')]));
             $mail->action(__('Review invoice'), route('invoices.show', ['invoice' => $invoice]));
-            $mail->line('['.__('Open the agenda').']('.route('bookings', ['view' => 'agenda']).')');
+            $mail->line('['.__('Open the agenda').']('.$booking->agendaUrl().')');
         } else {
-            $mail->action(__('Open the agenda'), route('bookings', ['view' => 'agenda']));
+            $mail->action(__('Open the agenda'), $booking->agendaUrl());
         }
 
-        return $this->addMagicLoginLink($mail, $notifiable, route('bookings', ['view' => 'agenda'], absolute: false));
+        return $this->addMagicLoginLink($mail, $notifiable, $booking->agendaUrl());
     }
 
     public function toArray(object $notifiable): array

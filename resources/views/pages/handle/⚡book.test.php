@@ -149,6 +149,36 @@ it('is not available for a team whose owner cannot see the feature', function ()
     get('/@'.$this->team->handle.'/book')->assertNotFound();
 });
 
+it('preselects the deposit when the product asks for one', function () {
+    // The studio configured a deposit, so that is the amount it expects to
+    // collect from the booking. The full payment stays one click away.
+    Livewire::test('pages::handle.book', ['handle' => $this->team->handle])
+        ->assertSet('paymentKind', 'deposit');
+});
+
+it('preselects the full payment when the product has no deposit', function () {
+    $this->product->update(['deposit_type' => DepositType::None, 'deposit_value' => 0]);
+
+    Livewire::test('pages::handle.book', ['handle' => $this->team->handle])
+        ->assertSet('paymentKind', 'full');
+});
+
+it('keeps the deposit preselected after choosing another product', function () {
+    $second = Product::factory()->for($this->team)->create([
+        'name' => 'Wedding session',
+        'duration_minutes' => 60,
+        'price' => 40000,
+        'deposit_type' => DepositType::Percent,
+        'deposit_value' => 30,
+    ]);
+
+    Livewire::test('pages::handle.book', ['handle' => $this->team->handle])
+        ->call('setPaymentKind', 'full')
+        ->assertSet('paymentKind', 'full')
+        ->call('selectProduct', $second->id)
+        ->assertSet('paymentKind', 'deposit');
+});
+
 it('lets the client choose the deposit and pays it with a card in fake mode', function () {
     Notification::fake();
 

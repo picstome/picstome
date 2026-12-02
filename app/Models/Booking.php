@@ -177,6 +177,21 @@ class Booking extends Model
     }
 
     /**
+     * Link to this booking in the agenda.
+     *
+     * The agenda opens the detail panel (`?booking=`) instead of the plain
+     * list, so a notification lands on the booking it talks about.
+     */
+    public function agendaUrl(): string
+    {
+        return route('bookings', [
+            'view' => 'month',
+            'month' => $this->starts_at->setTimezone($this->timezone)->format('Y-m'),
+            'booking' => $this->id,
+        ]);
+    }
+
+    /**
      * @return HasMany<Payment, $this>
      */
     public function payments(): HasMany
