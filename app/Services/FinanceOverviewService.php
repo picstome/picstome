@@ -59,7 +59,7 @@ class FinanceOverviewService
             ->with('product')
             ->whereIn('status', [
                 BookingStatus::PendingPayment->value,
-                BookingStatus::PendingBizum->value,
+                BookingStatus::PendingManual->value,
             ])
             ->where('starts_at', '>=', now())
             ->orderBy('starts_at')

@@ -3,6 +3,7 @@
 namespace App\Notifications;
 
 use App\Enums\PaymentKind;
+use App\Enums\PaymentMethod;
 use App\Models\Booking;
 use App\Notifications\Concerns\FormatsBookingEmail;
 use App\Notifications\Concerns\IncludesMagicLoginLink;
@@ -12,12 +13,13 @@ use Illuminate\Notifications\Notification;
 use Laravel\Cashier\Cashier;
 
 /**
- * The photographer's copy of a new booking that is waiting for a Bizum.
+ * The photographer's copy of a new booking that is waiting for a manual
+ * payment (Bizum or a bank transfer).
  *
  * The client's copy has the payment instructions; this one carries the client
  * data and the reference so the photographer can confirm it from the agenda.
  */
-class BookingPendingBizumForPhotographer extends Notification
+class BookingPendingManualForPhotographer extends Notification
 {
     use FormatsBookingEmail;
     use IncludesMagicLoginLink, Queueable;
@@ -56,11 +58,15 @@ class BookingPendingBizumForPhotographer extends Notification
             ->line($this->row(__('Time'), $startsAt->format('H:i').' - '.$endsAt->format('H:i')))
             ->line($this->row(__('Expected'), Cashier::formatAmount($expected, $booking->currency)))
             ->line($this->row(__('Reference'), $booking->bizumReference()))
-            ->line(__('Payment method: :method', ['method' => __('Bizum')]))
+            ->line(__('Payment method: :method', [
+                'method' => $booking->payment_method === PaymentMethod::Transfer
+                    ? __('Bank transfer')
+                    : __('Bizum'),
+            ]))
             ->line(__('Confirm it from the agenda when the payment arrives.'))
-            ->action(__('Open the agenda'), route('bookings', ['view' => 'agenda']));
+            ->action(__('Open the agenda'), $booking->agendaUrl());
 
-        return $this->addMagicLoginLink($mail, $notifiable, route('bookings', ['view' => 'agenda'], absolute: false));
+        return $this->addMagicLoginLink($mail, $notifiable, $booking->agendaUrl());
     }
 
     public function toArray(object $notifiable): array

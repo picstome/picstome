@@ -11,7 +11,7 @@ namespace App\Enums;
 enum BookingStatus: string
 {
     case PendingPayment = 'pending_payment';
-    case PendingBizum = 'pending_bizum';
+    case PendingManual = 'pending_manual';
     case Confirmed = 'confirmed';
     case Expired = 'expired';
     case Cancelled = 'cancelled';
@@ -24,14 +24,14 @@ enum BookingStatus: string
     public function blocksAvailability(): bool
     {
         return match ($this) {
-            self::PendingPayment, self::PendingBizum, self::Confirmed => true,
+            self::PendingPayment, self::PendingManual, self::Confirmed => true,
             self::Expired, self::Cancelled, self::Completed, self::NoShow => false,
         };
     }
 
     public function isPending(): bool
     {
-        return in_array($this, [self::PendingPayment, self::PendingBizum], true);
+        return in_array($this, [self::PendingPayment, self::PendingManual], true);
     }
 
     public function isFinal(): bool
@@ -46,7 +46,7 @@ enum BookingStatus: string
     {
         return match ($this) {
             self::PendingPayment => __('Pending payment'),
-            self::PendingBizum => __('Pending Bizum'),
+            self::PendingManual => __('Pending payment confirmation'),
             self::Confirmed => __('Confirmed'),
             self::Expired => __('Expired'),
             self::Cancelled => __('Cancelled'),
@@ -61,7 +61,7 @@ enum BookingStatus: string
     public function color(): string
     {
         return match ($this) {
-            self::PendingPayment, self::PendingBizum => 'amber',
+            self::PendingPayment, self::PendingManual => 'amber',
             self::Confirmed => 'green',
             self::Completed => 'blue',
             self::NoShow => 'red',

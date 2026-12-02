@@ -70,10 +70,10 @@ class BookingService
             $total = $product->price;
             $deposit = $product->depositAmount($settings);
             $status = $method === PaymentMethod::Bizum
-                ? BookingStatus::PendingBizum
+                ? BookingStatus::PendingManual
                 : BookingStatus::PendingPayment;
 
-            $expiresAt = $status === BookingStatus::PendingBizum
+            $expiresAt = $status === BookingStatus::PendingManual
                 ? now()->addHours(config('bookings.bizum_expiry_hours'))
                 : now()->addMinutes(config('bookings.hold_minutes'));
 
@@ -331,7 +331,7 @@ class BookingService
         return Booking::query()
             ->whereIn('status', [
                 BookingStatus::PendingPayment->value,
-                BookingStatus::PendingBizum->value,
+                BookingStatus::PendingManual->value,
             ])
             ->whereNotNull('hold_expires_at')
             ->where('hold_expires_at', '<=', now())

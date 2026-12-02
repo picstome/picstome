@@ -12,9 +12,9 @@ use App\Models\Payment;
 use App\Models\Photoshoot;
 use App\Models\Team;
 use App\Notifications\BookingCreated;
-use App\Notifications\PaymentLinkBizumConfirmed;
-use App\Notifications\PaymentLinkBizumPending;
-use App\Notifications\PaymentLinkBizumPendingForPhotographer;
+use App\Notifications\ManualPaymentConfirmed;
+use App\Notifications\ManualPaymentPending;
+use App\Notifications\ManualPaymentPendingForPhotographer;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -33,7 +33,7 @@ class PaymentLinkService
 {
     public function __construct(
         private readonly InvoiceFromPaymentService $invoices,
-        private readonly BizumReference $references,
+        private readonly PaymentReference $references,
     ) {}
 
     /**
@@ -93,15 +93,24 @@ class PaymentLinkService
     }
 
     /**
-     * Start a Bizum transfer for a payment link.
+     * Start a manual payment (Bizum or a bank transfer) for a payment link.
      *
      * @param  array<string, mixed>  $attributes
      */
-    public function startBizum(Team $team, array $attributes): Payment
-    {
-        if (! $team->canAcceptBizumPayments()) {
+    public function startManualPayment(
+        Team $team,
+        array $attributes,
+        PaymentMethod $method = PaymentMethod::Bizum,
+    ): Payment {
+        $accepts = $method === PaymentMethod::Transfer
+            ? $team->canAcceptBankTransfers()
+            : $team->canAcceptBizumPayments();
+
+        if (! $accepts) {
             throw ValidationException::withMessages([
-                'payment' => __('This photographer does not accept Bizum payments.'),
+                'payment' => $method === PaymentMethod::Transfer
+                    ? __('This photographer does not accept bank transfers.')
+                    : __('This photographer does not accept Bizum payments.'),
             ]);
         }
 
@@ -109,7 +118,7 @@ class PaymentLinkService
 
         if ($limit !== null) {
             $pending = $team->payments()
-                ->pendingBizum()
+                ->pendingManual()
                 ->whereBetween('created_at', [now()->startOfMonth(), now()->endOfMonth()])
                 ->count();
 
@@ -138,8 +147,8 @@ class PaymentLinkService
             'customer_email' => $attributes['customer_email'] ?? null,
             'customer_phone' => $attributes['customer_phone'] ?? null,
             'photoshoot_id' => $attributes['photoshoot_id'] ?? null,
-            'status' => PaymentStatus::PendingBizum,
-            'payment_method' => PaymentMethod::Bizum,
+            'status' => PaymentStatus::PendingManual,
+            'payment_method' => $method,
             'reference' => $this->references->forPayment($team, (string) ($attributes['customer_name'] ?? ''), $date),
             'expires_at' => now()->addHours((int) config('payments.bizum_expiry_hours', 48)),
             'metadata' => $metadata,
@@ -148,14 +157,14 @@ class PaymentLinkService
         $owner = $team->owner;
 
         if ($owner === null) {
-            Log::warning('Pending Bizum payment has no owner to notify', ['payment' => $payment->id]);
+            Log::warning('Pending manual payment has no owner to notify', ['payment' => $payment->id]);
         } else {
-            $owner->notify(new PaymentLinkBizumPendingForPhotographer($payment));
+            $owner->notify(new ManualPaymentPendingForPhotographer($payment));
         }
 
         if (filled($payment->customer_email)) {
             Notification::route('mail', $payment->customer_email)
-                ->notify(new PaymentLinkBizumPending($payment));
+                ->notify(new ManualPaymentPending($payment));
         }
 
         return $payment;
@@ -164,7 +173,7 @@ class PaymentLinkService
     /**
      * The photographer checks the transfer and confirms it.
      */
-    public function confirmBizum(Payment $payment): Payment
+    public function confirmManualPayment(Payment $payment): Payment
     {
         if ($payment->isCompleted()) {
             $this->ensureBooking($payment);
@@ -180,9 +189,9 @@ class PaymentLinkService
                 return $payment;
             }
 
-            if (! $payment->isPendingBizum()) {
+            if (! $payment->isPendingManual()) {
                 throw ValidationException::withMessages([
-                    'payment' => __('Only pending Bizum payments can be confirmed.'),
+                    'payment' => __('Only pending manual payments can be confirmed.'),
                 ]);
             }
 
@@ -239,11 +248,11 @@ class PaymentLinkService
         return $payment;
     }
 
-    public function cancelBizum(Payment $payment): void
+    public function cancelManualPayment(Payment $payment): void
     {
-        if (! $payment->isPendingBizum()) {
+        if (! $payment->isPendingManual()) {
             throw ValidationException::withMessages([
-                'payment' => __('Only pending Bizum payments can be cancelled.'),
+                'payment' => __('Only pending manual payments can be cancelled.'),
             ]);
         }
 
@@ -254,12 +263,12 @@ class PaymentLinkService
     }
 
     /**
-     * Close the Bizum requests whose window has passed.
+     * Close the manual payment requests whose window has passed.
      */
-    public function expirePendingBizum(): int
+    public function expirePendingManual(): int
     {
         return Payment::query()
-            ->pendingBizum()
+            ->pendingManual()
             ->whereNotNull('expires_at')
             ->where('expires_at', '<=', now())
             ->update([
@@ -519,7 +528,7 @@ class PaymentLinkService
         }
 
         Notification::route('mail', $payment->customer_email)
-            ->notify(new PaymentLinkBizumConfirmed($payment));
+            ->notify(new ManualPaymentConfirmed($payment));
     }
 
     /**

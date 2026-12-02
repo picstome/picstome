@@ -16,12 +16,17 @@ class extends Component
 
     public \App\Models\Booking $booking;
 
-    public function mount(string $handle, ?string $session_id = null, ?string $booking = null): void
+    public function mount(string $handle, ?string $session_id = null, ?string $bookingUlid = null): void
     {
         $this->team = \App\Models\Team::where('handle', strtolower($handle))->firstOrFail();
 
-        if ($booking !== null) {
-            $this->booking = $this->team->bookings()->with('product')->where('ulid', $booking)->firstOrFail();
+        // The query string arrives as `?booking={ulid}`. The parameter is named
+        // differently on purpose: `$booking` is the typed model property, and
+        // Livewire would try to assign the raw string to it before mount() runs.
+        $bookingUlid ??= request()->query('booking');
+
+        if (is_string($bookingUlid) && $bookingUlid !== '') {
+            $this->booking = $this->team->bookings()->with('product')->where('ulid', $bookingUlid)->firstOrFail();
 
             return;
         }
@@ -74,12 +79,16 @@ class extends Component
 
     <div class="rounded-xl border border-zinc-200 bg-white p-6 text-left dark:border-white/10 dark:bg-white/5">
         <x-ts-heading size="lg">
-            {{ $booking->status === \App\Enums\BookingStatus::PendingBizum ? __('Booking received') : __('Booking confirmed') }}
+            {{ $booking->status === \App\Enums\BookingStatus::PendingManual ? __('Booking received') : __('Booking confirmed') }}
         </x-ts-heading>
 
         <p class="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
-            @if ($booking->status === \App\Enums\BookingStatus::PendingBizum)
-                {{ __('Send the Bizum with the reference below. The photographer confirms the booking as soon as the payment arrives.') }}
+            @if ($booking->status === \App\Enums\BookingStatus::PendingManual)
+                {{ $booking->payment_method === \App\Enums\PaymentMethod::Transfer
+                    ? __('Make the bank transfer with the reference below. The photographer confirms the booking as soon as the payment arrives.')
+                    : __('Send the Bizum with the reference below. The photographer confirms the booking as soon as the payment arrives.') }}
+            @elseif ($booking->pendingAmount() > 0)
+                {{ __('We have received the amount shown below. The rest is due before the session.') }}
             @else
                 {{ __('We have sent you an email with the details and a calendar file.') }}
             @endif
@@ -101,7 +110,28 @@ class extends Component
                 <span class="text-zinc-500 dark:text-zinc-400">{{ __('Total') }}</span>
                 <span class="text-right font-medium">{{ \Laravel\Cashier\Cashier::formatAmount($booking->total_amount, $booking->currency) }}</span>
             </div>
-            @if ($booking->status === \App\Enums\BookingStatus::PendingBizum)
+
+            {{-- The client just paid (or is about to). Showing only the total
+                 leaves them unsure of what was charged, so the split mirrors the
+                 confirmation email and the invoice. --}}
+            @php($paid = $booking->paidAmount())
+            @php($pending = $booking->pendingAmount())
+
+            @if ($paid > 0)
+                <div class="flex justify-between gap-4">
+                    <span class="text-zinc-500 dark:text-zinc-400">{{ __('Paid now') }}</span>
+                    <span class="text-right font-medium">{{ \Laravel\Cashier\Cashier::formatAmount($paid, $booking->currency) }}</span>
+                </div>
+            @endif
+
+            @if ($pending > 0)
+                <div class="flex justify-between gap-4">
+                    <span class="text-zinc-500 dark:text-zinc-400">{{ __('Pending') }}</span>
+                    <span class="text-right font-medium">{{ \Laravel\Cashier\Cashier::formatAmount($pending, $booking->currency) }}</span>
+                </div>
+            @endif
+
+            @if ($booking->status === \App\Enums\BookingStatus::PendingManual)
                 <div class="flex justify-between gap-4">
                     <span class="text-zinc-500 dark:text-zinc-400">{{ __('Reference') }}</span>
                     <span class="text-right text-2xl font-black tracking-widest">{{ $booking->bizumReference() }}</span>

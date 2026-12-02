@@ -15,7 +15,7 @@ use Illuminate\Support\Str;
  * taken, a numeric suffix is added ("Bea-27-2"). The same format is used by
  * bookings and payment links so clients only have to copy one simple word.
  */
-class BizumReference
+class PaymentReference
 {
     public function forBooking(Booking $booking): string
     {

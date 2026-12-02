@@ -11,11 +11,11 @@ use App\Models\BookingSetting;
 use App\Models\InvoiceSetting;
 use App\Models\Payment;
 use App\Models\Photoshoot;
-use App\Notifications\BookingPendingBizum;
-use App\Notifications\BookingPendingBizumForPhotographer;
-use App\Services\BizumReference;
+use App\Notifications\BookingPendingManual;
+use App\Notifications\BookingPendingManualForPhotographer;
 use App\Services\InvoiceFromPaymentService;
 use App\Services\InvoiceIssuanceService;
+use App\Services\PaymentReference;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
@@ -103,29 +103,36 @@ class BookingFulfilmentService
     }
 
     /**
-     * The client chose Bizum: the slot stays held while the photographer
-     * confirms the transfer by hand.
+     * The client chose a manual method (Bizum or a bank transfer): the slot
+     * stays held while the photographer confirms the money by hand.
+     *
+     * Both methods share the pending state and the reference; the
+     * `payment_method` column is what tells them apart in the emails and the
+     * agenda.
      */
-    public function markPendingBizum(Booking $booking, PaymentKind $kind): Booking
-    {
+    public function markPendingManual(
+        Booking $booking,
+        PaymentKind $kind,
+        PaymentMethod $method = PaymentMethod::Bizum,
+    ): Booking {
         $booking->update([
-            'status' => BookingStatus::PendingBizum,
-            'payment_method' => PaymentMethod::Bizum,
+            'status' => BookingStatus::PendingManual,
+            'payment_method' => $method,
             'payment_kind' => $kind,
             'bizum_reference' => $booking->bizum_reference
-                ?: app(BizumReference::class)->forBooking($booking),
+                ?: app(PaymentReference::class)->forBooking($booking),
             'hold_expires_at' => now()->addHours(config('bookings.bizum_expiry_hours')),
         ]);
 
         Notification::route('mail', $booking->customer_email)
-            ->notify(new BookingPendingBizum($booking));
+            ->notify(new BookingPendingManual($booking));
 
         $owner = $booking->team->owner;
 
         if ($owner === null) {
             Log::warning('Pending booking has no owner to notify', ['booking' => $booking->ulid]);
         } else {
-            $owner->notify(new BookingPendingBizumForPhotographer($booking));
+            $owner->notify(new BookingPendingManualForPhotographer($booking));
         }
 
         return $booking;

@@ -85,6 +85,7 @@ class Team extends Model
             'stripe_onboarded' => 'boolean',
             'show_pay_button' => 'boolean',
             'bizum_enabled' => 'boolean',
+            'bank_transfer_enabled' => 'boolean',
             'phone_required' => 'boolean',
             'stripe_test_mode' => 'boolean',
             'stripe_test_onboarded' => 'boolean',
@@ -665,6 +666,28 @@ class Team extends Model
     public function canAcceptBizumPayments(): bool
     {
         return (bool) $this->bizum_enabled && filled($this->bizum_phone);
+    }
+
+    /**
+     * Whether a payment link can offer a bank transfer.
+     *
+     * Enabling it without a holder and an account is treated as not configured:
+     * the client would see an empty screen with nowhere to send the money.
+     */
+    public function canAcceptBankTransfers(): bool
+    {
+        return (bool) $this->bank_transfer_enabled
+            && filled($this->bank_account_holder)
+            && filled($this->bank_iban);
+    }
+
+    /**
+     * Whether the team accepts any payment the client completes outside the
+     * app and the photographer confirms by hand.
+     */
+    public function canAcceptManualPayments(): bool
+    {
+        return $this->canAcceptBizumPayments() || $this->canAcceptBankTransfers();
     }
 
     /**

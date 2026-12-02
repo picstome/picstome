@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Models\Payment;
 use App\Models\Team;
@@ -23,17 +24,24 @@ class extends Component
 
         $this->payment = $this->team->payments()
             ->where('reference', $reference)
-            ->where('payment_method', 'bizum')
+            ->whereIn('payment_method', [PaymentMethod::Bizum->value, PaymentMethod::Transfer->value])
             ->firstOrFail();
 
-        if ($this->payment->isPendingBizum() && $this->payment->expires_at?->isPast()) {
+        if ($this->payment->isPendingManual() && $this->payment->expires_at?->isPast()) {
             $this->payment->update(['status' => PaymentStatus::Expired]);
         }
     }
 
     public function rendering(View $view): void
     {
-        $view->title(__('Pay with Bizum').' - '.$this->team->name);
+        $view->title($this->isTransfer()
+            ? __('Pay by bank transfer').' - '.$this->team->name
+            : __('Pay with Bizum').' - '.$this->team->name);
+    }
+
+    public function isTransfer(): bool
+    {
+        return $this->payment->payment_method === PaymentMethod::Transfer;
     }
 
     public function formattedAmount(): string
@@ -89,29 +97,60 @@ class extends Component
                     {{ __('We have received your payment. Thank you!') }}
                 </x-ts-callout-text>
             </x-ts-callout>
-        @elseif ($this->payment->isPendingBizum())
+        @elseif ($this->payment->isPendingManual())
             <div class="space-y-7 rounded-2xl border border-zinc-200 bg-white p-6 shadow-xs sm:p-8 dark:border-white/10 dark:bg-white/5">
-                <div>
-                    <p class="text-xs font-semibold tracking-wide text-zinc-500 uppercase dark:text-zinc-400">
-                        {{ __('Send the Bizum to') }}
-                    </p>
-                    <div class="mt-1 flex items-center justify-between gap-3">
-                        <p class="text-brand-ink dark:text-brand-cream text-4xl font-black tracking-tight sm:text-5xl">
-                            {{ $this->team->bizum_phone }}
+                @if ($this->isTransfer())
+                    <div>
+                        <p class="text-xs font-semibold tracking-wide text-zinc-500 uppercase dark:text-zinc-400">
+                            {{ __('Account holder') }}
+                        </p>
+                        <p class="text-brand-ink dark:text-brand-cream mt-1 text-2xl font-black tracking-tight sm:text-3xl">
+                            {{ $this->team->bank_account_holder }}
                         </p>
 
-                        <button
-                            type="button"
-                            x-data="{ copied: false }"
-                            x-on:click="navigator.clipboard.writeText(@js($this->team->bizum_phone)); copied = true; setTimeout(() => copied = false, 1500)"
-                            class="rounded-lg p-2 text-zinc-500 transition hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-white/10"
-                            :aria-label="__('Copy phone')"
-                        >
-                            <x-icon name="clipboard-document" class="size-5" x-show="!copied" />
-                            <x-icon name="check" class="size-5 text-emerald-500" x-show="copied" x-cloak />
-                        </button>
+                        <p class="mt-5 text-xs font-semibold tracking-wide text-zinc-500 uppercase dark:text-zinc-400">
+                            {{ __('IBAN or account number') }}
+                        </p>
+                        <div class="mt-1 flex items-center justify-between gap-3">
+                            <p class="text-brand-ink dark:text-brand-cream text-xl font-black tracking-wide break-all sm:text-2xl">
+                                {{ $this->team->bank_iban }}
+                            </p>
+
+                            <button
+                                type="button"
+                                x-data="{ copied: false }"
+                                x-on:click="navigator.clipboard.writeText(@js($this->team->bank_iban)); copied = true; setTimeout(() => copied = false, 1500)"
+                                class="shrink-0 rounded-lg p-2 text-zinc-500 transition hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-white/10"
+                                :aria-label="__('Copy account number')"
+                            >
+                                <x-icon name="clipboard-document" class="size-5" x-show="!copied" />
+                                <x-icon name="check" class="size-5 text-emerald-500" x-show="copied" x-cloak />
+                            </button>
+                        </div>
                     </div>
-                </div>
+                @else
+                    <div>
+                        <p class="text-xs font-semibold tracking-wide text-zinc-500 uppercase dark:text-zinc-400">
+                            {{ __('Send the Bizum to') }}
+                        </p>
+                        <div class="mt-1 flex items-center justify-between gap-3">
+                            <p class="text-brand-ink dark:text-brand-cream text-4xl font-black tracking-tight sm:text-5xl">
+                                {{ $this->team->bizum_phone }}
+                            </p>
+
+                            <button
+                                type="button"
+                                x-data="{ copied: false }"
+                                x-on:click="navigator.clipboard.writeText(@js($this->team->bizum_phone)); copied = true; setTimeout(() => copied = false, 1500)"
+                                class="rounded-lg p-2 text-zinc-500 transition hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-white/10"
+                                :aria-label="__('Copy phone')"
+                            >
+                                <x-icon name="clipboard-document" class="size-5" x-show="!copied" />
+                                <x-icon name="check" class="size-5 text-emerald-500" x-show="copied" x-cloak />
+                            </button>
+                        </div>
+                    </div>
+                @endif
 
                 <div class="border-t border-zinc-100 pt-6 dark:border-white/10">
                     <p class="text-xs font-semibold tracking-wide text-zinc-500 uppercase dark:text-zinc-400">
@@ -136,9 +175,15 @@ class extends Component
                 </div>
             </div>
 
-            @if (filled($this->team->bizum_instructions))
+            @php
+                $instructions = $this->isTransfer()
+                    ? $this->team->bank_instructions
+                    : $this->team->bizum_instructions;
+            @endphp
+
+            @if (filled($instructions))
                 <p class="whitespace-pre-line text-center text-sm text-zinc-600 dark:text-zinc-300">
-                    {{ $this->team->bizum_instructions }}
+                    {{ $instructions }}
                 </p>
             @endif
 

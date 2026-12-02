@@ -5,8 +5,8 @@ use App\Models\Invoice;
 use App\Models\Payment;
 use App\Models\User;
 use App\Notifications\BookingCreated;
-use App\Notifications\PaymentLinkBizumPending;
-use App\Notifications\PaymentLinkBizumPendingForPhotographer;
+use App\Notifications\ManualPaymentPending;
+use App\Notifications\ManualPaymentPendingForPhotographer;
 use App\Services\PaymentLinkService;
 use Facades\App\Services\StripeConnectService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -81,7 +81,7 @@ it('creates a pending Bizum payment and notifies the photographer', function () 
 
     $payment = $this->team->payments()->sole();
 
-    expect($payment->status)->toBe(PaymentStatus::PendingBizum)
+    expect($payment->status)->toBe(PaymentStatus::PendingManual)
         ->and($payment->payment_method->value)->toBe('bizum')
         ->and($payment->reference)->toMatch('/^Ana-\d+$/')
         ->and($payment->amount)->toBe(10000)
@@ -94,17 +94,17 @@ it('creates a pending Bizum payment and notifies the photographer', function () 
         'reference' => $payment->reference,
     ]));
 
-    Notification::assertSentTo($this->user, PaymentLinkBizumPendingForPhotographer::class);
+    Notification::assertSentTo($this->user, ManualPaymentPendingForPhotographer::class);
 
     Notification::assertSentOnDemand(
-        PaymentLinkBizumPending::class,
-        fn (PaymentLinkBizumPending $notification, $channels, $notifiable): bool => $notifiable->routes['mail'] === 'ana@example.com'
+        ManualPaymentPending::class,
+        fn (ManualPaymentPending $notification, $channels, $notifiable): bool => $notifiable->routes['mail'] === 'ana@example.com'
             && $notification->payment->is($payment),
     );
 });
 
 it('shows the instructions to the client', function () {
-    $payment = Payment::factory()->for($this->team)->pendingBizum()->create([
+    $payment = Payment::factory()->for($this->team)->pendingManual()->create([
         'amount' => 10000,
         'currency' => 'eur',
         'description' => 'Wedding session',
@@ -137,7 +137,7 @@ it('shows the instructions to the client', function () {
 });
 
 it('confirms a pending Bizum, creates the invoice and notifies the client', function () {
-    $payment = Payment::factory()->for($this->team)->pendingBizum()->create([
+    $payment = Payment::factory()->for($this->team)->pendingManual()->create([
         'amount' => 10000,
         'currency' => 'eur',
         'description' => 'Wedding session',
@@ -154,7 +154,7 @@ it('confirms a pending Bizum, creates the invoice and notifies the client', func
 
     $component = Livewire::actingAs($this->user)
         ->test('pages::payments')
-        ->call('confirmBizum', $payment->id)
+        ->call('confirmManualPayment', $payment->id)
         ->assertHasNoErrors();
 
     $payment->refresh();
@@ -195,11 +195,11 @@ it('confirms a pending Bizum, creates the invoice and notifies the client', func
 });
 
 it('cancels a pending Bizum payment', function () {
-    $payment = Payment::factory()->for($this->team)->pendingBizum()->create();
+    $payment = Payment::factory()->for($this->team)->pendingManual()->create();
 
     Livewire::actingAs($this->user)
         ->test('pages::payments')
-        ->call('cancelBizum', $payment->id)
+        ->call('cancelManualPayment', $payment->id)
         ->assertHasNoErrors();
 
     expect($payment->fresh()->status)->toBe(PaymentStatus::Cancelled)
@@ -250,18 +250,18 @@ it('creates a draft invoice for a card payment link', function () {
 
 it('does not mix requests from another team', function () {
     $otherTeam = User::factory()->withPersonalTeam()->create()->currentTeam;
-    $payment = Payment::factory()->for($otherTeam)->pendingBizum()->create();
+    $payment = Payment::factory()->for($otherTeam)->pendingManual()->create();
 
     $this->get('/@'.$this->team->handle.'/pay/request/'.$payment->reference)
         ->assertNotFound();
 });
 
 it('expires pending Bizum requests after their window', function () {
-    $payment = Payment::factory()->for($this->team)->pendingBizum()->create([
+    $payment = Payment::factory()->for($this->team)->pendingManual()->create([
         'expires_at' => now()->subMinute(),
     ]);
 
-    expect(app(PaymentLinkService::class)->expirePendingBizum())->toBe(1)
+    expect(app(PaymentLinkService::class)->expirePendingManual())->toBe(1)
         ->and($payment->fresh()->status)->toBe(PaymentStatus::Expired);
 });
 
@@ -338,7 +338,7 @@ it('collects invoice details on a Bizum payment link', function () {
         ->and($payment->metadata['invoice_tax_id'])->toBe('B12345678')
         ->and($payment->metadata['invoice_country'])->toBe('ES');
 
-    app(PaymentLinkService::class)->confirmBizum($payment);
+    app(PaymentLinkService::class)->confirmManualPayment($payment);
 
     $customer = $this->team->customers()->where('email', 'ana@example.com')->sole();
     $invoice = $payment->fresh()->invoice;

@@ -5,8 +5,8 @@ use App\Notifications\BookingCancelledForPhotographer;
 use App\Notifications\BookingConfirmed;
 use App\Notifications\BookingCreated;
 use App\Notifications\BookingPaid;
-use App\Notifications\BookingPendingBizum;
-use App\Notifications\BookingPendingBizumForPhotographer;
+use App\Notifications\BookingPendingManual;
+use App\Notifications\BookingPendingManualForPhotographer;
 use App\Notifications\BookingReminder;
 use App\Notifications\BookingReminderForPhotographer;
 use App\Notifications\CameraUploadsPaused;
@@ -17,9 +17,9 @@ use App\Notifications\GalleryArchiveReady;
 use App\Notifications\GalleryExpirationReminder;
 use App\Notifications\GuestPhotoCommented;
 use App\Notifications\LoginLink;
-use App\Notifications\PaymentLinkBizumConfirmed;
-use App\Notifications\PaymentLinkBizumPending;
-use App\Notifications\PaymentLinkBizumPendingForPhotographer;
+use App\Notifications\ManualPaymentConfirmed;
+use App\Notifications\ManualPaymentPending;
+use App\Notifications\ManualPaymentPendingForPhotographer;
 use App\Notifications\SelectionLimitReached;
 use App\Notifications\StorageAlmostFull;
 use App\Notifications\SubscriptionExpiredWarning;
@@ -162,8 +162,8 @@ return [
             'es' => 'Avisa al fotógrafo de que una reserva se ha pagado.',
         ],
         'trigger' => [
-            'en' => 'A card payment is fulfilled or the photographer confirms a Bizum.',
-            'es' => 'Se completa un pago con tarjeta o el fotógrafo confirma un Bizum.',
+            'en' => 'A card payment is fulfilled or the photographer confirms a manual payment.',
+            'es' => 'Se completa un pago con tarjeta o el fotógrafo confirma un pago manual.',
         ],
         'when' => [
             'en' => 'Immediately',
@@ -184,19 +184,19 @@ return [
         ],
     ],
 
-    'booking_pending_bizum_photographer' => [
-        'notification' => BookingPendingBizumForPhotographer::class,
+    'booking_pending_manual_photographer' => [
+        'notification' => BookingPendingManualForPhotographer::class,
         'label' => [
             'en' => 'New booking pending payment (photographer)',
             'es' => 'Nueva reserva pendiente de pago (fotógrafo)',
         ],
         'description' => [
-            'en' => 'Tells the photographer that a new booking is waiting for a Bizum.',
-            'es' => 'Avisa al fotógrafo de que una reserva nueva espera un Bizum.',
+            'en' => 'Tells the photographer that a new booking is waiting for a manual payment.',
+            'es' => 'Avisa al fotógrafo de que una reserva nueva espera un pago manual.',
         ],
         'trigger' => [
-            'en' => 'The client chooses Bizum on the public booking page.',
-            'es' => 'El cliente elige Bizum en la página pública de reserva.',
+            'en' => 'The client chooses Bizum or a bank transfer on the public booking page.',
+            'es' => 'El cliente elige Bizum o transferencia en la página pública de reserva.',
         ],
         'when' => [
             'en' => 'Immediately',
@@ -344,19 +344,19 @@ return [
         ],
     ],
 
-    'booking_pending_bizum' => [
-        'notification' => BookingPendingBizum::class,
+    'booking_pending_manual' => [
+        'notification' => BookingPendingManual::class,
         'label' => [
-            'en' => 'Booking pending Bizum',
-            'es' => 'Reserva pendiente de Bizum',
+            'en' => 'Booking pending manual payment',
+            'es' => 'Reserva pendiente de pago manual',
         ],
         'description' => [
-            'en' => 'Sends the Bizum instructions and the reference to the client.',
-            'es' => 'Envía al cliente las instrucciones de Bizum y la referencia.',
+            'en' => 'Sends the payment instructions (Bizum or bank transfer) and the reference to the client.',
+            'es' => 'Envía al cliente las instrucciones de pago (Bizum o transferencia) y la referencia.',
         ],
         'trigger' => [
-            'en' => 'The client chooses Bizum on the public booking page.',
-            'es' => 'El cliente elige Bizum en la página pública de reserva.',
+            'en' => 'The client chooses Bizum or a bank transfer on the public booking page.',
+            'es' => 'El cliente elige Bizum o transferencia en la página pública de reserva.',
         ],
         'when' => [
             'en' => 'Immediately',
@@ -368,8 +368,12 @@ return [
         ],
         'fields' => [
             ['key' => 'Complete your booking with Bizum: :name', 'label' => 'Subject', 'type' => 'text'],
+            ['key' => 'Complete your booking with a bank transfer: :name', 'label' => 'Subject', 'type' => 'text'],
             ['key' => 'Your slot is reserved. Send the payment to confirm it:', 'label' => 'Body', 'type' => 'textarea'],
             ['key' => 'Send the Bizum to this phone:', 'label' => 'Body', 'type' => 'text'],
+            ['key' => 'Transfer the amount to this account:', 'label' => 'Body', 'type' => 'text'],
+            ['key' => 'Account holder', 'label' => 'Body', 'type' => 'text'],
+            ['key' => 'IBAN or account number', 'label' => 'Body', 'type' => 'text'],
             ['key' => 'Reference', 'label' => 'Body', 'type' => 'text'],
             ['key' => 'The reservation is confirmed as soon as the photographer checks the payment.', 'label' => 'Body', 'type' => 'textarea'],
         ],
@@ -761,19 +765,19 @@ return [
         ],
     ],
 
-    'payment_link_bizum_pending' => [
-        'notification' => PaymentLinkBizumPendingForPhotographer::class,
+    'manual_payment_pending_photographer' => [
+        'notification' => ManualPaymentPendingForPhotographer::class,
         'label' => [
-            'en' => 'Bizum payment pending',
-            'es' => 'Pago por Bizum pendiente',
+            'en' => 'Manual payment pending (photographer)',
+            'es' => 'Pago manual pendiente (fotógrafo)',
         ],
         'description' => [
-            'en' => 'Tells the photographer that a client chose Bizum on a payment link and is waiting for confirmation.',
-            'es' => 'Avisa al fotógrafo de que un cliente eligió Bizum en un enlace de pago y espera confirmación.',
+            'en' => 'Tells the photographer that a client chose Bizum or a bank transfer on a payment link and is waiting for confirmation.',
+            'es' => 'Avisa al fotógrafo de que un cliente eligió Bizum o transferencia en un enlace de pago y espera confirmación.',
         ],
         'trigger' => [
-            'en' => 'A client submits the Bizum form of a payment link.',
-            'es' => 'Un cliente envía el formulario de Bizum de un enlace de pago.',
+            'en' => 'A client submits the manual payment form of a payment link.',
+            'es' => 'Un cliente envía el formulario de pago manual de un enlace de pago.',
         ],
         'when' => [
             'en' => 'Immediately',
@@ -785,6 +789,8 @@ return [
         ],
         'fields' => [
             ['key' => 'New Bizum payment pending: :reference', 'label' => 'Subject', 'type' => 'text'],
+            ['key' => 'New bank transfer pending: :reference', 'label' => 'Subject', 'type' => 'text'],
+            ['key' => 'Payment method: :method', 'label' => 'Body', 'type' => 'text'],
             ['key' => 'New payment', 'label' => 'Greeting', 'type' => 'text'],
             ['key' => 'Customer', 'label' => 'Body', 'type' => 'text'],
             ['key' => 'Email', 'label' => 'Body', 'type' => 'text'],
@@ -797,14 +803,14 @@ return [
         ],
     ],
 
-    'payment_link_bizum_pending_client' => [
-        'notification' => PaymentLinkBizumPending::class,
+    'manual_payment_pending_client' => [
+        'notification' => ManualPaymentPending::class,
         'label' => [
-            'en' => 'Bizum instructions',
-            'es' => 'Instrucciones de Bizum',
+            'en' => 'Manual payment instructions',
+            'es' => 'Instrucciones de pago manual',
         ],
         'description' => [
-            'en' => 'Sends the Bizum phone and reference to the client of a payment link.',
+            'en' => 'Sends the payment details (Bizum phone or bank account) and the reference to the client of a payment link.',
             'es' => 'Envía el teléfono y la referencia de Bizum al cliente de un enlace de pago.',
         ],
         'trigger' => [
@@ -831,8 +837,8 @@ return [
         ],
     ],
 
-    'payment_link_bizum_confirmed' => [
-        'notification' => PaymentLinkBizumConfirmed::class,
+    'manual_payment_confirmed' => [
+        'notification' => ManualPaymentConfirmed::class,
         'label' => [
             'en' => 'Bizum payment confirmed',
             'es' => 'Pago por Bizum confirmado',

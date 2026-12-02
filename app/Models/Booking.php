@@ -6,7 +6,7 @@ use App\Enums\BookingStatus;
 use App\Enums\PaymentKind;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
-use App\Services\BizumReference;
+use App\Services\PaymentReference;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Database\Factories\BookingFactory;
@@ -169,11 +169,26 @@ class Booking extends Model
             return $this->bizum_reference;
         }
 
-        $reference = app(BizumReference::class)->forBooking($this);
+        $reference = app(PaymentReference::class)->forBooking($this);
 
         $this->forceFill(['bizum_reference' => $reference])->saveQuietly();
 
         return $reference;
+    }
+
+    /**
+     * Link to this booking in the agenda.
+     *
+     * The agenda opens the detail panel (`?booking=`) instead of the plain
+     * list, so a notification lands on the booking it talks about.
+     */
+    public function agendaUrl(): string
+    {
+        return route('bookings', [
+            'view' => 'month',
+            'month' => $this->starts_at->setTimezone($this->timezone)->format('Y-m'),
+            'booking' => $this->id,
+        ]);
     }
 
     /**
@@ -237,7 +252,7 @@ class Booking extends Model
     {
         $query->whereIn('status', [
             BookingStatus::PendingPayment->value,
-            BookingStatus::PendingBizum->value,
+            BookingStatus::PendingManual->value,
             BookingStatus::Confirmed->value,
         ])->where(function (Builder $query) {
             $query->whereNull('hold_expires_at')

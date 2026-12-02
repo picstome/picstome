@@ -51,9 +51,9 @@ class BookingCancelledForPhotographer extends Notification
             $mail->line(__('Reason: :reason', ['reason' => $booking->cancellation_reason]));
         }
 
-        $mail->action(__('Open the agenda'), route('bookings', ['view' => 'agenda']));
+        $mail->action(__('Open the agenda'), $booking->agendaUrl());
 
-        return $this->addMagicLoginLink($mail, $notifiable, route('bookings', ['view' => 'agenda'], absolute: false));
+        return $this->addMagicLoginLink($mail, $notifiable, $booking->agendaUrl());
     }
 
     public function toArray(object $notifiable): array

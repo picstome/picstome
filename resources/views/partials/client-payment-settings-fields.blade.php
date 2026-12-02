@@ -44,4 +44,47 @@
     @error($model.'.bizum_phone')
         <p class="text-sm text-red-600 dark:text-red-400">{{ $message }}</p>
     @enderror
+
+    <x-ts-switch
+        wire:model.live="{{ $model }}.bank_transfer_enabled"
+        :label="__('Enable bank transfer')"
+        :description="__('The client makes the transfer from their bank and you confirm it manually.')"
+    />
+
+    @if (data_get($this, $model.'.bank_transfer_enabled'))
+        <div class="grid gap-5 sm:grid-cols-2">
+            <x-ts-input
+                wire:model="{{ $model }}.bank_account_holder"
+                :label="__('Account holder')"
+                :description="__('The name on the bank account.')"
+            />
+
+            <x-ts-input
+                wire:model="{{ $model }}.bank_iban"
+                :label="__('IBAN or account number')"
+                :description="__('Written exactly as your client should type it.')"
+            />
+        </div>
+
+        <x-ts-textarea
+            wire:model="{{ $model }}.bank_instructions"
+            :label="__('Transfer instructions')"
+            :description="__('Optional note shown after choosing bank transfer.')"
+            rows="3"
+        />
+
+        @error($model.'.bank_account_holder')
+            <p class="text-sm text-red-600 dark:text-red-400">{{ $message }}</p>
+        @enderror
+
+        @error($model.'.bank_iban')
+            <p class="text-sm text-red-600 dark:text-red-400">{{ $message }}</p>
+        @enderror
+
+        <x-ts-callout variant="outline" icon="information-circle">
+            <x-ts-callout-text>
+                {{ __('We do not check the account number: any format is valid, including accounts outside Europe. Double-check it, because the client will copy it exactly as written.') }}
+            </x-ts-callout-text>
+        </x-ts-callout>
+    @endif
 </div>

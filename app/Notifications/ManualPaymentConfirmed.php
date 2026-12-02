@@ -12,9 +12,10 @@ use Illuminate\Notifications\Notification;
 use Laravel\Cashier\Cashier;
 
 /**
- * The photographer confirmed the Bizum transfer of a payment link.
+ * The photographer confirmed a manual payment (Bizum or a bank transfer)
+ * of a payment link.
  */
-class PaymentLinkBizumConfirmed extends Notification
+class ManualPaymentConfirmed extends Notification
 {
     use FormatsEmailRows;
     use Queueable;

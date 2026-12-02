@@ -52,19 +52,33 @@ client closes the tab before Stripe calls the webhook.
   the same money summary (total, paid now, pending) so the studio can see what
   is still owed without opening the agenda.
 
-## Bizum
+## Manual payments: Bizum and bank transfer
 
-The Bizum phone and instructions live on the team and are shared with
+A client can confirm a booking by sending the money outside the app, either by
+Bizum or by a bank transfer. Both work the same way and share one state, so the
+calendar, the plan limit and the expiry job treat them identically:
+
+- The booking goes to `BookingStatus::PendingManual` and keeps its slot until
+  `hold_expires_at`, which is `bookings.bizum_expiry_hours` (24 h by default).
+- `bookings.payment_method` records `bizum` or `transfer`, and that is what the
+  emails, the agenda badge and the confirmation button use.
+- `bookings.bizum_reference` holds the short reconciliation reference (first
+  name plus the day of the session, `Bea-27`). The column keeps its historical
+  name; the model exposes it as the payment reference.
+- The photographer confirms from the agenda with **Confirm Bizum received** or
+  **Confirm transfer received**. That records the payment with the method the
+  client chose, creates the photoshoot and the draft invoice.
+
+The phone/IBAN and the instructions live on the team and are shared with
 payment links. They can be edited from **Bookings → Settings → Payments** or
 from **Payment settings**; both screens write the same fields. This keeps the
 configuration working when the booking feature flags are disabled.
 
+The account number is free text on purpose (accounts outside the EU are valid),
+so it is shown and copied exactly as the photographer typed it.
 
-- The Bizum reference is the client first name plus the session day (`Bea-27`),
-  with a suffix if it is already taken.
 - A payment link with a date creates a `Booking` with `source = payment_link`, so it appears in this agenda and blocks the slot.
-- The shared "require phone" option and the Bizum phone/instructions are edited
-  from this page or Payment settings.
+- The shared "require phone" option is edited from this page or Payment settings.
 
 ## Reminder emails
 

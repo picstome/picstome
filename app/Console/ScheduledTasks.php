@@ -43,9 +43,9 @@ class ScheduledTasks
             ->withoutOverlapping()
             ->name('bookings:send-reminders');
 
-        // Payment-link Bizum requests that were never paid stop being
+        // Payment-link manual requests that were never paid stop being
         // actionable after their window, so they leave the pending list.
-        $schedule->call(fn () => app(PaymentLinkService::class)->expirePendingBizum())
+        $schedule->call(fn () => app(PaymentLinkService::class)->expirePendingManual())
             ->everyFiveMinutes()
             ->name('payments:expire-pending-bizum');
 
