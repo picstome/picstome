@@ -1,8 +1,8 @@
 <?php
 
-use App\Traits\InteractsWithTallStackModals;
 use App\Livewire\Forms\PhotoshootForm;
 use App\Models\Photoshoot;
+use App\Traits\InteractsWithTallStackModals;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
 use Livewire\Component;
@@ -134,6 +134,9 @@ new class extends Component
                                         <span class="inline-flex items-center gap-1">
                                             <x-icon name="calendar" variant="micro" class="size-4" />
                                             {{ $photoshoot->formatted_date }}
+                                            @if ($photoshoot->timeRange())
+                                                · {{ $photoshoot->timeRange() }}
+                                            @endif
                                         </span>
                                     @endif
 

@@ -286,7 +286,7 @@ new class extends Component
             return null;
         }
 
-        return $this->team->bookings()->with(['product', 'customer', 'payments.invoice'])->find($this->selectedBookingId);
+        return $this->team->bookings()->with(['product', 'customer', 'photoshoot.galleries', 'payments.invoice'])->find($this->selectedBookingId);
     }
 
     /**
@@ -1164,6 +1164,24 @@ new class extends Component
                         </span>
                         <x-ts-badge :color="$invoice->isPaid() ? 'lime' : 'zinc'" size="sm">
                             {{ $invoice->isPaid() ? __('Paid invoice') : $invoice->status_label }}
+                        </x-ts-badge>
+                    </a>
+                @endif
+
+                {{-- The photoshoot is the working folder of this booking:
+                     galleries, contracts and payment links live there. --}}
+                @if ($booking->photoshoot)
+                    <a
+                        href="{{ route('photoshoots.show', $booking->photoshoot) }}"
+                        wire:navigate
+                        class="border-brand-green/20 hover:bg-brand-sage-soft/50 flex items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm dark:border-white/10 dark:hover:bg-white/5"
+                    >
+                        <span class="flex items-center gap-2">
+                            <x-icon name="camera" class="size-4 text-zinc-400" />
+                            {{ __('Open the session') }}
+                        </span>
+                        <x-ts-badge color="zinc" size="sm">
+                            {{ trans_choice(':count gallery|:count galleries', $booking->photoshoot->galleries->count(), ['count' => $booking->photoshoot->galleries->count()]) }}
                         </x-ts-badge>
                     </a>
                 @endif

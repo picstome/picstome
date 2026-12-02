@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Traits\FormatsFileSize;
+use Carbon\CarbonImmutable;
 use Database\Factories\PhotoshootFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -12,6 +13,27 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
+/**
+ * Working folder of a session: galleries, contracts and payment links.
+ *
+ * It is usually created from a booking when the payment is confirmed, so
+ * `starts_at`/`ends_at` mirror the booking's time. A photoshoot created by
+ * hand from the panel has no time of its own and keeps both columns null.
+ *
+ * @property int $id
+ * @property int $team_id
+ * @property string $name
+ * @property string $customer_name
+ * @property string|null $customer_email
+ * @property CarbonImmutable|null $date
+ * @property CarbonImmutable|null $starts_at
+ * @property CarbonImmutable|null $ends_at
+ * @property int|null $price
+ * @property string|null $location
+ * @property string|null $comment
+ * @property int|null $customer_id
+ * @property-read Booking|null $booking
+ */
 class Photoshoot extends Model
 {
     /** @use HasFactory<PhotoshootFactory> */
@@ -23,8 +45,44 @@ class Photoshoot extends Model
     {
         return [
             'date' => 'datetime',
+            'starts_at' => 'datetime',
+            'ends_at' => 'datetime',
             'price' => 'integer',
         ];
+    }
+
+    /**
+     * The booking that produced this photoshoot, when there is one.
+     *
+     * A photoshoot can also be created by hand from the panel, so the relation
+     * is optional. The agenda and the session page use it to link both ways.
+     */
+    public function booking(): HasOne
+    {
+        return $this->hasOne(Booking::class);
+    }
+
+    /**
+     * Time range of the session for lists and badges.
+     *
+     * `starts_at`/`ends_at` are stored in UTC like the rest of the app, so they
+     * are rendered in the photoshoot's timezone (falling back to the app one)
+     * instead of showing a raw UTC clock. Returns null when the photoshoot came
+     * from the panel and has no time of its own.
+     */
+    public function timeRange(): ?string
+    {
+        if ($this->starts_at === null || $this->ends_at === null) {
+            return null;
+        }
+
+        $booking = $this->booking;
+
+        /** @var string $timezone */
+        $timezone = $booking !== null ? $booking->timezone : config('app.timezone');
+
+        return $this->starts_at->setTimezone($timezone)->format('H:i')
+            .' - '.$this->ends_at->setTimezone($timezone)->format('H:i');
     }
 
     /**

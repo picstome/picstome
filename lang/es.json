@@ -2248,5 +2248,7 @@
     "Write the reference in the concept of the transfer.": "Escribe la referencia en el concepto de la transferencia.",
     "New bank transfer pending: :reference": "Nueva transferencia pendiente: :reference",
     "Make the bank transfer with the reference below. The photographer confirms the booking as soon as the payment arrives.": "Haz la transferencia con la referencia de abajo. El fotógrafo confirma la reserva en cuanto llega el pago.",
-    "We have received the amount shown below. The rest is due before the session.": "Hemos recibido el importe que ves abajo. El resto se paga antes de la sesión."
+    "We have received the amount shown below. The rest is due before the session.": "Hemos recibido el importe que ves abajo. El resto se paga antes de la sesión.",
+    "Open the booking": "Abrir la reserva",
+    "Open the session": "Abrir la sesión"
 }

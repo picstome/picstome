@@ -144,18 +144,18 @@ class BookingFulfilmentService
     private function createPhotoshoot(Booking $booking): Photoshoot
     {
         $startsAt = $booking->starts_at->setTimezone($booking->timezone);
-        $endsAt = $booking->ends_at->setTimezone($booking->timezone);
 
         return $booking->team->photoshoots()->create([
             'name' => $booking->product_name,
             'date' => $startsAt->toDateString(),
+            // The real time lives in its own columns, not in the comment: the
+            // agenda, the calendar file and the reminders all need it.
+            'starts_at' => $booking->starts_at,
+            'ends_at' => $booking->ends_at,
             'customer_name' => $booking->customer_name,
             'customer_email' => $booking->customer_email,
             'customer_id' => $booking->customer_id,
             'location' => $booking->product?->location_name,
-            'comment' => __('Booked time: :range', [
-                'range' => $startsAt->format('H:i').' - '.$endsAt->format('H:i'),
-            ]),
         ]);
     }
 

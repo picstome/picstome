@@ -1824,5 +1824,7 @@
     "Write the reference in the concept of the transfer.": "Write the reference in the concept of the transfer.",
     "New bank transfer pending: :reference": "New bank transfer pending: :reference",
     "Make the bank transfer with the reference below. The photographer confirms the booking as soon as the payment arrives.": "Make the bank transfer with the reference below. The photographer confirms the booking as soon as the payment arrives.",
-    "We have received the amount shown below. The rest is due before the session.": "We have received the amount shown below. The rest is due before the session."
+    "We have received the amount shown below. The rest is due before the session.": "We have received the amount shown below. The rest is due before the session.",
+    "Open the booking": "Open the booking",
+    "Open the session": "Open the session"
 }
