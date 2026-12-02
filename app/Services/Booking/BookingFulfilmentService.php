@@ -146,7 +146,7 @@ class BookingFulfilmentService
         $startsAt = $booking->starts_at->setTimezone($booking->timezone);
 
         return $booking->team->photoshoots()->create([
-            'name' => $booking->product_name,
+            'name' => $booking->photoshootName(),
             'date' => $startsAt->toDateString(),
             // The real time lives in its own columns, not in the comment: the
             // agenda, the calendar file and the reminders all need it.

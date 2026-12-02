@@ -61,6 +61,12 @@ new class extends Component
 
     public string $cancelReason = '';
 
+    public ?int $pendingRescheduleId = null;
+
+    public string $rescheduleDate = '';
+
+    public string $rescheduleStartTime = '';
+
     public ?int $pendingBlockDeleteId = null;
 
     public ManualBookingForm $manualForm;
@@ -316,6 +322,48 @@ new class extends Component
 
         return app(AvailabilityService::class)
             ->slotsForDate($this->team, $product, $date)
+            ->map(fn ($slot) => $slot->startsAt->setTimezone($this->timezone)->format('H:i'))
+            ->all();
+    }
+
+    /**
+     * Booking being moved from the agenda.
+     */
+    #[Computed]
+    public function rescheduleTarget(): ?Booking
+    {
+        if ($this->pendingRescheduleId === null) {
+            return null;
+        }
+
+        return $this->team->bookings()->with('product')->find($this->pendingRescheduleId);
+    }
+
+    /**
+     * Free starts for the reschedule modal.
+     *
+     * The booking being moved is excluded so its current range does not block
+     * itself, and the same rules as the public calendar apply.
+     *
+     * @return array<int, string>
+     */
+    #[Computed]
+    public function rescheduleSlots(): array
+    {
+        $booking = $this->rescheduleTarget;
+
+        if ($booking === null || $this->rescheduleDate === '') {
+            return [];
+        }
+
+        try {
+            $date = CarbonImmutable::parse($this->rescheduleDate, $this->timezone);
+        } catch (Throwable) {
+            return [];
+        }
+
+        return app(AvailabilityService::class)
+            ->slotsForBooking($this->team, $booking, $date, $booking)
             ->map(fn ($slot) => $slot->startsAt->setTimezone($this->timezone)->format('H:i'))
             ->all();
     }
@@ -599,6 +647,113 @@ new class extends Component
         $this->toast()->success(__('Booking cancelled.'))->send();
     }
 
+    public function requestReschedule(int $bookingId): void
+    {
+        $booking = $this->team->bookings()->findOrFail($bookingId);
+
+        if (! $booking->status->isPending() && $booking->status !== BookingStatus::Confirmed) {
+            return;
+        }
+
+        $this->pendingRescheduleId = $booking->id;
+        $this->rescheduleDate = $this->firstReschedulableDate($booking);
+        $this->rescheduleStartTime = '';
+
+        unset($this->rescheduleTarget, $this->rescheduleSlots);
+
+        $this->openModal('reschedule-booking');
+    }
+
+    /**
+     * Open the modal on the first day with free starts.
+     *
+     * A booking that happens today is often already inside the minimum notice,
+     * so opening on its own date would show an empty selector straight away.
+     */
+    private function firstReschedulableDate(Booking $booking): string
+    {
+        $start = CarbonImmutable::instance($booking->starts_at)
+            ->setTimezone($this->timezone)
+            ->startOfDay();
+        $today = CarbonImmutable::now($this->timezone)->startOfDay();
+
+        if ($start->lessThan($today)) {
+            $start = $today;
+        }
+
+        $availability = app(AvailabilityService::class);
+
+        if ($availability->slotsForBooking($this->team, $booking, $start, $booking)->isNotEmpty()) {
+            return $start->toDateString();
+        }
+
+        $horizon = min(BookingSetting::forTeam($this->team)->horizon_days, 31);
+
+        for ($offset = 1; $offset <= $horizon; $offset++) {
+            $date = $start->addDays($offset);
+
+            if ($availability->slotsForBooking($this->team, $booking, $date, $booking)->isNotEmpty()) {
+                return $date->toDateString();
+            }
+        }
+
+        return $start->toDateString();
+    }
+
+    /**
+     * A time that was valid on one day rarely exists on another, so clear it
+     * as soon as the photographer changes the date.
+     */
+    public function updatedRescheduleDate(): void
+    {
+        $this->rescheduleStartTime = '';
+    }
+
+    public function rescheduleBooking(): void
+    {
+        if ($this->pendingRescheduleId === null) {
+            return;
+        }
+
+        $booking = $this->team->bookings()->with('product')->findOrFail($this->pendingRescheduleId);
+
+        if (! in_array($this->rescheduleStartTime, $this->rescheduleSlots, true)) {
+            $this->addError('rescheduleStartTime', __('That time is no longer available. Choose another one.'));
+
+            return;
+        }
+
+        try {
+            $startsAt = CarbonImmutable::parse(
+                $this->rescheduleDate.' '.$this->rescheduleStartTime,
+                $this->timezone,
+            );
+
+            $booking = app(BookingService::class)->reschedule($booking, $startsAt);
+        } catch (SlotUnavailableException) {
+            $this->addError('rescheduleStartTime', __('That time is no longer available. Choose another one.'));
+
+            return;
+        } catch (LogicException) {
+            $this->addError('rescheduleStartTime', __('This booking can no longer be rescheduled.'));
+
+            return;
+        }
+
+        $this->pendingRescheduleId = null;
+        $this->rescheduleDate = '';
+        $this->rescheduleStartTime = '';
+
+        $this->selectedDate = $booking->starts_at->setTimezone($this->timezone)->toDateString();
+        $this->month = $booking->starts_at->setTimezone($this->timezone)->format('Y-m');
+
+        $this->refreshCalendar();
+
+        $this->closeModal('reschedule-booking');
+
+        $this->toast()->success(__('Booking rescheduled.'))->send();
+    }
+
     public function requestBookingDelete(int $bookingId): void
     {
         $this->pendingDeleteId = $bookingId;
@@ -684,6 +839,8 @@ new class extends Component
             $this->dayBlocks,
             $this->upcoming,
             $this->availableSlots,
+            $this->rescheduleTarget,
+            $this->rescheduleSlots,
             $this->selectedBooking,
         );
     }
@@ -1195,14 +1352,22 @@ new class extends Component
                                 default => __('Confirm payment received'),
                             } }}
                         </x-ts-button>
+                        <x-ts-button type="button" variant="secondary" wire:click="requestReschedule({{ $booking->id }})">
+                            {{ __('Reschedule booking') }}
+                        </x-ts-button>
                         <x-ts-button type="button" variant="secondary" wire:click="requestCancel({{ $booking->id }})">
                             {{ __('Cancel booking') }}
                         </x-ts-button>
                     </div>
                 @elseif ($booking->status === \App\Enums\BookingStatus::Confirmed)
-                    <x-ts-button type="button" variant="secondary" wire:click="requestCancel({{ $booking->id }})">
-                        {{ __('Cancel booking') }}
-                    </x-ts-button>
+                    <div class="flex flex-wrap gap-2">
+                        <x-ts-button type="button" variant="secondary" wire:click="requestReschedule({{ $booking->id }})">
+                            {{ __('Reschedule booking') }}
+                        </x-ts-button>
+                        <x-ts-button type="button" variant="secondary" wire:click="requestCancel({{ $booking->id }})">
+                            {{ __('Cancel booking') }}
+                        </x-ts-button>
+                    </div>
                 @elseif ($booking->status === \App\Enums\BookingStatus::Cancelled)
                     <x-ts-button type="button" variant="danger" wire:click="requestBookingDelete({{ $booking->id }})">
                         {{ __('Delete booking') }}
@@ -1233,6 +1398,63 @@ new class extends Component
                 </x-ts-button>
                 <x-ts-button type="button" variant="danger" wire:click="cancelBooking">
                     {{ __('Cancel booking') }}
+                </x-ts-button>
+            </div>
+        </div>
+    </x-ts-modal>
+
+    <x-ts-modal name="reschedule-booking" class="w-full sm:max-w-lg">
+        <div class="space-y-5">
+            <div>
+                <x-ts-heading size="lg">{{ __('Reschedule booking') }}</x-ts-heading>
+                <x-ts-subheading>
+                    {{ __('Move the session to another date and time. The client and the amounts are kept.') }}
+                </x-ts-subheading>
+            </div>
+
+            @if ($this->rescheduleTarget)
+                <x-ts-text variant="subtle" size="sm">
+                    {{ __('Currently: :date, :time', [
+                        'date' => $this->rescheduleTarget->starts_at->setTimezone($this->timezone)->translatedFormat('l j F'),
+                        'time' => $this->rescheduleTarget->starts_at->setTimezone($this->timezone)->format('H:i')
+                            .' - '.$this->rescheduleTarget->ends_at->setTimezone($this->timezone)->format('H:i'),
+                    ]) }}
+                </x-ts-text>
+            @endif
+
+            <x-date wire:model.live="rescheduleDate" :label="__('New date')" />
+
+            @if (count($this->rescheduleSlots) > 0)
+                <x-ts-select wire:model="rescheduleStartTime" :label="__('New start time')">
+                    <x-ts-select-option value="">{{ __('Choose a time') }}</x-ts-select-option>
+                    @foreach ($this->rescheduleSlots as $slot)
+                        <x-ts-select-option value="{{ $slot }}">{{ $slot }}</x-ts-select-option>
+                    @endforeach
+                </x-ts-select>
+            @else
+                <x-ts-callout variant="warning" icon="exclamation-triangle">
+                    <x-ts-callout-text>
+                        {{ __('There are no free times for this date. Check the schedule, the blocks or the other bookings.') }}
+                    </x-ts-callout-text>
+                </x-ts-callout>
+            @endif
+
+            @error('rescheduleStartTime')
+                <p class="text-sm text-red-600 dark:text-red-400">{{ $message }}</p>
+            @enderror
+
+            <div class="flex items-center gap-3">
+                <x-ts-spacer />
+                <x-ts-button type="button" variant="secondary" wire:click="closeModal('reschedule-booking')">
+                    {{ __('Cancel') }}
+                </x-ts-button>
+                <x-ts-button
+                    type="button"
+                    variant="primary"
+                    wire:click="rescheduleBooking"
+                    :disabled="count($this->rescheduleSlots) === 0"
+                >
+                    {{ __('Reschedule') }}
                 </x-ts-button>
             </div>
         </div>

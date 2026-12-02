@@ -53,6 +53,7 @@ use Illuminate\Support\Str;
  * @property PaymentKind|null $payment_kind
  * @property CarbonImmutable|null $hold_expires_at
  * @property CarbonImmutable|null $confirmed_at
+ * @property CarbonImmutable|null $rescheduled_at
  * @property CarbonImmutable|null $cancelled_at
  * @property CarbonImmutable|null $completed_at
  * @property string|null $cancellation_reason
@@ -88,6 +89,7 @@ class Booking extends Model
             'payment_kind' => PaymentKind::class,
             'hold_expires_at' => 'datetime',
             'confirmed_at' => 'datetime',
+            'rescheduled_at' => 'datetime',
             'cancelled_at' => 'datetime',
             'completed_at' => 'datetime',
             'policy_accepted_at' => 'datetime',
@@ -174,6 +176,14 @@ class Booking extends Model
         $this->forceFill(['bizum_reference' => $reference])->saveQuietly();
 
         return $reference;
+    }
+
+    /**
+     * Default name of the photoshoot created from this booking.
+     */
+    public function photoshootName(): string
+    {
+        return Photoshoot::defaultName($this->customer_name, $this->product_name);
     }
 
     /**
@@ -278,5 +288,17 @@ class Booking extends Model
         return $this->hold_expires_at !== null
             && $this->hold_expires_at->isPast()
             && $this->status->isPending();
+    }
+
+    /**
+     * Increment of the .ics SEQUENCE field.
+     *
+     * The confirmation sends 0. Every reschedule stores a later timestamp, so
+     * calendar clients update the existing event instead of ignoring the new
+     * file because the sequence did not change.
+     */
+    public function calendarSequence(): int
+    {
+        return $this->rescheduled_at ? $this->rescheduled_at->timestamp : 0;
     }
 }

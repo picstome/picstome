@@ -52,6 +52,18 @@ class Photoshoot extends Model
     }
 
     /**
+     * Default title of a session created from a booking or a payment link.
+     *
+     * The product alone repeats for every client, which makes the sessions
+     * list hard to scan. The client name first identifies the job; the product
+     * or payment description follows after a hyphen.
+     */
+    public static function defaultName(?string $customerName, ?string $productName): string
+    {
+        return trim(trim((string) $customerName).' - '.trim((string) $productName), ' -');
+    }
+
+    /**
      * The booking that produced this photoshoot, when there is one.
      *
      * A photoshoot can also be created by hand from the panel, so the relation

@@ -1,5 +1,7 @@
 <?php
 
+use League\CommonMark\Extension\Strikethrough\StrikethroughExtension;
+
 return [
 
     /*
@@ -123,6 +125,12 @@ return [
 
         'paths' => [
             resource_path('views/vendor/mail'),
+        ],
+
+        // GitHub-flavoured strikethrough (~~text~~), used by the reschedule
+        // emails to fade out the previous date and time.
+        'extensions' => [
+            StrikethroughExtension::class,
         ],
     ],
 

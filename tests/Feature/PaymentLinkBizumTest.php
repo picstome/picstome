@@ -179,6 +179,7 @@ it('confirms a pending Bizum, creates the invoice and notifies the client', func
         ->and($booking->photoshoot_id)->not->toBeNull()
         ->and($booking->starts_at->setTimezone('Europe/Madrid')->toDateTimeString())->toBe('2026-12-26 15:00:00')
         ->and($booking->ends_at->setTimezone('Europe/Madrid')->toDateTimeString())->toBe('2026-12-26 16:00:00')
+        ->and($booking->photoshoot?->name)->toBe('Ana Torres - Wedding session')
         ->and($payment->fresh()->booking_id)->toBe($booking->id);
 
     Livewire::withQueryParams(['view' => 'agenda', 'month' => '2026-12', 'selectedDate' => '2026-12-26'])

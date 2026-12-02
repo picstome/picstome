@@ -14,7 +14,10 @@ use App\Models\Product;
 use App\Models\Team;
 use App\Notifications\BookingCancelled;
 use App\Notifications\BookingCancelledForPhotographer;
+use App\Notifications\BookingRescheduled;
+use App\Notifications\BookingRescheduledForPhotographer;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
@@ -22,7 +25,7 @@ use InvalidArgumentException;
 use LogicException;
 
 /**
- * Creates, confirms, cancels and expires bookings.
+ * Creates, confirms, reschedules, cancels and expires bookings.
  *
  * Creating a hold serialises on the team row inside a transaction. A solo
  * photographer receives few bookings at a time, so a team-wide lock is
@@ -273,6 +276,116 @@ class BookingService
         $this->removePhotoshoot($booking);
 
         return $booking;
+    }
+
+    /**
+     * Move a booking to another start, keeping the same session.
+     *
+     * Only the photographer reschedules, so no client-facing rules are needed:
+     * the booking id, customer, amounts, payments and invoice stay untouched.
+     * The photoshoot is moved with the booking, the reminders are recalculated
+     * and both sides receive a notification with the old and new range.
+     *
+     * The new start is validated inside the same team lock used by hold(), and
+     * the booking itself is excluded from the availability check so its own
+     * current range does not block the move.
+     */
+    public function reschedule(Booking $booking, CarbonImmutable $startsAt): Booking
+    {
+        if (! in_array($booking->status, [
+            BookingStatus::PendingPayment,
+            BookingStatus::PendingManual,
+            BookingStatus::Confirmed,
+        ], true)) {
+            throw new LogicException('Only pending or confirmed bookings can be rescheduled.');
+        }
+
+        $team = $booking->team;
+
+        $previousStartsAt = $booking->starts_at;
+        $previousEndsAt = $booking->ends_at;
+
+        $changed = DB::transaction(function () use ($booking, $team, $startsAt): bool {
+            Team::query()->whereKey($team->id)->lockForUpdate()->firstOrFail();
+
+            $booking->refresh();
+
+            if ($startsAt->utc()->equalTo($booking->starts_at)) {
+                return false;
+            }
+
+            if (! $this->availability->isAvailableForBooking($team, $booking, $startsAt, $booking)) {
+                throw new SlotUnavailableException;
+            }
+
+            $this->applyNewTime($booking, $startsAt->utc());
+
+            return true;
+        });
+
+        if (! $changed) {
+            return $booking->fresh();
+        }
+
+        $this->notifyRescheduled($booking->fresh(), $previousStartsAt, $previousEndsAt);
+
+        return $booking->fresh();
+    }
+
+    /**
+     * Persist the new range and keep everything that mirrors it in sync.
+     *
+     * A pending booking extends its payment window: otherwise a hold that was
+     * about to expire could release the new slot minutes after the move.
+     */
+    private function applyNewTime(Booking $booking, CarbonImmutable $startsAt): void
+    {
+        $endsAt = $startsAt->addMinutes($booking->duration_minutes);
+
+        $attributes = [
+            'starts_at' => $startsAt,
+            'ends_at' => $endsAt,
+            'rescheduled_at' => now(),
+        ];
+
+        if ($booking->status->isPending()) {
+            $attributes['hold_expires_at'] = $booking->status === BookingStatus::PendingManual
+                ? now()->addHours(config('bookings.bizum_expiry_hours'))
+                : now()->addMinutes(config('bookings.hold_minutes'));
+        }
+
+        $booking->update($attributes);
+
+        // Reminders are claimed by (booking, type); keeping the old rows would
+        // stop the new date from ever receiving its 72 h and 24 h emails.
+        $booking->reminders()->delete();
+
+        $booking->photoshoot?->update([
+            'starts_at' => $startsAt,
+            'ends_at' => $endsAt,
+        ]);
+    }
+
+    /**
+     * A reschedule is relevant to both sides, like a cancellation.
+     */
+    private function notifyRescheduled(
+        Booking $booking,
+        CarbonInterface $previousStartsAt,
+        CarbonInterface $previousEndsAt,
+    ): void {
+        Notification::route('mail', $booking->customer_email)
+            ->notify(new BookingRescheduled($booking, $previousStartsAt, $previousEndsAt));
+
+        $owner = $booking->team->owner;
+
+        if ($owner === null) {
+            Log::warning('Rescheduled booking has no owner to notify', ['booking' => $booking->ulid]);
+
+            return;
+        }
+
+        $owner->notify(new BookingRescheduledForPhotographer($booking, $previousStartsAt, $previousEndsAt));
     }
 
     /**
