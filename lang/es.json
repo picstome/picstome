@@ -2266,5 +2266,14 @@
     "New start time": "Nueva hora de inicio",
     "Reschedule": "Reprogramar",
     "Booking rescheduled.": "Reserva reprogramada.",
-    "This booking can no longer be rescheduled.": "Esta reserva ya no se puede reprogramar."
+    "This booking can no longer be rescheduled.": "Esta reserva ya no se puede reprogramar.",
+    "Create the invoice automatically when the client provides billing data": "Crear la factura automáticamente cuando el cliente facilite datos de facturación",
+    "Only bookings with the client billing data will get a draft invoice. You can still generate invoices on demand from a booking.": "Solo las reservas con los datos de facturación del cliente recibirán una factura en borrador. Puedes generar facturas bajo demanda desde una reserva.",
+    "Issue the invoice automatically after creating it": "Emitir la factura automáticamente después de crearla",
+    "Record a payment before generating the invoice.": "Registra un pago antes de generar la factura.",
+    "Generate invoice": "Generar factura",
+    "Booking expired": "Reserva caducada",
+    "This booking has been cancelled.": "Esta reserva ha sido cancelada.",
+    "This booking is no longer available. Please book another time.": "Esta reserva ya no está disponible. Reserva otra hora.",
+    "If you have any questions, contact :team directly.": "Si tienes alguna duda, contacta directamente con :team."
 }

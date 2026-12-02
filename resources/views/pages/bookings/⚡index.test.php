@@ -10,6 +10,8 @@ use App\Models\Customer;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\Booking\AvailabilityService;
+use App\Services\Booking\BookingFulfilmentService;
+use App\Services\InvoiceFromPaymentService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -258,7 +260,7 @@ it('confirms a pending Bizum booking', function () {
         'ends_at' => CarbonImmutable::parse('2026-06-01 10:00', 'Europe/Madrid'),
     ]);
 
-    $component = Livewire::actingAs($this->user)
+    Livewire::actingAs($this->user)
         ->test('pages::bookings.index')
         ->call('confirmBooking', $booking->id);
 
@@ -267,14 +269,7 @@ it('confirms a pending Bizum booking', function () {
     expect($booking->status)->toBe(BookingStatus::Confirmed)
         ->and($booking->payment_method)->toBe(PaymentMethod::Bizum);
 
-    $payment = $booking->payments()->sole();
-
-    expect($payment->invoice)->not->toBeNull();
-
-    $component->assertRedirect(route('invoices.show', [
-        'invoice' => $payment->invoice,
-        'created' => 1,
-    ]));
+    expect($booking->payments()->count())->toBe(1);
 });
 
 it('creates a manual booking with a deposit payment', function () {
@@ -292,12 +287,37 @@ it('creates a manual booking with a deposit payment', function () {
 
     $booking = Booking::query()->sole();
     $payment = $booking->payments()->sole();
+    $invoice = app(InvoiceFromPaymentService::class)->createForBooking($booking, $this->user);
 
     expect($booking->payment_kind)->toBe(PaymentKind::Deposit)
         ->and($payment->amount)->toBe(6000)
         ->and($booking->deposit_amount)->toBe(6000)
         ->and($booking->balance_amount)->toBe(14000)
-        ->and($payment->invoice->pendingAmount())->toBe(140.0);
+        ->and($invoice->pendingAmount())->toBe(140.0);
+});
+
+it('generates an invoice from the booking detail on demand', function () {
+    Notification::fake();
+
+    $booking = Booking::factory()->for($this->team)->forProduct($this->product)->create([
+        'starts_at' => CarbonImmutable::parse('2026-06-01 09:00', 'Europe/Madrid'),
+        'ends_at' => CarbonImmutable::parse('2026-06-01 10:00', 'Europe/Madrid'),
+        'total_amount' => 20000,
+        'deposit_amount' => 0,
+        'balance_amount' => 20000,
+    ]);
+
+    app(BookingFulfilmentService::class)->pay($booking, PaymentKind::Full, PaymentMethod::Cash);
+
+    $component = Livewire::actingAs($this->user)
+        ->test('pages::bookings.index')
+        ->call('generateInvoice', $booking->id);
+
+    $invoice = $booking->fresh()->payments()->sole()->invoice;
+
+    expect($invoice)->not->toBeNull();
+
+    $component->assertRedirect(route('invoices.create', ['invoice' => $invoice->ulid]));
 });
 
 it('rejects a manual deposit higher than the booking total', function () {

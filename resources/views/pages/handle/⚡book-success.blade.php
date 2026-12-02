@@ -79,7 +79,12 @@ class extends Component
 
     <div class="rounded-xl border border-zinc-200 bg-white p-6 text-left dark:border-white/10 dark:bg-white/5">
         <x-ts-heading size="lg">
-            {{ $booking->status === \App\Enums\BookingStatus::PendingManual ? __('Booking received') : __('Booking confirmed') }}
+            {{ match ($booking->status) {
+                \App\Enums\BookingStatus::PendingManual => __('Booking received'),
+                \App\Enums\BookingStatus::Cancelled => __('Booking cancelled'),
+                \App\Enums\BookingStatus::Expired => __('Booking expired'),
+                default => __('Booking confirmed'),
+            } }}
         </x-ts-heading>
 
         <p class="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
@@ -87,6 +92,13 @@ class extends Component
                 {{ $booking->payment_method === \App\Enums\PaymentMethod::Transfer
                     ? __('Make the bank transfer with the reference below. The photographer confirms the booking as soon as the payment arrives.')
                     : __('Send the Bizum with the reference below. The photographer confirms the booking as soon as the payment arrives.') }}
+            @elseif ($booking->status === \App\Enums\BookingStatus::Cancelled)
+                <span class="block">{{ __('This booking has been cancelled.') }}</span>
+                @if (filled($booking->cancellation_reason))
+                    <span class="mt-1 block">{{ __('Reason: :reason', ['reason' => $booking->cancellation_reason]) }}</span>
+                @endif
+            @elseif ($booking->status === \App\Enums\BookingStatus::Expired)
+                {{ __('This booking is no longer available. Please book another time.') }}
             @elseif ($booking->pendingAmount() > 0)
                 {{ __('We have received the amount shown below. The rest is due before the session.') }}
             @else
@@ -124,7 +136,9 @@ class extends Component
                 </div>
             @endif
 
-            @if ($pending > 0)
+            @if ($pending > 0
+                && $booking->status !== \App\Enums\BookingStatus::Cancelled
+                && $booking->status !== \App\Enums\BookingStatus::Expired)
                 <div class="flex justify-between gap-4">
                     <span class="text-zinc-500 dark:text-zinc-400">{{ __('Pending') }}</span>
                     <span class="text-right font-medium">{{ \Laravel\Cashier\Cashier::formatAmount($pending, $booking->currency) }}</span>
@@ -138,6 +152,12 @@ class extends Component
                 </div>
             @endif
         </div>
+
+        @if ($booking->status === \App\Enums\BookingStatus::Cancelled && $paid > 0)
+            <p class="mt-4 text-sm text-zinc-500 dark:text-zinc-400">
+                {{ __('If a refund applies, the photographer will handle it separately.') }}
+            </p>
+        @endif
 
         @if ($booking->status === \App\Enums\BookingStatus::Confirmed)
             <div class="mt-6">
@@ -154,6 +174,10 @@ class extends Component
     </div>
 
     <p class="mt-6 text-xs text-zinc-400">
-        {{ __('If you need to change anything, contact :team directly.', ['team' => $team->name]) }}
+        @if (in_array($booking->status, [\App\Enums\BookingStatus::Cancelled, \App\Enums\BookingStatus::Expired], true))
+            {{ __('If you have any questions, contact :team directly.', ['team' => $team->name]) }}
+        @else
+            {{ __('If you need to change anything, contact :team directly.', ['team' => $team->name]) }}
+        @endif
     </p>
 </div>

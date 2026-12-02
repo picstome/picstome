@@ -45,6 +45,8 @@ class BookingSettingsForm extends Form
 
     public string $cancellation_policy = '';
 
+    public bool $auto_create_invoices = false;
+
     public bool $auto_issue_invoices = false;
 
     public bool $reminder_first_enabled = true;
@@ -79,6 +81,7 @@ class BookingSettingsForm extends Form
             'default_deposit_type' => ['required', Rule::in(['none', 'fixed', 'percent'])],
             'default_deposit_value' => ['required', 'numeric', 'min:0', 'max:1000000'],
             'cancellation_policy' => ['nullable', 'string', 'max:5000'],
+            'auto_create_invoices' => ['boolean'],
             'auto_issue_invoices' => ['boolean'],
             'reminder_first_enabled' => ['boolean'],
             'reminder_first_hours' => ['required', 'integer', 'min:1', 'max:720'],
@@ -140,6 +143,7 @@ class BookingSettingsForm extends Form
             ? number_format($settings->default_deposit_value / 100, 2, '.', '')
             : (string) $settings->default_deposit_value;
         $this->cancellation_policy = (string) $settings->cancellation_policy;
+        $this->auto_create_invoices = (bool) $settings->auto_create_invoices;
         $this->auto_issue_invoices = (bool) $settings->auto_issue_invoices;
         $this->reminder_first_enabled = (bool) $settings->reminder_first_enabled;
         $this->reminder_first_hours = (string) $settings->reminder_first_hours;
@@ -186,6 +190,7 @@ class BookingSettingsForm extends Form
                 'default_deposit_type' => $this->default_deposit_type,
                 'default_deposit_value' => $depositValue,
                 'cancellation_policy' => $this->cancellation_policy !== '' ? $this->cancellation_policy : null,
+                'auto_create_invoices' => $this->auto_create_invoices,
                 'auto_issue_invoices' => $this->auto_issue_invoices,
                 'reminder_first_enabled' => $this->reminder_first_enabled,
                 'reminder_first_hours' => (int) $this->reminder_first_hours,

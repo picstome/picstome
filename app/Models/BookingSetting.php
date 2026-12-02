@@ -26,6 +26,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property DepositType $default_deposit_type
  * @property int $default_deposit_value
  * @property string|null $cancellation_policy
+ * @property bool $auto_create_invoices
  * @property bool $auto_issue_invoices
  * @property bool $reminder_first_enabled
  * @property int $reminder_first_hours
@@ -50,6 +51,7 @@ class BookingSetting extends Model
             'max_sessions_per_day' => 'integer',
             'default_deposit_type' => DepositType::class,
             'default_deposit_value' => 'integer',
+            'auto_create_invoices' => 'boolean',
             'auto_issue_invoices' => 'boolean',
             'reminder_first_enabled' => 'boolean',
             'reminder_first_hours' => 'integer',

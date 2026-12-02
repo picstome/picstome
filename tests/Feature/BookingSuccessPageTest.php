@@ -73,6 +73,51 @@ it('shows the transfer reference on the success page', function () {
         ->assertSee($this->booking->bizumReference());
 });
 
+it('shows a cancelled booking as cancelled', function () {
+    $this->booking->update([
+        'status' => BookingStatus::Cancelled,
+        'cancelled_at' => now(),
+        'cancellation_reason' => 'Bad weather',
+    ]);
+
+    get('/@estudionorte/book/success?booking='.$this->booking->ulid)
+        ->assertSuccessful()
+        ->assertSee('Booking cancelled')
+        ->assertSee('This booking has been cancelled.')
+        ->assertSee('Bad weather')
+        ->assertDontSee('Booking confirmed')
+        ->assertDontSee('Add to my calendar');
+});
+
+it('shows the refund note on a cancelled paid booking', function () {
+    Payment::factory()->for($this->team)->create([
+        'booking_id' => $this->booking->id,
+        'amount' => 6000,
+        'currency' => 'EUR',
+        'completed_at' => now(),
+    ]);
+
+    $this->booking->update([
+        'status' => BookingStatus::Cancelled,
+        'cancelled_at' => now(),
+    ]);
+
+    get('/@estudionorte/book/success?booking='.$this->booking->ulid)
+        ->assertSuccessful()
+        ->assertSee('Paid now')
+        ->assertSee('If a refund applies, the photographer will handle it separately.')
+        ->assertDontSee('Pending');
+});
+
+it('shows an expired booking as expired', function () {
+    $this->booking->update(['status' => BookingStatus::Expired]);
+
+    get('/@estudionorte/book/success?booking='.$this->booking->ulid)
+        ->assertSuccessful()
+        ->assertSee('Booking expired')
+        ->assertSee('This booking is no longer available. Please book another time.');
+});
+
 it('shows the total, what was paid and what is pending', function () {
     $this->booking->update([
         'total_amount' => 30000,

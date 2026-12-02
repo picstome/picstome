@@ -42,6 +42,7 @@ beforeEach(function () {
     BookingSetting::forTeam($this->team)->update([
         'timezone' => 'Europe/Madrid',
         'min_notice_hours' => 0,
+        'auto_create_invoices' => true,
     ]);
 
     AvailabilityWindow::factory()
@@ -54,10 +55,22 @@ beforeEach(function () {
         'price' => 20000,
     ]);
 
+    $customer = Customer::factory()->for($this->team)->create([
+        'name' => 'Ana Torres',
+        'email' => 'ana@example.com',
+        'legal_name' => 'Ana Torres SL',
+        'tax_id' => 'B10000001',
+        'address' => 'Calle Mayor 1',
+        'city' => 'Madrid',
+        'postal_code' => '28013',
+        'country' => 'ES',
+    ]);
+
     $this->booking = Booking::factory()->for($this->team)->pending()->forProduct($this->product)->create([
         'starts_at' => CarbonImmutable::parse('2026-06-01 09:00', 'Europe/Madrid'),
         'ends_at' => CarbonImmutable::parse('2026-06-01 10:00', 'Europe/Madrid'),
-        'customer_email' => 'ana@example.com',
+        'customer_id' => $customer->id,
+        'customer_email' => $customer->email,
         'deposit_amount' => 5000,
         'balance_amount' => 15000,
     ]);
@@ -159,6 +172,12 @@ it('keeps the customer card and the invoice in sync with the booking name', func
     $customer = Customer::factory()->for($this->team)->create([
         'name' => 'Old Name',
         'email' => 'new@example.com',
+        'legal_name' => 'New Name SL',
+        'tax_id' => 'B10000002',
+        'address' => 'Calle Mayor 1',
+        'city' => 'Madrid',
+        'postal_code' => '28013',
+        'country' => 'ES',
     ]);
 
     $booking = app(BookingService::class)->hold(
@@ -220,7 +239,7 @@ it('notifies the client and the photographer when a manual booking is created', 
         $this->team,
         $this->product,
         CarbonImmutable::parse('2026-06-01 11:00', 'Europe/Madrid'),
-        ['name' => 'Luis Ramos', 'email' => 'luis@example.com'],
+        ['name' => 'Luis Ramos', 'email' => 'luis@example.com', 'legal_name' => 'Luis Ramos SL', 'tax_id' => 'B10000003', 'address' => 'Calle Mayor 1', 'city' => 'Madrid', 'postal_code' => '28013', 'country' => 'ES'],
     );
 
     expect($booking->status)->toBe(BookingStatus::Confirmed)
@@ -248,7 +267,7 @@ it('records a deposit on a manual booking', function () {
         $this->team,
         $this->product,
         CarbonImmutable::parse('2026-06-01 11:00', 'Europe/Madrid'),
-        ['name' => 'Luis Ramos', 'email' => 'luis@example.com'],
+        ['name' => 'Luis Ramos', 'email' => 'luis@example.com', 'legal_name' => 'Luis Ramos SL', 'tax_id' => 'B10000003', 'address' => 'Calle Mayor 1', 'city' => 'Madrid', 'postal_code' => '28013', 'country' => 'ES'],
         paymentKind: PaymentKind::Deposit,
         paidAmount: 6000,
     );
@@ -280,7 +299,7 @@ it('records a full payment on a manual booking', function () {
         $this->team,
         $this->product,
         CarbonImmutable::parse('2026-06-01 11:00', 'Europe/Madrid'),
-        ['name' => 'Luis Ramos', 'email' => 'luis@example.com'],
+        ['name' => 'Luis Ramos', 'email' => 'luis@example.com', 'legal_name' => 'Luis Ramos SL', 'tax_id' => 'B10000003', 'address' => 'Calle Mayor 1', 'city' => 'Madrid', 'postal_code' => '28013', 'country' => 'ES'],
         paymentKind: PaymentKind::Full,
     );
 

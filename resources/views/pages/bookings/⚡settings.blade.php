@@ -233,7 +233,7 @@ new class extends Component
             'schedule' => __('Schedule'),
             'rules' => __('Rules'),
             'products' => __('Products'),
-            'payments' => __('Payments and emails'),
+            'payments' => __('Payments'),
         ] as $key => $label)
             <button
                 type="button"
@@ -424,6 +424,63 @@ new class extends Component
                 </x-ts-button>
             </div>
         </x-ts-card>
+
+        <x-ts-card :heading="__('Reminders')" class="mt-6">
+            <p class="mb-4 text-sm text-zinc-500 dark:text-zinc-400">
+                {{ __('Emails sent to the client before the session.') }}
+            </p>
+
+            <div class="space-y-4">
+                <div class="flex flex-wrap items-end gap-4">
+                    <div class="w-44">
+                        <x-ts-input
+                            wire:model="settingsForm.reminder_first_hours"
+                            type="number"
+                            min="1"
+                            max="720"
+                            :label="__('First reminder')"
+                            :description="__('Hours before the session.')"
+                        />
+                    </div>
+                    <x-ts-switch wire:model.live="settingsForm.reminder_first_enabled" :label="__('Send it')" />
+                </div>
+
+                <div class="flex flex-wrap items-end gap-4">
+                    <div class="w-44">
+                        <x-ts-input
+                            wire:model="settingsForm.reminder_second_hours"
+                            type="number"
+                            min="1"
+                            max="720"
+                            :label="__('Second reminder')"
+                            :description="__('Hours before the session.')"
+                        />
+                    </div>
+                    <x-ts-switch wire:model.live="settingsForm.reminder_second_enabled" :label="__('Send it')" />
+                </div>
+            </div>
+
+            <div class="mt-6 flex justify-end">
+                <x-ts-button type="button" variant="primary" wire:click="saveSettings">
+                    {{ __('Save changes') }}
+                </x-ts-button>
+            </div>
+        </x-ts-card>
+
+        <x-ts-card :heading="__('Cancellation policy')" class="mt-6">
+            <x-ts-textarea
+                wire:model="settingsForm.cancellation_policy"
+                :label="__('Policy shown to the client')"
+                :description="__('The client accepts a copy of this text when booking. Editing it later does not change past bookings.')"
+                rows="6"
+            />
+
+            <div class="mt-6 flex justify-end">
+                <x-ts-button type="button" variant="primary" wire:click="saveSettings">
+                    {{ __('Save changes') }}
+                </x-ts-button>
+            </div>
+        </x-ts-card>
     @endif
 
     @if ($tab === 'products')
@@ -485,69 +542,22 @@ new class extends Component
             </div>
         </x-ts-card>
 
-        <x-ts-card :heading="__('Reminders')" class="mt-6">
-            <p class="mb-4 text-sm text-zinc-500 dark:text-zinc-400">
-                {{ __('Emails sent to the client before the session.') }}
-            </p>
-
-            <div class="space-y-4">
-                <div class="flex flex-wrap items-end gap-4">
-                    <div class="w-44">
-                        <x-ts-input
-                            wire:model="settingsForm.reminder_first_hours"
-                            type="number"
-                            min="1"
-                            max="720"
-                            :label="__('First reminder')"
-                            :description="__('Hours before the session.')"
-                        />
-                    </div>
-                    <x-ts-switch wire:model.live="settingsForm.reminder_first_enabled" :label="__('Send it')" />
-                </div>
-
-                <div class="flex flex-wrap items-end gap-4">
-                    <div class="w-44">
-                        <x-ts-input
-                            wire:model="settingsForm.reminder_second_hours"
-                            type="number"
-                            min="1"
-                            max="720"
-                            :label="__('Second reminder')"
-                            :description="__('Hours before the session.')"
-                        />
-                    </div>
-                    <x-ts-switch wire:model.live="settingsForm.reminder_second_enabled" :label="__('Send it')" />
-                </div>
-            </div>
-
-            <div class="mt-6 flex justify-end">
-                <x-ts-button type="button" variant="primary" wire:click="saveSettings">
-                    {{ __('Save changes') }}
-                </x-ts-button>
-            </div>
-        </x-ts-card>
-
         <x-ts-card :heading="__('Invoicing')" class="mt-6">
-            <x-ts-switch
-                wire:model.live="settingsForm.auto_issue_invoices"
-                :label="__('Issue the invoice automatically when the payment is collected')"
-                :description="__('If your fiscal data is incomplete, the invoice stays as a draft.')"
-            />
+            <div class="space-y-4">
+                <x-ts-switch
+                    wire:model.live="settingsForm.auto_create_invoices"
+                    :label="__('Create the invoice automatically when the client provides billing data')"
+                    :description="__('Only bookings with the client billing data will get a draft invoice. You can still generate invoices on demand from a booking.')"
+                />
 
-            <div class="mt-6 flex justify-end">
-                <x-ts-button type="button" variant="primary" wire:click="saveSettings">
-                    {{ __('Save changes') }}
-                </x-ts-button>
+                @if ($settingsForm->auto_create_invoices)
+                    <x-ts-switch
+                        wire:model.live="settingsForm.auto_issue_invoices"
+                        :label="__('Issue the invoice automatically after creating it')"
+                        :description="__('If your fiscal data is incomplete, the invoice stays as a draft.')"
+                    />
+                @endif
             </div>
-        </x-ts-card>
-
-        <x-ts-card :heading="__('Cancellation policy')" class="mt-6">
-            <x-ts-textarea
-                wire:model="settingsForm.cancellation_policy"
-                :label="__('Policy shown to the client')"
-                :description="__('The client accepts a copy of this text when booking. Editing it later does not change past bookings.')"
-                rows="6"
-            />
 
             <div class="mt-6 flex justify-end">
                 <x-ts-button type="button" variant="primary" wire:click="saveSettings">
