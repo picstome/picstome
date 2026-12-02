@@ -16,12 +16,17 @@ class extends Component
 
     public \App\Models\Booking $booking;
 
-    public function mount(string $handle, ?string $session_id = null, ?string $booking = null): void
+    public function mount(string $handle, ?string $session_id = null, ?string $bookingUlid = null): void
     {
         $this->team = \App\Models\Team::where('handle', strtolower($handle))->firstOrFail();
 
-        if ($booking !== null) {
-            $this->booking = $this->team->bookings()->with('product')->where('ulid', $booking)->firstOrFail();
+        // The query string arrives as `?booking={ulid}`. The parameter is named
+        // differently on purpose: `$booking` is the typed model property, and
+        // Livewire would try to assign the raw string to it before mount() runs.
+        $bookingUlid ??= request()->query('booking');
+
+        if (is_string($bookingUlid) && $bookingUlid !== '') {
+            $this->booking = $this->team->bookings()->with('product')->where('ulid', $bookingUlid)->firstOrFail();
 
             return;
         }
