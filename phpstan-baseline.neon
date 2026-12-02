@@ -403,12 +403,6 @@ parameters:
 			path: app/Livewire/Forms/PhotoshootForm.php
 
 		-
-			message: '#^Cannot call method isoFormat\(\) on string\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: app/Livewire/Forms/PhotoshootForm.php
-
-		-
 			message: '#^Access to an undefined property App\\Models\\Gallery\:\:\$share_password\.$#'
 			identifier: property.notFound
 			count: 1
@@ -645,12 +639,6 @@ parameters:
 		-
 			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>\:\:images\(\)\.$#'
 			identifier: method.notFound
-			count: 1
-			path: app/Models/Photoshoot.php
-
-		-
-			message: '#^Cannot call method format\(\) on string\.$#'
-			identifier: method.nonObject
 			count: 1
 			path: app/Models/Photoshoot.php
 

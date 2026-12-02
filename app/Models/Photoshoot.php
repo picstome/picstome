@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Traits\FormatsFileSize;
+use Carbon\CarbonImmutable;
 use Database\Factories\PhotoshootFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -12,6 +13,27 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
+/**
+ * Working folder of a session: galleries, contracts and payment links.
+ *
+ * It is usually created from a booking when the payment is confirmed, so
+ * `starts_at`/`ends_at` mirror the booking's time. A photoshoot created by
+ * hand from the panel has no time of its own and keeps both columns null.
+ *
+ * @property int $id
+ * @property int $team_id
+ * @property string $name
+ * @property string $customer_name
+ * @property string|null $customer_email
+ * @property CarbonImmutable|null $date
+ * @property CarbonImmutable|null $starts_at
+ * @property CarbonImmutable|null $ends_at
+ * @property int|null $price
+ * @property string|null $location
+ * @property string|null $comment
+ * @property int|null $customer_id
+ * @property-read Booking|null $booking
+ */
 class Photoshoot extends Model
 {
     /** @use HasFactory<PhotoshootFactory> */
@@ -54,7 +76,10 @@ class Photoshoot extends Model
             return null;
         }
 
-        $timezone = $this->booking?->timezone ?? config('app.timezone');
+        $booking = $this->booking;
+
+        /** @var string $timezone */
+        $timezone = $booking !== null ? $booking->timezone : config('app.timezone');
 
         return $this->starts_at->setTimezone($timezone)->format('H:i')
             .' - '.$this->ends_at->setTimezone($timezone)->format('H:i');
