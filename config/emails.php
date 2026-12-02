@@ -9,6 +9,8 @@ use App\Notifications\BookingPendingManual;
 use App\Notifications\BookingPendingManualForPhotographer;
 use App\Notifications\BookingReminder;
 use App\Notifications\BookingReminderForPhotographer;
+use App\Notifications\BookingRequested;
+use App\Notifications\BookingRequestedForPhotographer;
 use App\Notifications\BookingRescheduled;
 use App\Notifications\BookingRescheduledForPhotographer;
 use App\Notifications\CameraUploadsPaused;
@@ -342,6 +344,66 @@ return [
             ['key' => 'Booking cancelled by you: :name', 'label' => 'Subject', 'type' => 'text'],
             ['key' => 'Booking cancelled', 'label' => 'Greeting', 'type' => 'text'],
             ['key' => 'Reason', 'label' => 'Body', 'type' => 'text'],
+            ['key' => 'Open the agenda', 'label' => 'Button', 'type' => 'text'],
+        ],
+    ],
+
+    'booking_requested' => [
+        'notification' => BookingRequested::class,
+        'label' => [
+            'en' => 'Booking request received (client)',
+            'es' => 'Solicitud de reserva recibida (cliente)',
+        ],
+        'description' => [
+            'en' => 'Acknowledges a request-only booking while the photographer reviews it.',
+            'es' => 'Confirma al cliente que su solicitud está recibida mientras el fotógrafo la revisa.',
+        ],
+        'trigger' => [
+            'en' => 'The client books a product that does not require payment.',
+            'es' => 'El cliente reserva un producto que no requiere pago.',
+        ],
+        'when' => [
+            'en' => 'Immediately',
+            'es' => 'Inmediato',
+        ],
+        'recipients' => [
+            'en' => 'Client',
+            'es' => 'Cliente',
+        ],
+        'fields' => [
+            ['key' => 'Booking request received: :name', 'label' => 'Subject', 'type' => 'text'],
+            ['key' => 'Your booking request has been received. The photographer will confirm it shortly.', 'label' => 'Body', 'type' => 'textarea'],
+            ['key' => 'No payment has been taken. You will receive another email once the booking is confirmed.', 'label' => 'Body', 'type' => 'textarea'],
+            ['key' => 'View booking', 'label' => 'Button', 'type' => 'text'],
+        ],
+    ],
+
+    'booking_requested_photographer' => [
+        'notification' => BookingRequestedForPhotographer::class,
+        'label' => [
+            'en' => 'Booking request received (photographer)',
+            'es' => 'Solicitud de reserva recibida (fotógrafo)',
+        ],
+        'description' => [
+            'en' => 'Tells the photographer that a request-only booking needs approval.',
+            'es' => 'Avisa al fotógrafo de que una reserva sin pago necesita su confirmación.',
+        ],
+        'trigger' => [
+            'en' => 'The client books a product that does not require payment.',
+            'es' => 'El cliente reserva un producto que no requiere pago.',
+        ],
+        'when' => [
+            'en' => 'Immediately',
+            'es' => 'Inmediato',
+        ],
+        'recipients' => [
+            'en' => 'Team owner',
+            'es' => 'Dueño del equipo',
+        ],
+        'fields' => [
+            ['key' => 'New booking request: :name', 'label' => 'Subject', 'type' => 'text'],
+            ['key' => 'New booking request', 'label' => 'Greeting', 'type' => 'text'],
+            ['key' => 'No payment has been taken. Confirm the booking from the agenda when you are ready.', 'label' => 'Body', 'type' => 'textarea'],
             ['key' => 'Open the agenda', 'label' => 'Button', 'type' => 'text'],
         ],
     ],

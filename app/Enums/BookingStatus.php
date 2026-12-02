@@ -12,6 +12,7 @@ enum BookingStatus: string
 {
     case PendingPayment = 'pending_payment';
     case PendingManual = 'pending_manual';
+    case PendingConfirmation = 'pending_confirmation';
     case Confirmed = 'confirmed';
     case Expired = 'expired';
     case Cancelled = 'cancelled';
@@ -24,14 +25,34 @@ enum BookingStatus: string
     public function blocksAvailability(): bool
     {
         return match ($this) {
-            self::PendingPayment, self::PendingManual, self::Confirmed => true,
+            self::PendingPayment, self::PendingManual, self::PendingConfirmation, self::Confirmed => true,
             self::Expired, self::Cancelled, self::Completed, self::NoShow => false,
         };
     }
 
     public function isPending(): bool
     {
+        return in_array($this, [
+            self::PendingPayment,
+            self::PendingManual,
+            self::PendingConfirmation,
+        ], true);
+    }
+
+    /**
+     * The client still has to complete a card, Bizum or transfer payment.
+     */
+    public function isAwaitingPayment(): bool
+    {
         return in_array($this, [self::PendingPayment, self::PendingManual], true);
+    }
+
+    /**
+     * The photographer has to confirm a request that was booked without paying.
+     */
+    public function isAwaitingConfirmation(): bool
+    {
+        return $this === self::PendingConfirmation;
     }
 
     public function isFinal(): bool
@@ -47,6 +68,7 @@ enum BookingStatus: string
         return match ($this) {
             self::PendingPayment => __('Pending payment'),
             self::PendingManual => __('Pending payment confirmation'),
+            self::PendingConfirmation => __('Pending confirmation'),
             self::Confirmed => __('Confirmed'),
             self::Expired => __('Expired'),
             self::Cancelled => __('Cancelled'),
@@ -61,7 +83,7 @@ enum BookingStatus: string
     public function color(): string
     {
         return match ($this) {
-            self::PendingPayment, self::PendingManual => 'amber',
+            self::PendingPayment, self::PendingManual, self::PendingConfirmation => 'amber',
             self::Confirmed => 'green',
             self::Completed => 'blue',
             self::NoShow => 'red',

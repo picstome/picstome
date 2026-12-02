@@ -26,6 +26,7 @@ class ProductFactory extends Factory
             'description' => null,
             'duration_minutes' => 60,
             'price' => 15000,
+            'requires_payment' => true,
             'currency' => 'EUR',
             'deposit_type' => null,
             'deposit_value' => null,
@@ -50,6 +51,16 @@ class ProductFactory extends Factory
     {
         return $this->state(fn (array $attributes) => [
             'price' => $minorUnits,
+        ]);
+    }
+
+    /**
+     * A product that can be requested without paying now.
+     */
+    public function withoutPayment(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'requires_payment' => false,
         ]);
     }
 

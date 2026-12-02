@@ -263,6 +263,7 @@ class Booking extends Model
         $query->whereIn('status', [
             BookingStatus::PendingPayment->value,
             BookingStatus::PendingManual->value,
+            BookingStatus::PendingConfirmation->value,
             BookingStatus::Confirmed->value,
         ])->where(function (Builder $query) {
             $query->whereNull('hold_expires_at')

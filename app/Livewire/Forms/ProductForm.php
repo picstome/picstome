@@ -30,6 +30,8 @@ class ProductForm extends Form
 
     public string $price = '0.00';
 
+    public bool $requires_payment = true;
+
     public string $deposit_type = '';
 
     public string $deposit_value = '';
@@ -60,6 +62,7 @@ class ProductForm extends Form
             'description' => ['nullable', 'string', 'max:2000'],
             'duration_minutes' => ['required', 'integer', 'min:5', 'max:720'],
             'price' => ['required', 'numeric', 'min:0', 'max:100000'],
+            'requires_payment' => ['boolean'],
             'deposit_type' => ['nullable', Rule::in(['none', 'fixed', 'percent'])],
             'deposit_value' => ['nullable', 'required_if:deposit_type,fixed,percent', 'numeric', 'min:0'],
             'buffer_minutes' => ['nullable', 'integer', 'min:0', 'max:240'],
@@ -80,6 +83,7 @@ class ProductForm extends Form
         $this->description = (string) $product->description;
         $this->duration_minutes = (string) $product->duration_minutes;
         $this->price = number_format($product->price / 100, 2, '.', '');
+        $this->requires_payment = (bool) $product->requires_payment;
         $this->deposit_type = $product->deposit_type instanceof DepositType
             ? $product->deposit_type->value
             : '';
@@ -100,12 +104,19 @@ class ProductForm extends Form
 
     public function save(Team $team): Product
     {
+        if (! $this->requires_payment) {
+            $this->deposit_type = '';
+            $this->deposit_value = '';
+        }
+
         $this->price = $this->normalizeDecimalInput($this->price);
         $this->deposit_value = $this->normalizeDecimalInput($this->deposit_value);
 
         $this->validate();
 
-        $depositType = $this->deposit_type !== '' ? $this->deposit_type : null;
+        $depositType = $this->requires_payment && $this->deposit_type !== ''
+            ? $this->deposit_type
+            : null;
 
         if ($depositType === 'percent' && (float) $this->deposit_value > 100) {
             throw ValidationException::withMessages([
@@ -125,6 +136,7 @@ class ProductForm extends Form
             'description' => $this->description !== '' ? $this->description : null,
             'duration_minutes' => (int) $this->duration_minutes,
             'price' => (int) round((float) $this->price * 100),
+            'requires_payment' => $this->requires_payment,
             'deposit_type' => $depositType,
             'deposit_value' => $depositValue,
             'buffer_minutes' => $this->buffer_minutes === '' ? null : (int) $this->buffer_minutes,
@@ -153,12 +165,13 @@ class ProductForm extends Form
     {
         $this->reset([
             'product_id', 'name', 'description', 'duration_minutes', 'price',
-            'deposit_type', 'deposit_value', 'buffer_minutes', 'location_name',
-            'latitude', 'longitude', 'color', 'sort_order',
+            'requires_payment', 'deposit_type', 'deposit_value', 'buffer_minutes',
+            'location_name', 'latitude', 'longitude', 'color', 'sort_order',
         ]);
 
         $this->duration_minutes = '60';
         $this->price = '0.00';
+        $this->requires_payment = true;
         $this->light_mode = 'none';
         $this->color = '';
         $this->is_active = true;

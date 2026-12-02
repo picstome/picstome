@@ -299,6 +299,9 @@ new class extends Component
                                 @if ($product->depositAmount($this->settings) > 0)
                                     · {{ __('Deposit') }} {{ $this->formatAmount($product->depositAmount($this->settings), $product->currency) }}
                                 @endif
+                                @if (! $product->requires_payment)
+                                    · {{ __('No payment required') }}
+                                @endif
                                 @if ($product->location_name)
                                     · {{ $product->location_name }}
                                 @endif
@@ -391,20 +394,33 @@ new class extends Component
 
                 <x-ts-input wire:model="productForm.price" type="number" step="0.01" min="0" :label="__('Price')" required />
 
-                <x-ts-select wire:model.live="productForm.deposit_type" :label="__('Deposit')">
-                    <x-ts-select-option value="">{{ __('Use the team default') }}</x-ts-select-option>
-                    <x-ts-select-option value="none">{{ __('No deposit') }}</x-ts-select-option>
-                    <x-ts-select-option value="fixed">{{ __('Fixed amount') }}</x-ts-select-option>
-                    <x-ts-select-option value="percent">{{ __('Percentage') }}</x-ts-select-option>
-                </x-ts-select>
+                <div class="sm:col-span-2">
+                    <x-ts-switch wire:model.live="productForm.requires_payment" :label="__('Require payment')" />
+                    <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                        {{ __('Turn it off to accept booking requests without charging now. The photographer confirms them from the agenda.') }}
+                    </p>
+                </div>
 
-                @if (in_array($productForm->deposit_type, ['fixed', 'percent'], true))
-                    <x-ts-input
-                        wire:model="productForm.deposit_value"
-                        type="number"
-                        min="0"
-                        :label="$productForm->deposit_type === 'percent' ? __('Deposit percentage') : __('Deposit amount')"
-                    />
+                @if ($productForm->requires_payment)
+                    <x-ts-select wire:model.live="productForm.deposit_type" :label="__('Deposit')">
+                        <x-ts-select-option value="">{{ __('Use the team default') }}</x-ts-select-option>
+                        <x-ts-select-option value="none">{{ __('No deposit') }}</x-ts-select-option>
+                        <x-ts-select-option value="fixed">{{ __('Fixed amount') }}</x-ts-select-option>
+                        <x-ts-select-option value="percent">{{ __('Percentage') }}</x-ts-select-option>
+                    </x-ts-select>
+
+                    @if (in_array($productForm->deposit_type, ['fixed', 'percent'], true))
+                        <x-ts-input
+                            wire:model="productForm.deposit_value"
+                            type="number"
+                            min="0"
+                            :label="$productForm->deposit_type === 'percent' ? __('Deposit percentage') : __('Deposit amount')"
+                        />
+                    @endif
+                @else
+                    <p class="self-end text-xs text-zinc-500 dark:text-zinc-400 sm:col-span-2">
+                        {{ __('No deposit or payment will be requested when this product is booked.') }}
+                    </p>
                 @endif
 
                 <x-ts-field>
