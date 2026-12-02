@@ -26,6 +26,7 @@ use Illuminate\Support\Str;
  * @property string|null $description
  * @property int $duration_minutes
  * @property int $price
+ * @property bool $requires_payment
  * @property string $currency
  * @property DepositType|null $deposit_type
  * @property int|null $deposit_value
@@ -57,6 +58,7 @@ class Product extends Model
         return [
             'duration_minutes' => 'integer',
             'price' => 'integer',
+            'requires_payment' => 'boolean',
             'deposit_type' => DepositType::class,
             'deposit_value' => 'integer',
             'buffer_minutes' => 'integer',

@@ -171,6 +171,23 @@ the current month, so a hand-edited URL never throws. The public calendar is
 additionally clamped to the booking horizon (`horizon_days`): it cannot page
 before the current month or past the last bookable day.
 
+## Booking without payment
+
+A product can be marked as **request-only** with `products.requires_payment =
+false`. The option is per product and defaults to payment required, so
+existing products do not change.
+
+- The public booking page skips the payment step and creates the booking as
+  `pending_confirmation`.
+- The slot stays held until the photographer confirms or cancels it. There is
+  no automatic expiry.
+- The client and the photographer receive a request email. When the
+  photographer presses **Confirm booking**, the booking becomes confirmed, the
+  photoshoot is created and the standard confirmation emails are sent.
+- **Record payment** in the booking detail records money collected later
+  (cash, transfer, Bizum or card) without creating an invoice.
+- The product form hides and clears the deposit while payment is not required.
+
 ## Manual bookings
 
 Photographers can add a booking from the agenda for clients who call or book in
@@ -206,7 +223,9 @@ disabled, photographer without access, no active products or no payment method.
 
 Booking tables are created by `2026_11_24_120000_create_booking_tables.php`;
 the colour column of products by
-`2026_11_25_100000_add_color_to_products_table.php`; and `rescheduled_at` by
-`2026_12_02_120000_add_rescheduled_at_to_bookings_table.php`. All have a
+`2026_11_25_100000_add_color_to_products_table.php`; `rescheduled_at` by
+`2026_12_02_120000_add_rescheduled_at_to_bookings_table.php`; and the
+request-only option by
+`2026_12_02_130000_add_requires_payment_to_products_table.php`. All have a
 working `down()`. Run `php artisan migrate --no-interaction` on devel after
 changing them.

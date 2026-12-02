@@ -13,6 +13,7 @@ use App\Models\Product;
 use App\Models\Team;
 use App\Services\Booking\AvailabilityService;
 use App\Services\Booking\BookingFulfilmentService;
+use App\Services\Booking\BookingNotifier;
 use App\Services\Booking\BookingPageGate;
 use App\Services\Booking\BookingPlanLimitService;
 use App\Services\Booking\BookingService;
@@ -123,7 +124,14 @@ class extends Component
     #[Computed]
     public function products()
     {
-        return $this->team->products()->active()->orderBy('sort_order')->orderBy('name')->get();
+        $products = $this->team->products()->active()->orderBy('sort_order')->orderBy('name')->get();
+
+        // Without a payment method only request-only products can be booked.
+        if (! $this->canPayWithCard && ! $this->canPayWithBizum && ! $this->canPayWithTransfer) {
+            return $products->where('requires_payment', false)->values();
+        }
+
+        return $products;
     }
 
     #[Computed]
@@ -364,6 +372,16 @@ class extends Component
         }
 
         $startsAt = CarbonImmutable::parse($this->date.' '.$this->slot, $this->timezone);
+        $requiresPayment = (bool) $this->product->requires_payment;
+
+        if ($requiresPayment
+            && ! $this->canPayWithCard
+            && ! $this->canPayWithBizum
+            && ! $this->canPayWithTransfer) {
+            $this->addError('payment', __('No payment method is available. Please contact the photographer.'));
+
+            return null;
+        }
 
         try {
             $booking = app(BookingService::class)->hold(
@@ -385,6 +403,7 @@ class extends Component
                 ],
                 PaymentMethod::Card,
                 $this->settings->cancellation_policy,
+                requiresPayment: $requiresPayment,
             );
         } catch (SlotUnavailableException) {
             $this->step = 'datetime';
@@ -399,6 +418,15 @@ class extends Component
         }
 
         $this->bookingId = $booking->id;
+
+        if (! $requiresPayment) {
+            app(BookingNotifier::class)->requested($booking);
+
+            return $this->redirectRoute('handle.book.success', [
+                'handle' => $this->team->handle,
+                'booking' => $booking->ulid,
+            ]);
+        }
 
         $manualMethods = (int) $this->canPayWithBizum + (int) $this->canPayWithTransfer;
 
@@ -645,7 +673,19 @@ class extends Component
     </div>
 
     <div class="mb-8 flex items-center justify-center gap-2 text-xs font-medium text-zinc-400">
-        @foreach (['product' => __('Session'), 'datetime' => __('Date and time'), 'details' => __('Your details'), 'payment' => __('Payment')] as $key => $label)
+        @php
+            $steps = [
+                'product' => __('Session'),
+                'datetime' => __('Date and time'),
+                'details' => __('Your details'),
+            ];
+
+            if ($product === null || $product->requires_payment) {
+                $steps['payment'] = __('Payment');
+            }
+        @endphp
+
+        @foreach ($steps as $key => $label)
             <span @class([
                 'rounded-full px-3 py-1',
                 'bg-brand-green text-white' => $step === $key,
@@ -670,7 +710,9 @@ class extends Component
                         @endif
                         <span class="mt-2 block text-xs text-zinc-500 dark:text-zinc-400">
                             {{ $option->duration_minutes }} {{ __('min') }}
-                            @if ($option->depositAmount($this->settings) > 0)
+                            @if (! $option->requires_payment)
+                                · {{ __('No payment now') }}
+                            @elseif ($option->depositAmount($this->settings) > 0)
                                 · {{ __('Deposit') }} {{ $this->formatAmount($option->depositAmount($this->settings)) }}
                             @endif
                         </span>

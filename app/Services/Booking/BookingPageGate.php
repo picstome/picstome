@@ -50,6 +50,12 @@ class BookingPageGate
 
         $settings = BookingSetting::forTeam($team);
 
+        // A team can use the booking page even without a payment method when
+        // at least one product is request-only (pay later).
+        if ($team->products()->active()->where('requires_payment', false)->exists()) {
+            return true;
+        }
+
         return $this->canPayWithCard($team, $settings)
             || $this->canPayWithBizum($team)
             || $this->canPayWithTransfer($team);

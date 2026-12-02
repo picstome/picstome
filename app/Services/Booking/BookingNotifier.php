@@ -5,6 +5,8 @@ namespace App\Services\Booking;
 use App\Models\Booking;
 use App\Notifications\BookingConfirmed;
 use App\Notifications\BookingPaid;
+use App\Notifications\BookingRequested;
+use App\Notifications\BookingRequestedForPhotographer;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 
@@ -30,5 +32,24 @@ class BookingNotifier
         }
 
         $owner->notify(new BookingPaid($booking));
+    }
+
+    /**
+     * A request-only booking waits for the photographer's approval.
+     */
+    public function requested(Booking $booking): void
+    {
+        Notification::route('mail', $booking->customer_email)
+            ->notify(new BookingRequested($booking));
+
+        $owner = $booking->team->owner;
+
+        if ($owner === null) {
+            Log::warning('Booking request has no owner to notify', ['booking' => $booking->ulid]);
+
+            return;
+        }
+
+        $owner->notify(new BookingRequestedForPhotographer($booking));
     }
 }

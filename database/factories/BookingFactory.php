@@ -68,6 +68,20 @@ class BookingFactory extends Factory
     }
 
     /**
+     * A request-only booking waiting for the photographer's approval.
+     */
+    public function awaitingConfirmation(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'status' => BookingStatus::PendingConfirmation,
+            'confirmed_at' => null,
+            'hold_expires_at' => null,
+            'payment_method' => null,
+            'payment_kind' => null,
+        ]);
+    }
+
+    /**
      * Copy the commercial snapshot of a product into the booking.
      */
     public function forProduct(Product $product): static

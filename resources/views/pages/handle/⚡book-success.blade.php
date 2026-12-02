@@ -79,7 +79,11 @@ class extends Component
 
     <div class="rounded-xl border border-zinc-200 bg-white p-6 text-left dark:border-white/10 dark:bg-white/5">
         <x-ts-heading size="lg">
-            {{ $booking->status === \App\Enums\BookingStatus::PendingManual ? __('Booking received') : __('Booking confirmed') }}
+            {{ match (true) {
+                $booking->status === \App\Enums\BookingStatus::PendingManual => __('Booking received'),
+                $booking->status === \App\Enums\BookingStatus::PendingConfirmation => __('Booking requested'),
+                default => __('Booking confirmed'),
+            } }}
         </x-ts-heading>
 
         <p class="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
@@ -87,6 +91,8 @@ class extends Component
                 {{ $booking->payment_method === \App\Enums\PaymentMethod::Transfer
                     ? __('Make the bank transfer with the reference below. The photographer confirms the booking as soon as the payment arrives.')
                     : __('Send the Bizum with the reference below. The photographer confirms the booking as soon as the payment arrives.') }}
+            @elseif ($booking->status === \App\Enums\BookingStatus::PendingConfirmation)
+                {{ __('The photographer will review your request and confirm it. You will receive an email when it is confirmed.') }}
             @elseif ($booking->pendingAmount() > 0)
                 {{ __('We have received the amount shown below. The rest is due before the session.') }}
             @else

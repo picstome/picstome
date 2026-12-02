@@ -39,6 +39,7 @@ class BookingPlanLimitService
             ->whereIn('status', [
                 BookingStatus::PendingPayment->value,
                 BookingStatus::PendingManual->value,
+                BookingStatus::PendingConfirmation->value,
                 BookingStatus::Confirmed->value,
                 BookingStatus::Completed->value,
             ])
