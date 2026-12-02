@@ -2250,5 +2250,21 @@
     "Make the bank transfer with the reference below. The photographer confirms the booking as soon as the payment arrives.": "Haz la transferencia con la referencia de abajo. El fotógrafo confirma la reserva en cuanto llega el pago.",
     "We have received the amount shown below. The rest is due before the session.": "Hemos recibido el importe que ves abajo. El resto se paga antes de la sesión.",
     "Open the booking": "Abrir la reserva",
-    "Open the session": "Abrir la sesión"
+    "Open the session": "Abrir la sesión",
+    "Booking rescheduled: :name": "Reserva reprogramada: :name",
+    "Your session has been rescheduled.": "Tu sesión ha sido reprogramada.",
+    "Previous date": "Fecha anterior",
+    "Previous time": "Hora anterior",
+    "New date": "Nueva fecha",
+    "New time": "Nueva hora",
+    "Update it in your calendar:": "Actualízalo en tu calendario:",
+    "Booking rescheduled by you: :name": "Reserva reprogramada por ti: :name",
+    "Booking rescheduled": "Reserva reprogramada",
+    "Reschedule booking": "Reprogramar reserva",
+    "Move the session to another date and time. The client and the amounts are kept.": "Mueve la sesión a otra fecha y hora. Se conservan el cliente y los importes.",
+    "Currently: :date, :time": "Actualmente: :date, :time",
+    "New start time": "Nueva hora de inicio",
+    "Reschedule": "Reprogramar",
+    "Booking rescheduled.": "Reserva reprogramada.",
+    "This booking can no longer be rescheduled.": "Esta reserva ya no se puede reprogramar."
 }

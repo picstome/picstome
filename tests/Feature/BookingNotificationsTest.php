@@ -74,6 +74,18 @@ it('notifies the client and the photographer when a booking is paid', function (
     Notification::assertSentTo($this->user, BookingPaid::class);
 });
 
+it('names the photoshoot after the client and the product', function () {
+    app(BookingFulfilmentService::class)->pay(
+        $this->booking,
+        PaymentKind::Full,
+        PaymentMethod::Cash,
+    );
+
+    $booking = $this->booking->fresh();
+
+    expect($booking->photoshoot?->name)->toBe($booking->customer_name.' - '.$booking->product_name);
+});
+
 it('notifies the client and the photographer when a booking is cancelled', function () {
     app(BookingService::class)->cancel($this->booking, 'Bad weather');
 

@@ -9,6 +9,8 @@ use App\Notifications\BookingPendingManual;
 use App\Notifications\BookingPendingManualForPhotographer;
 use App\Notifications\BookingReminder;
 use App\Notifications\BookingReminderForPhotographer;
+use App\Notifications\BookingRescheduled;
+use App\Notifications\BookingRescheduledForPhotographer;
 use App\Notifications\CameraUploadsPaused;
 use App\Notifications\ContractExecuted;
 use App\Notifications\ContractPdfFailed;
@@ -340,6 +342,77 @@ return [
             ['key' => 'Booking cancelled by you: :name', 'label' => 'Subject', 'type' => 'text'],
             ['key' => 'Booking cancelled', 'label' => 'Greeting', 'type' => 'text'],
             ['key' => 'Reason', 'label' => 'Body', 'type' => 'text'],
+            ['key' => 'Open the agenda', 'label' => 'Button', 'type' => 'text'],
+        ],
+    ],
+
+    'booking_rescheduled' => [
+        'notification' => BookingRescheduled::class,
+        'label' => [
+            'en' => 'Booking rescheduled (client)',
+            'es' => 'Reserva reprogramada (cliente)',
+        ],
+        'description' => [
+            'en' => 'Tells the client that the session has a new date and time.',
+            'es' => 'Avisa al cliente de que la sesión tiene una nueva fecha y hora.',
+        ],
+        'trigger' => [
+            'en' => 'The photographer reschedules a booking from the agenda.',
+            'es' => 'El fotógrafo reprograma una reserva desde la agenda.',
+        ],
+        'when' => [
+            'en' => 'Immediately',
+            'es' => 'Inmediato',
+        ],
+        'recipients' => [
+            'en' => 'Client',
+            'es' => 'Cliente',
+        ],
+        'fields' => [
+            ['key' => 'Booking rescheduled: :name', 'label' => 'Subject', 'type' => 'text'],
+            ['key' => 'Your session has been rescheduled.', 'label' => 'Body', 'type' => 'textarea'],
+            ['key' => 'Previous date', 'label' => 'Body', 'type' => 'text'],
+            ['key' => 'Previous time', 'label' => 'Body', 'type' => 'text'],
+            ['key' => 'New date', 'label' => 'Body', 'type' => 'text'],
+            ['key' => 'New time', 'label' => 'Body', 'type' => 'text'],
+            ['key' => 'Update it in your calendar:', 'label' => 'Body', 'type' => 'text'],
+            ['key' => 'Cancellation policy: :policy', 'label' => 'Body', 'type' => 'textarea'],
+            ['key' => 'View booking', 'label' => 'Button', 'type' => 'text'],
+        ],
+    ],
+
+    'booking_rescheduled_photographer' => [
+        'notification' => BookingRescheduledForPhotographer::class,
+        'label' => [
+            'en' => 'Booking rescheduled (photographer)',
+            'es' => 'Reserva reprogramada (fotógrafo)',
+        ],
+        'description' => [
+            'en' => 'Sends the photographer a record of the new time with the client contact.',
+            'es' => 'Envía al fotógrafo un registro de la nueva hora con el contacto del cliente.',
+        ],
+        'trigger' => [
+            'en' => 'The photographer reschedules a booking from the agenda.',
+            'es' => 'El fotógrafo reprograma una reserva desde la agenda.',
+        ],
+        'when' => [
+            'en' => 'Immediately',
+            'es' => 'Inmediato',
+        ],
+        'recipients' => [
+            'en' => 'Team owner',
+            'es' => 'Dueño del equipo',
+        ],
+        'fields' => [
+            ['key' => 'Booking rescheduled by you: :name', 'label' => 'Subject', 'type' => 'text'],
+            ['key' => 'Booking rescheduled', 'label' => 'Greeting', 'type' => 'text'],
+            ['key' => 'Customer', 'label' => 'Body', 'type' => 'text'],
+            ['key' => 'Email', 'label' => 'Body', 'type' => 'text'],
+            ['key' => 'Phone', 'label' => 'Body', 'type' => 'text'],
+            ['key' => 'Previous date', 'label' => 'Body', 'type' => 'text'],
+            ['key' => 'Previous time', 'label' => 'Body', 'type' => 'text'],
+            ['key' => 'New date', 'label' => 'Body', 'type' => 'text'],
+            ['key' => 'New time', 'label' => 'Body', 'type' => 'text'],
             ['key' => 'Open the agenda', 'label' => 'Button', 'type' => 'text'],
         ],
     ],

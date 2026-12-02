@@ -32,9 +32,61 @@ class AvailabilityService
     /**
      * @return Collection<int, Slot>
      */
-    public function slotsForDate(Team $team, Product $product, CarbonImmutable $date): Collection
-    {
+    public function slotsForDate(
+        Team $team,
+        Product $product,
+        CarbonImmutable $date,
+        ?Booking $exclude = null,
+    ): Collection {
         $settings = $team->bookingSetting ?? BookingSetting::forTeam($team);
+
+        return $this->slotsForDuration(
+            $team,
+            $settings,
+            $date,
+            $product->duration_minutes,
+            $product->effectiveBufferMinutes($settings),
+            $exclude,
+        );
+    }
+
+    /**
+     * Free starts for a booking whose product may have been deleted.
+     *
+     * The booking freezes its duration when it is created, so rescheduling
+     * does not need the product. The team default buffer is applied instead.
+     *
+     * @return Collection<int, Slot>
+     */
+    public function slotsForBooking(
+        Team $team,
+        Booking $booking,
+        CarbonImmutable $date,
+        ?Booking $exclude = null,
+    ): Collection {
+        $settings = $team->bookingSetting ?? BookingSetting::forTeam($team);
+
+        return $this->slotsForDuration(
+            $team,
+            $settings,
+            $date,
+            $booking->duration_minutes,
+            $settings->buffer_minutes,
+            $exclude,
+        );
+    }
+
+    /**
+     * @return Collection<int, Slot>
+     */
+    private function slotsForDuration(
+        Team $team,
+        BookingSetting $settings,
+        CarbonImmutable $date,
+        int $duration,
+        int $buffer,
+        ?Booking $exclude = null,
+    ): Collection {
         $timezone = $settings->timezone;
 
         $dayStartsAt = $date->setTimezone($timezone)->startOfDay();
@@ -61,9 +113,10 @@ class AvailabilityService
         $bookings = $team->bookings()
             ->blocking()
             ->overlapping($dayStartsAt->utc(), $dayEndsAt->utc())
+            ->when($exclude !== null, fn ($query) => $query->whereKeyNot($exclude->getKey()))
             ->get();
 
-        if ($this->reachedDailyCap($team, $settings, $dayStartsAt->utc(), $dayEndsAt->utc())) {
+        if ($this->reachedDailyCap($team, $settings, $dayStartsAt->utc(), $dayEndsAt->utc(), $exclude)) {
             return collect();
         }
 
@@ -71,8 +124,6 @@ class AvailabilityService
             ->overlapping($dayStartsAt->utc(), $dayEndsAt->utc())
             ->get();
 
-        $duration = $product->duration_minutes;
-        $buffer = $product->effectiveBufferMinutes($settings);
         $step = max(5, $settings->slot_step_minutes);
         $earliest = $now->addHours($settings->min_notice_hours);
 
@@ -136,10 +187,31 @@ class AvailabilityService
 
     /**
      * Whether a specific start can be reserved right now.
+     *
+     * A reschedule excludes the booking being moved, otherwise its own current
+     * range would make every slot overlap.
      */
-    public function isAvailable(Team $team, Product $product, CarbonImmutable $startsAt): bool
-    {
-        return $this->slotsForDate($team, $product, $startsAt)->contains(
+    public function isAvailable(
+        Team $team,
+        Product $product,
+        CarbonImmutable $startsAt,
+        ?Booking $exclude = null,
+    ): bool {
+        return $this->slotsForDate($team, $product, $startsAt, $exclude)->contains(
+            fn (Slot $slot) => $slot->startsAt->equalTo($startsAt->utc()),
+        );
+    }
+
+    /**
+     * Whether a booking can be moved to a specific start.
+     */
+    public function isAvailableForBooking(
+        Team $team,
+        Booking $booking,
+        CarbonImmutable $startsAt,
+        ?Booking $exclude = null,
+    ): bool {
+        return $this->slotsForBooking($team, $booking, $startsAt, $exclude)->contains(
             fn (Slot $slot) => $slot->startsAt->equalTo($startsAt->utc()),
         );
     }
@@ -162,6 +234,7 @@ class AvailabilityService
         BookingSetting $settings,
         CarbonImmutable $dayStartsAt,
         CarbonImmutable $dayEndsAt,
+        ?Booking $exclude = null,
     ): bool {
         if ($settings->max_sessions_per_day === null) {
             return false;
@@ -171,6 +244,7 @@ class AvailabilityService
             ->blocking()
             ->where('starts_at', '>=', $dayStartsAt)
             ->where('starts_at', '<', $dayEndsAt)
+            ->when($exclude !== null, fn ($query) => $query->whereKeyNot($exclude->getKey()))
             ->count();
 
         return $sessions >= $settings->max_sessions_per_day;

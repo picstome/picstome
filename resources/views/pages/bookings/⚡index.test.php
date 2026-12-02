@@ -359,3 +359,55 @@ it('does not delete a booking that was not cancelled', function () {
 
     expect(Booking::find($booking->id))->not->toBeNull();
 });
+
+it('reschedules a confirmed booking from the agenda', function () {
+    $booking = Booking::factory()->for($this->team)->forProduct($this->product)->create([
+        'starts_at' => CarbonImmutable::parse('2026-06-01 09:00', 'Europe/Madrid'),
+        'ends_at' => CarbonImmutable::parse('2026-06-01 10:00', 'Europe/Madrid'),
+    ]);
+
+    Livewire::actingAs($this->user)
+        ->test('pages::bookings.index')
+        ->call('requestReschedule', $booking->id)
+        ->assertSet('rescheduleDate', '2026-06-01')
+        ->set('rescheduleStartTime', '11:00')
+        ->call('rescheduleBooking')
+        ->assertHasNoErrors();
+
+    expect($booking->fresh()->starts_at->setTimezone('Europe/Madrid')->format('H:i'))->toBe('11:00');
+});
+
+it('reschedules a booking whose product was deleted', function () {
+    $booking = Booking::factory()->for($this->team)->forProduct($this->product)->create([
+        'starts_at' => CarbonImmutable::parse('2026-06-01 09:00', 'Europe/Madrid'),
+        'ends_at' => CarbonImmutable::parse('2026-06-01 10:00', 'Europe/Madrid'),
+    ]);
+
+    $this->product->delete();
+
+    Livewire::actingAs($this->user)
+        ->test('pages::bookings.index')
+        ->call('requestReschedule', $booking->id)
+        ->assertSet('rescheduleDate', '2026-06-01')
+        ->set('rescheduleStartTime', '11:00')
+        ->call('rescheduleBooking')
+        ->assertHasNoErrors();
+
+    expect($booking->fresh()->starts_at->setTimezone('Europe/Madrid')->format('H:i'))->toBe('11:00');
+});
+
+it('rejects a reschedule time that is not offered', function () {
+    $booking = Booking::factory()->for($this->team)->forProduct($this->product)->create([
+        'starts_at' => CarbonImmutable::parse('2026-06-01 09:00', 'Europe/Madrid'),
+        'ends_at' => CarbonImmutable::parse('2026-06-01 10:00', 'Europe/Madrid'),
+    ]);
+
+    Livewire::actingAs($this->user)
+        ->test('pages::bookings.index')
+        ->call('requestReschedule', $booking->id)
+        ->set('rescheduleStartTime', '08:00')
+        ->call('rescheduleBooking')
+        ->assertHasErrors('rescheduleStartTime');
+
+    expect($booking->fresh()->starts_at->setTimezone('Europe/Madrid')->format('H:i'))->toBe('09:00');
+});

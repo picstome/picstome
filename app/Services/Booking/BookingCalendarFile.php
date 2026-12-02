@@ -22,6 +22,9 @@ class BookingCalendarFile
             'METHOD:PUBLISH',
             'BEGIN:VEVENT',
             'UID:'.$booking->ulid.'@picstome.com',
+            // Bumped on every reschedule so an existing event is updated
+            // instead of being ignored because the sequence did not change.
+            'SEQUENCE:'.$booking->calendarSequence(),
             'DTSTAMP:'.now()->utc()->format('Ymd\THis\Z'),
             'DTSTART:'.$booking->starts_at->utc()->format('Ymd\THis\Z'),
             'DTEND:'.$booking->ends_at->utc()->format('Ymd\THis\Z'),

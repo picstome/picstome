@@ -78,6 +78,9 @@ links them instead of leaving the photographer to guess:
 - The **photoshoot** is the working folder (galleries, contracts, payment
   links). It is created when the payment is confirmed, not when the client
   books, so cancelled and expired bookings never leave empty folders behind.
+- The photoshoot is named `client - product` so the sessions list does not
+  repeat the same product name for every client. Payment-link sessions use the
+  same format with the payment description.
 - `photoshoots.starts_at` / `ends_at` store the real time. Before, only the date
   was stored and the time was buried in the free-text `comment` as
   "Booked time: 16:00 - 17:30", which no screen could use. Manual photoshoots
@@ -99,6 +102,29 @@ so it is shown and copied exactly as the photographer typed it.
 
 - A payment link with a date creates a `Booking` with `source = payment_link`, so it appears in this agenda and blocks the slot.
 - The shared "require phone" option is edited from this page or Payment settings.
+
+## Rescheduling
+
+Only the photographer can move a booking. There is no public reschedule link
+and no per-client setting: the agenda already belongs to the studio, so keeping
+the feature there avoids a second set of permissions, tokens and rules.
+
+The booking detail shows **Reschedule booking** next to **Cancel booking** for
+pending and confirmed bookings. The modal reuses the same availability engine as
+the public calendar and the manual booking form, excluding the booking being
+moved so its own range does not block the new time.
+
+A reschedule keeps the same booking row: customer, amounts, payments and
+invoice are untouched. Only `starts_at`/`ends_at` change, `rescheduled_at` is
+recorded and the linked photoshoot is moved with it. Sent reminders are deleted
+so the 72 h and 24 h emails are recalculated for the new date. The booking
+freezes its duration, so rescheduling still works when the product has been
+deleted.
+
+Both sides receive `BookingRescheduled` emails with the previous and the new
+range. The attached `.ics` keeps the booking `UID` and raises its `SEQUENCE`
+from `bookings.rescheduled_at`, so an existing calendar event is updated
+instead of duplicated.
 
 ## Reminder emails
 
@@ -180,6 +206,7 @@ disabled, photographer without access, no active products or no payment method.
 
 Booking tables are created by `2026_11_24_120000_create_booking_tables.php`;
 the colour column of products by
-`2026_11_25_100000_add_color_to_products_table.php`. Both have a working
-`down()`. Run `php artisan migrate --no-interaction` on devel after changing
-them.
+`2026_11_25_100000_add_color_to_products_table.php`; and `rescheduled_at` by
+`2026_12_02_120000_add_rescheduled_at_to_bookings_table.php`. All have a
+working `down()`. Run `php artisan migrate --no-interaction` on devel after
+changing them.

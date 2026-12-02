@@ -45,6 +45,7 @@ class BookingFactory extends Factory
             'payment_method' => null,
             'hold_expires_at' => null,
             'confirmed_at' => now(),
+            'rescheduled_at' => null,
             'cancelled_at' => null,
             'completed_at' => null,
             'cancellation_reason' => null,

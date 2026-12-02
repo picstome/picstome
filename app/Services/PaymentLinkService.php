@@ -64,7 +64,7 @@ class PaymentLinkService
         $phone = $customerDetails['phone'] ?? null;
 
         $customer = $this->customer($team, $name, $email, $phone, $this->invoiceDetails($metadata));
-        $photoshoot = $this->photoshoot($team, $metadata, $customer, $description, $name);
+        $photoshoot = $this->photoshoot($team, $metadata, $customer, $description);
 
         $payment = $team->payments()->create([
             'amount' => $session['amount_total'] ?? 0,
@@ -223,7 +223,6 @@ class PaymentLinkService
                 $payment->metadata ?? [],
                 $customer,
                 $payment->description,
-                $payment->customer_name,
             );
 
             if ($photoshoot !== null) {
@@ -363,9 +362,8 @@ class PaymentLinkService
     private function photoshoot(
         Team $team,
         array $metadata,
-        ?Customer $customer,
+        Customer $customer,
         string $description,
-        ?string $customerName,
     ): ?Photoshoot {
         if (filled($metadata['photoshoot_id'] ?? null)) {
             return $team->photoshoots()->find($metadata['photoshoot_id']);
@@ -386,13 +384,13 @@ class PaymentLinkService
         );
 
         return $team->photoshoots()->create([
-            'name' => $description,
+            'name' => Photoshoot::defaultName($customer->name, $description),
             'date' => $startsAt->toDateString(),
             // Time in its own columns, like a booking does: the comment stays
             // free for the photographer's notes.
             'starts_at' => $startsAt->utc(),
             'ends_at' => $endsAt->utc(),
-            'customer_name' => $customer->name ?? $customerName,
+            'customer_name' => $customer->name,
             'customer_id' => $customer->id,
         ]);
     }
