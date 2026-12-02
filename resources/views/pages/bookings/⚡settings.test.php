@@ -459,3 +459,21 @@ JS), true);
         ->and($metrics['overlap'])->toBeFalse()
         ->and($metrics['overflow'])->toBeFalse();
 })->group('browser');
+
+it('saves the automatic invoice creation setting', function () {
+    Livewire::actingAs($this->user)
+        ->test('pages::bookings.settings')
+        ->set('settingsForm.auto_create_invoices', true)
+        ->call('saveSettings');
+
+    expect(BookingSetting::forTeam($this->team)->auto_create_invoices)->toBeTrue();
+});
+
+it('keeps reminders and the cancellation policy on the rules tab', function () {
+    Livewire::actingAs($this->user)
+        ->test('pages::bookings.settings')
+        ->call('setTab', 'rules')
+        ->assertSee('Reminders')
+        ->assertSee('Cancellation policy')
+        ->assertDontSee('Payment methods');
+});

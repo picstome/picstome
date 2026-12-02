@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\PaymentStatus;
+use App\Models\BookingSetting;
 use App\Models\Invoice;
 use App\Models\Payment;
 use App\Models\User;
@@ -24,6 +25,10 @@ beforeEach(function () {
     $this->user = User::factory()->withPersonalTeam()->create();
     $this->team = $this->user->currentTeam;
     $this->team->markOnboarded();
+
+    BookingSetting::forTeam($this->team)->update([
+        'auto_create_invoices' => true,
+    ]);
 });
 
 it('offers Bizum even when the booking feature flags are disabled', function () {
@@ -149,6 +154,12 @@ it('confirms a pending Bizum, creates the invoice and notifies the client', func
             'booking_start_time' => '15:00',
             'booking_end_time' => '16:00',
             'timezone' => 'Europe/Madrid',
+            'invoice_legal_name' => 'Ana Torres Studio SL',
+            'invoice_tax_id' => 'B12345678',
+            'invoice_address' => 'Calle Mayor 1',
+            'invoice_city' => 'Madrid',
+            'invoice_postal_code' => '28013',
+            'invoice_country' => 'ES',
         ],
     ]);
 
@@ -195,6 +206,27 @@ it('confirms a pending Bizum, creates the invoice and notifies the client', func
     );
 });
 
+it('does not create an invoice without billing data', function () {
+    $payment = Payment::factory()->for($this->team)->pendingManual()->create([
+        'amount' => 10000,
+        'currency' => 'eur',
+        'description' => 'Wedding session',
+        'customer_name' => 'Ana Torres',
+        'customer_email' => 'ana@example.com',
+        'metadata' => [
+            'booking' => true,
+            'booking_date' => '2026-12-26',
+            'booking_start_time' => '15:00',
+            'booking_end_time' => '16:00',
+            'timezone' => 'Europe/Madrid',
+        ],
+    ]);
+
+    $payment = app(PaymentLinkService::class)->confirmManualPayment($payment);
+
+    expect($payment->fresh()->invoice)->toBeNull();
+});
+
 it('cancels a pending Bizum payment', function () {
     $payment = Payment::factory()->for($this->team)->pendingManual()->create();
 
@@ -216,6 +248,12 @@ it('creates a draft invoice for a card payment link', function () {
             'booking_start_time' => '15:00',
             'booking_end_time' => '16:00',
             'timezone' => 'Europe/Madrid',
+            'invoice_legal_name' => 'Ana Torres Studio SL',
+            'invoice_tax_id' => 'B12345678',
+            'invoice_address' => 'Calle Mayor 1',
+            'invoice_city' => 'Madrid',
+            'invoice_postal_code' => '28013',
+            'invoice_country' => 'ES',
         ],
         'line_items' => [
             'data' => [

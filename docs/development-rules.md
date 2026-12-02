@@ -70,6 +70,22 @@ decides when it reaches `main`. Report the state of the work and wait.
   (or equivalent) and are documented in the PR.
 - Feature-specific technical docs are added under `docs/` when the feature has
   data migration, concurrency, rollback or operational requirements.
+- User-facing changes have been checked against `docs.picstome.com`
+  (`picstome/docs`). Update the English and Spanish pages, or add a new article.
+  If no public docs change is needed, state it in the PR.
+
+## Public documentation (docs.picstome.com)
+
+The public help center is a separate repository, [`picstome/docs`](https://github.com/picstome/docs),
+built with Astro Starlight.
+
+- Every user-facing change must be checked against `src/content/docs` and its
+  Spanish twin `src/content/docs/es`. Both languages are required.
+- Update the existing article or add a new one, and keep the `HelpMeta`
+  `section` and `appRoutes` in sync with the panel.
+- Run `npm run build` in `picstome/docs` before opening the docs PR.
+- Link the docs PR in the application PR, or explicitly state that no public
+  docs change is needed.
 
 ## Migrations
 

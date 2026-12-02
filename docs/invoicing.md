@@ -185,29 +185,38 @@ the start.
 
 ## When an invoice is created, and when it is issued
 
-Every payment produces **one draft invoice**. A booking never produces two
-invoices: the deposit and the balance are the same document.
+Payments no longer create a draft invoice by default. A booking never produces
+two invoices: the deposit and the balance are the same document.
 
-`BookingFulfilmentService::pay()` always calls `createInvoiceDraft()`, whatever
-the `auto_issue_invoices` setting says. The setting only decides whether the
-draft is **issued** immediately:
+`auto_create_invoices` (default **off**) decides whether a draft is created
+automatically. Even when it is on, the client must have complete billing data:
+otherwise the invoice would be simplified and the photographer can generate it
+manually if needed.
 
-| `auto_issue_invoices` | Client fiscal data | Invoice type | Result |
-|---|---|---|---|
-| Off | any | full / simplified | **Draft**, the photographer issues it from the panel |
-| On | complete | full | **Issued** immediately |
-| On | incomplete or absent | simplified | **Issued** immediately while the amount is under the simplified limit |
+| `auto_create_invoices` | Client billing data | Result |
+|---|---|---|
+| Off | any | **No draft**. Use **Generate invoice** in the booking detail |
+| On | complete | **Draft** created automatically |
+| On | incomplete or absent | **No draft**. Use **Generate invoice** manually |
 
-The last row is the one to keep in mind: a client who does not ask for an
-invoice gets a **simplified invoice**, and simplified invoices are exempt from
-the "complete fiscal data" guard (`InvoiceIssuanceService::guard()` returns
-before checking `missingCustomerFields()`). That is correct for a B2C sale under
-the legal limit, but it means `auto_issue_invoices` still issues a numbered
-document without the client's tax ID. Above `simplified_invoice_limit` the
-issuance fails on the limit and the invoice stays a draft.
+`auto_issue_invoices` is a second step and only applies to drafts created
+automatically: with complete issuer data the draft is issued immediately,
+otherwise it stays a draft. Manually generated invoices **never** issue on
+their own; the photographer reviews and issues them from the invoice screen.
 
-If the photographer's own fiscal data is incomplete, nothing is issued:
-`hasCompleteIssuerData()` fails first and the invoice stays a draft.
+Payment links follow the same auto-create rules. A payment recorded with
+**Record payment** in the agenda never creates an invoice.
+
+The **Generate invoice** action in the booking detail uses the first completed
+payment:
+
+- a deposit creates the full-booking invoice and keeps the balance pending;
+- a balance payment links to the existing invoice or creates one from the
+  payment;
+- a full payment creates a paid invoice.
+
+There must be a recorded payment first. Existing drafts are left untouched:
+only future payments and bookings change.
 
 ## Paid, pending and the manual "paid" mark
 

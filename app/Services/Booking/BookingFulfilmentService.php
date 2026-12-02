@@ -148,6 +148,10 @@ class BookingFulfilmentService
                 return;
             }
 
+            if (! $this->invoices->shouldAutoCreate($payment)) {
+                return;
+            }
+
             $invoice = match ($payment->payment_kind) {
                 PaymentKind::Deposit => $this->invoices->createFromBookingDeposit($payment),
                 PaymentKind::Balance => $this->invoices->linkBalancePayment($payment),

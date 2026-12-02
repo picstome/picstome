@@ -53,6 +53,7 @@ return [
         'max_sessions_per_day' => null,
         'default_deposit_type' => 'none',
         'default_deposit_value' => 0,
+        'auto_create_invoices' => false,
         'auto_issue_invoices' => false,
         'reminder_first_enabled' => true,
         'reminder_first_hours' => 72,

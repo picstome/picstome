@@ -491,6 +491,10 @@ class PaymentLinkService
                 return;
             }
 
+            if (! $this->invoices->shouldAutoCreate($payment)) {
+                return;
+            }
+
             $this->invoices->createFromPayment($payment);
         } catch (\Throwable $exception) {
             Log::warning('Payment-link invoice draft could not be created', [

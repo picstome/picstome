@@ -3,21 +3,25 @@
 use App\Enums\BookingStatus;
 use App\Enums\PaymentKind;
 use App\Enums\PaymentMethod;
+use App\Enums\PaymentStatus;
 use App\Exceptions\SlotUnavailableException;
 use App\Livewire\Forms\CalendarBlockForm;
 use App\Livewire\Forms\ManualBookingForm;
 use App\Models\Booking;
 use App\Models\BookingSetting;
 use App\Models\CalendarBlock;
+use App\Models\Invoice;
 use App\Models\Product;
 use App\Models\Team;
 use App\Services\Booking\AvailabilityService;
 use App\Services\Booking\BookingFulfilmentService;
 use App\Services\Booking\BookingService;
+use App\Services\InvoiceFromPaymentService;
 use App\Support\MonthGrid;
 use App\Traits\InteractsWithTallStackModals;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Laravel\Cashier\Cashier;
 use Livewire\Attributes\Computed;
@@ -630,6 +634,32 @@ new class extends Component
         $this->toast()->success(__('Booking confirmed. Payment recorded as received.'))->send();
 
         return null;
+    }
+
+    /**
+     * Create the draft invoice of a booking on demand.
+     *
+     * Manual generation never issues the invoice: the photographer reviews it
+     * first. Auto-creation is controlled by the booking settings.
+     */
+    public function generateInvoice(int $bookingId)
+    {
+        $this->authorize('create', Invoice::class);
+
+        $booking = $this->team->bookings()->with('payments.invoice')->findOrFail($bookingId);
+
+        try {
+            $invoice = app(InvoiceFromPaymentService::class)->createForBooking($booking, Auth::user());
+        } catch (ValidationException) {
+            $this->toast()->error(__('Record a payment before generating the invoice.'))->send();
+
+            return null;
+        }
+
+        return $this->redirect(
+            route($invoice->isDraft() ? 'invoices.create' : 'invoices.show', ['invoice' => $invoice->ulid]),
+            navigate: true,
+        );
     }
 
     public function openPaymentModal(int $bookingId): void
@@ -1399,6 +1429,15 @@ new class extends Component
                             {{ $invoice->isPaid() ? __('Paid invoice') : $invoice->status_label }}
                         </x-ts-badge>
                     </a>
+                @elseif ($booking->payments->contains(fn ($payment) => $payment->status === \App\Enums\PaymentStatus::Completed && $payment->invoice_id === null))
+                    <x-ts-button
+                        type="button"
+                        variant="secondary"
+                        icon="document-plus"
+                        wire:click="generateInvoice({{ $booking->id }})"
+                    >
+                        {{ __('Generate invoice') }}
+                    </x-ts-button>
                 @endif
 
                 {{-- The photoshoot is the working folder of this booking:

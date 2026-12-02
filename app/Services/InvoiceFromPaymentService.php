@@ -2,6 +2,10 @@
 
 namespace App\Services;
 
+use App\Enums\PaymentKind;
+use App\Enums\PaymentStatus;
+use App\Models\Booking;
+use App\Models\BookingSetting;
 use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\InvoiceEvent;
@@ -26,6 +30,82 @@ class InvoiceFromPaymentService
         private readonly InvoiceService $snapshots,
         private readonly InvoiceTotalsService $totals,
     ) {}
+
+    /**
+     * Whether the team opted in and the client gave enough billing data.
+     *
+     * Without complete fiscal data the invoice would be simplified, so it is
+     * not created automatically: the photographer can still generate it on
+     * demand from the booking.
+     */
+    public function shouldAutoCreate(Payment $payment): bool
+    {
+        $settings = BookingSetting::forTeam($payment->team);
+
+        if (! $settings->auto_create_invoices) {
+            return false;
+        }
+
+        $customer = $this->customer($payment);
+
+        if ($customer === null) {
+            return false;
+        }
+
+        return $this->snapshots->missingCustomerFields(
+            $this->snapshots->customerSnapshot($customer),
+        ) === [];
+    }
+
+    /**
+     * Create the draft invoice of a booking from its first completed payment.
+     *
+     * Used by the agenda when the team does not create invoices automatically.
+     *
+     * @throws ValidationException
+     */
+    public function createForBooking(Booking $booking, ?User $user = null): Invoice
+    {
+        $payments = $booking->payments()
+            ->with('invoice')
+            ->where('status', PaymentStatus::Completed->value)
+            ->orderBy('completed_at')
+            ->orderBy('id')
+            ->get();
+
+        if ($payments->isEmpty()) {
+            throw ValidationException::withMessages([
+                'payment' => __('Record a payment before generating the invoice.'),
+            ]);
+        }
+
+        foreach ($payments as $payment) {
+            if ($payment->invoice !== null) {
+                return $payment->invoice;
+            }
+        }
+
+        $first = $payments->first();
+
+        if ($first->payment_kind === PaymentKind::Deposit) {
+            $invoice = $this->createFromBookingDeposit($first, $user);
+
+            foreach ($payments->skip(1) as $payment) {
+                if ($payment->payment_kind === PaymentKind::Balance && $payment->invoice_id === null) {
+                    $this->linkBalancePayment($payment, $user);
+                }
+            }
+
+            return $invoice->fresh();
+        }
+
+        if ($first->payment_kind === PaymentKind::Balance) {
+            return $this->linkBalancePayment($first, $user)
+                ?? $this->createFromPayment($first, $user);
+        }
+
+        return $this->createFromPayment($first, $user);
+    }
 
     /**
      * @throws ValidationException

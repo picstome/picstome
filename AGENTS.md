@@ -303,6 +303,9 @@ Minimum checklist:
   fresh + rollback verification.
 - Destructive data operations require dry-run and explicit `--force`.
 - Update `docs/` for operational, migration or rollback requirements.
+- Check `docs.picstome.com` (`picstome/docs`) for every user-facing change.
+  Update the English and Spanish pages or add a new article, and link the docs
+  PR in the application PR. If no docs change is needed, say so.
 
 Deploy rules, checklist and rollback steps are maintained in
 `docs/development-rules.md`.
