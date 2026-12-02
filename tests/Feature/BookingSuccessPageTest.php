@@ -4,6 +4,7 @@ use App\Enums\BookingStatus;
 use App\Enums\PaymentKind;
 use App\Enums\PaymentMethod;
 use App\Models\Booking;
+use App\Models\Payment;
 use App\Models\User;
 use App\Notifications\BookingConfirmed;
 use Carbon\CarbonImmutable;
@@ -70,6 +71,52 @@ it('shows the transfer reference on the success page', function () {
         ->assertSuccessful()
         ->assertSee('Booking received')
         ->assertSee($this->booking->bizumReference());
+});
+
+it('shows the total, what was paid and what is pending', function () {
+    $this->booking->update([
+        'total_amount' => 30000,
+        'deposit_amount' => 6000,
+        'balance_amount' => 24000,
+    ]);
+
+    Payment::factory()->for($this->team)->create([
+        'booking_id' => $this->booking->id,
+        'amount' => 6000,
+        'currency' => 'EUR',
+        'completed_at' => now(),
+    ]);
+
+    get('/@estudionorte/book/success?booking='.$this->booking->ulid)
+        ->assertSuccessful()
+        ->assertSee('Total')
+        ->assertSee('300.00')
+        ->assertSee('Paid now')
+        ->assertSee('60.00')
+        ->assertSee('Pending')
+        ->assertSee('240.00');
+});
+
+it('hides the paid line when nothing has been charged yet', function () {
+    get('/@estudionorte/book/success?booking='.$this->booking->ulid)
+        ->assertSuccessful()
+        ->assertDontSee('Paid now')
+        ->assertSee('Pending')
+        ->assertSee('300.00');
+});
+
+it('shows no pending line on a fully paid booking', function () {
+    Payment::factory()->for($this->team)->create([
+        'booking_id' => $this->booking->id,
+        'amount' => 30000,
+        'currency' => 'EUR',
+        'completed_at' => now(),
+    ]);
+
+    get('/@estudionorte/book/success?booking='.$this->booking->ulid)
+        ->assertSuccessful()
+        ->assertSee('Paid now')
+        ->assertDontSee('Pending');
 });
 
 it('points the confirmation email action at that page', function () {

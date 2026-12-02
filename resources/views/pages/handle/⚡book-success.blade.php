@@ -87,6 +87,8 @@ class extends Component
                 {{ $booking->payment_method === \App\Enums\PaymentMethod::Transfer
                     ? __('Make the bank transfer with the reference below. The photographer confirms the booking as soon as the payment arrives.')
                     : __('Send the Bizum with the reference below. The photographer confirms the booking as soon as the payment arrives.') }}
+            @elseif ($booking->pendingAmount() > 0)
+                {{ __('We have received the amount shown below. The rest is due before the session.') }}
             @else
                 {{ __('We have sent you an email with the details and a calendar file.') }}
             @endif
@@ -108,6 +110,27 @@ class extends Component
                 <span class="text-zinc-500 dark:text-zinc-400">{{ __('Total') }}</span>
                 <span class="text-right font-medium">{{ \Laravel\Cashier\Cashier::formatAmount($booking->total_amount, $booking->currency) }}</span>
             </div>
+
+            {{-- The client just paid (or is about to). Showing only the total
+                 leaves them unsure of what was charged, so the split mirrors the
+                 confirmation email and the invoice. --}}
+            @php($paid = $booking->paidAmount())
+            @php($pending = $booking->pendingAmount())
+
+            @if ($paid > 0)
+                <div class="flex justify-between gap-4">
+                    <span class="text-zinc-500 dark:text-zinc-400">{{ __('Paid now') }}</span>
+                    <span class="text-right font-medium">{{ \Laravel\Cashier\Cashier::formatAmount($paid, $booking->currency) }}</span>
+                </div>
+            @endif
+
+            @if ($pending > 0)
+                <div class="flex justify-between gap-4">
+                    <span class="text-zinc-500 dark:text-zinc-400">{{ __('Pending') }}</span>
+                    <span class="text-right font-medium">{{ \Laravel\Cashier\Cashier::formatAmount($pending, $booking->currency) }}</span>
+                </div>
+            @endif
+
             @if ($booking->status === \App\Enums\BookingStatus::PendingManual)
                 <div class="flex justify-between gap-4">
                     <span class="text-zinc-500 dark:text-zinc-400">{{ __('Reference') }}</span>
