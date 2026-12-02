@@ -81,6 +81,7 @@ class extends Component
         <x-ts-heading size="lg">
             {{ match ($booking->status) {
                 \App\Enums\BookingStatus::PendingManual => __('Booking received'),
+                \App\Enums\BookingStatus::PendingConfirmation => __('Booking requested'),
                 \App\Enums\BookingStatus::Cancelled => __('Booking cancelled'),
                 \App\Enums\BookingStatus::Expired => __('Booking expired'),
                 default => __('Booking confirmed'),
@@ -92,6 +93,8 @@ class extends Component
                 {{ $booking->payment_method === \App\Enums\PaymentMethod::Transfer
                     ? __('Make the bank transfer with the reference below. The photographer confirms the booking as soon as the payment arrives.')
                     : __('Send the Bizum with the reference below. The photographer confirms the booking as soon as the payment arrives.') }}
+            @elseif ($booking->status === \App\Enums\BookingStatus::PendingConfirmation)
+                {{ __('The photographer will review your request and confirm it. You will receive an email when it is confirmed.') }}
             @elseif ($booking->status === \App\Enums\BookingStatus::Cancelled)
                 <span class="block">{{ __('This booking has been cancelled.') }}</span>
                 @if (filled($booking->cancellation_reason))

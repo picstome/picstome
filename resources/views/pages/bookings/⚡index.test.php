@@ -431,3 +431,47 @@ it('rejects a reschedule time that is not offered', function () {
 
     expect($booking->fresh()->starts_at->setTimezone('Europe/Madrid')->format('H:i'))->toBe('09:00');
 });
+
+it('confirms a request without payment and creates the photoshoot', function () {
+    Notification::fake();
+
+    $booking = Booking::factory()->for($this->team)->forProduct($this->product)->awaitingConfirmation()->create([
+        'starts_at' => CarbonImmutable::parse('2026-06-01 09:00', 'Europe/Madrid'),
+        'ends_at' => CarbonImmutable::parse('2026-06-01 10:00', 'Europe/Madrid'),
+        'total_amount' => 20000,
+        'deposit_amount' => 0,
+        'balance_amount' => 20000,
+    ]);
+
+    Livewire::actingAs($this->user)
+        ->test('pages::bookings.index')
+        ->call('confirmBooking', $booking->id);
+
+    expect($booking->fresh()->status)->toBe(BookingStatus::Confirmed)
+        ->and($booking->fresh()->photoshoot_id)->not->toBeNull();
+});
+
+it('records a payment from the booking detail', function () {
+    $booking = Booking::factory()->for($this->team)->forProduct($this->product)->create([
+        'status' => BookingStatus::Confirmed,
+        'starts_at' => CarbonImmutable::parse('2026-06-01 09:00', 'Europe/Madrid'),
+        'ends_at' => CarbonImmutable::parse('2026-06-01 10:00', 'Europe/Madrid'),
+        'total_amount' => 20000,
+        'deposit_amount' => 0,
+        'balance_amount' => 20000,
+    ]);
+
+    Livewire::actingAs($this->user)
+        ->test('pages::bookings.index')
+        ->call('openPaymentModal', $booking->id)
+        ->set('paymentAmount', '50.00')
+        ->set('paymentMethod', 'cash')
+        ->call('recordPayment')
+        ->assertHasNoErrors();
+
+    $payment = $booking->payments()->sole();
+
+    expect($payment->amount)->toBe(5000)
+        ->and($payment->invoice_id)->toBeNull()
+        ->and($booking->fresh()->balance_amount)->toBe(15000);
+});

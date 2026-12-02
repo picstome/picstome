@@ -71,6 +71,12 @@ new class extends Component
 
     public string $rescheduleStartTime = '';
 
+    public ?int $pendingPaymentId = null;
+
+    public string $paymentAmount = '';
+
+    public string $paymentMethod = 'cash';
+
     public ?int $pendingBlockDeleteId = null;
 
     public ManualBookingForm $manualForm;
@@ -582,7 +588,19 @@ new class extends Component
     {
         $booking = $this->team->bookings()->findOrFail($bookingId);
 
-        if (! $booking->status->isPending()) {
+        if ($booking->status->isAwaitingConfirmation()) {
+            app(BookingService::class)->confirmWithoutPayment($booking);
+
+            $this->refreshCalendar();
+
+            $this->selectedBookingId = $booking->id;
+
+            $this->toast()->success(__('Booking confirmed.'))->send();
+
+            return null;
+        }
+
+        if (! $booking->status->isAwaitingPayment()) {
             return null;
         }
 
@@ -642,6 +660,64 @@ new class extends Component
             route($invoice->isDraft() ? 'invoices.create' : 'invoices.show', ['invoice' => $invoice->ulid]),
             navigate: true,
         );
+    }
+
+    public function openPaymentModal(int $bookingId): void
+    {
+        $booking = $this->team->bookings()->findOrFail($bookingId);
+
+        if ($booking->status !== BookingStatus::Confirmed || $booking->pendingAmount() <= 0) {
+            return;
+        }
+
+        $this->pendingPaymentId = $booking->id;
+        $this->paymentAmount = number_format($booking->pendingAmount() / 100, 2, '.', '');
+        $this->paymentMethod = PaymentMethod::Cash->value;
+
+        $this->openModal('record-payment');
+    }
+
+    /**
+     * Record money collected outside the booking checkout.
+     *
+     * It intentionally does not create an invoice: invoices can be generated
+     * later from the booking or the payment when the photographer needs one.
+     */
+    public function recordPayment(): void
+    {
+        if ($this->pendingPaymentId === null) {
+            return;
+        }
+
+        $booking = $this->team->bookings()->findOrFail($this->pendingPaymentId);
+
+        if (! is_numeric($this->paymentAmount)) {
+            $this->addError('paymentAmount', __('Enter a valid amount.'));
+
+            return;
+        }
+
+        try {
+            app(BookingService::class)->recordPayment(
+                $booking,
+                (int) round((float) $this->paymentAmount * 100),
+                PaymentMethod::from($this->paymentMethod),
+            );
+        } catch (InvalidArgumentException|LogicException) {
+            $this->addError('paymentAmount', __('Enter an amount between 0 and the pending amount.'));
+
+            return;
+        }
+
+        $this->pendingPaymentId = null;
+        $this->paymentAmount = '';
+        $this->paymentMethod = PaymentMethod::Cash->value;
+
+        $this->refreshCalendar();
+
+        $this->closeModal('record-payment');
+
+        $this->toast()->success(__('Payment recorded.'))->send();
     }
 
     public function requestCancel(int $bookingId): void
@@ -1385,11 +1461,13 @@ new class extends Component
                 @if ($booking->status->isPending())
                     <div class="flex flex-wrap gap-2">
                         <x-ts-button type="button" variant="primary" wire:click="confirmBooking({{ $booking->id }})">
-                            {{ match (true) {
-                                $booking->status === \App\Enums\BookingStatus::PendingManual && $booking->payment_method === \App\Enums\PaymentMethod::Transfer => __('Confirm transfer received'),
-                                $booking->status === \App\Enums\BookingStatus::PendingManual => __('Confirm Bizum received'),
-                                default => __('Confirm payment received'),
-                            } }}
+                            {{ $booking->status->isAwaitingConfirmation()
+                                ? __('Confirm booking')
+                                : match (true) {
+                                    $booking->status === \App\Enums\BookingStatus::PendingManual && $booking->payment_method === \App\Enums\PaymentMethod::Transfer => __('Confirm transfer received'),
+                                    $booking->status === \App\Enums\BookingStatus::PendingManual => __('Confirm Bizum received'),
+                                    default => __('Confirm payment received'),
+                                } }}
                         </x-ts-button>
                         <x-ts-button type="button" variant="secondary" wire:click="requestReschedule({{ $booking->id }})">
                             {{ __('Reschedule booking') }}
@@ -1400,6 +1478,11 @@ new class extends Component
                     </div>
                 @elseif ($booking->status === \App\Enums\BookingStatus::Confirmed)
                     <div class="flex flex-wrap gap-2">
+                        @if ($booking->pendingAmount() > 0)
+                            <x-ts-button type="button" variant="secondary" wire:click="openPaymentModal({{ $booking->id }})">
+                                {{ __('Record payment') }}
+                            </x-ts-button>
+                        @endif
                         <x-ts-button type="button" variant="secondary" wire:click="requestReschedule({{ $booking->id }})">
                             {{ __('Reschedule booking') }}
                         </x-ts-button>
@@ -1494,6 +1577,43 @@ new class extends Component
                     :disabled="count($this->rescheduleSlots) === 0"
                 >
                     {{ __('Reschedule') }}
+                </x-ts-button>
+            </div>
+        </div>
+    </x-ts-modal>
+
+    <x-ts-modal name="record-payment" class="w-full sm:max-w-md">
+        <div class="space-y-4">
+            <x-ts-heading size="lg">{{ __('Record payment') }}</x-ts-heading>
+            <x-ts-text>
+                {{ __('Record money received outside the booking checkout. No invoice is created.') }}
+            </x-ts-text>
+
+            <x-ts-input
+                wire:model="paymentAmount"
+                type="number"
+                step="0.01"
+                min="0.01"
+                :label="__('Amount')"
+            />
+
+            <x-ts-select wire:model="paymentMethod" :label="__('Payment method')">
+                @foreach (\App\Enums\PaymentMethod::cases() as $method)
+                    <x-ts-select-option value="{{ $method->value }}">{{ $method->label() }}</x-ts-select-option>
+                @endforeach
+            </x-ts-select>
+
+            @error('paymentAmount')
+                <p class="text-sm text-red-600 dark:text-red-400">{{ $message }}</p>
+            @enderror
+
+            <div class="flex items-center gap-3">
+                <x-ts-spacer />
+                <x-ts-button type="button" variant="secondary" wire:click="closeModal('record-payment')">
+                    {{ __('Cancel') }}
+                </x-ts-button>
+                <x-ts-button type="button" variant="primary" wire:click="recordPayment">
+                    {{ __('Record payment') }}
                 </x-ts-button>
             </div>
         </div>

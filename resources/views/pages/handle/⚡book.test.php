@@ -301,3 +301,45 @@ it('requires the fiscal fields when the client asks for an invoice', function ()
         ->call('submitDetails')
         ->assertHasErrors(['form.legalName', 'form.taxId', 'form.address', 'form.city', 'form.postalCode', 'form.country']);
 });
+
+it('creates a request without payment for a request-only product', function () {
+    Notification::fake();
+
+    $this->product->update([
+        'requires_payment' => false,
+        'deposit_type' => DepositType::None,
+        'deposit_value' => null,
+    ]);
+
+    Livewire::test('pages::handle.book', ['handle' => $this->team->handle])
+        ->call('selectDate', '2026-06-01')
+        ->call('selectSlot', '09:00')
+        ->call('continueToDetails')
+        ->set('form.name', 'Ana Torres')
+        ->set('form.email', 'ana@example.com')
+        ->set('form.acceptedPolicy', true)
+        ->call('submitDetails');
+
+    $booking = Booking::query()->sole();
+
+    expect($booking->status)->toBe(BookingStatus::PendingConfirmation)
+        ->and($booking->payment_method)->toBeNull()
+        ->and($booking->photoshoot_id)->toBeNull()
+        ->and($booking->balance_amount)->toBe(20000)
+        ->and(Payment::count())->toBe(0);
+});
+
+it('allows the booking page without payment methods for a request-only product', function () {
+    BookingSetting::forTeam($this->team)->update(['card_enabled' => false]);
+    $this->team->update(['bizum_enabled' => false, 'bank_transfer_enabled' => false]);
+    $this->product->update(['requires_payment' => false]);
+
+    get('/@'.$this->team->handle.'/book')->assertSuccessful();
+});
+
+it('keeps the booking page closed without payment methods for normal products', function () {
+    BookingSetting::forTeam($this->team)->update(['card_enabled' => false]);
+    $this->team->update(['bizum_enabled' => false, 'bank_transfer_enabled' => false]);
+
+    get('/@'.$this->team->handle.'/book')->assertNotFound();
+});

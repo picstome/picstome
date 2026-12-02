@@ -11,4 +11,14 @@ enum PaymentMethod: string
     case Bizum = 'bizum';
     case Cash = 'cash';
     case Transfer = 'transfer';
+
+    public function label(): string
+    {
+        return match ($this) {
+            self::Card => __('Card'),
+            self::Bizum => __('Bizum'),
+            self::Cash => __('Cash'),
+            self::Transfer => __('Bank transfer'),
+        };
+    }
 }

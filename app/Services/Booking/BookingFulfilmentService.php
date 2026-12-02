@@ -10,7 +10,6 @@ use App\Models\Booking;
 use App\Models\BookingSetting;
 use App\Models\InvoiceSetting;
 use App\Models\Payment;
-use App\Models\Photoshoot;
 use App\Notifications\BookingPendingManual;
 use App\Notifications\BookingPendingManualForPhotographer;
 use App\Services\InvoiceFromPaymentService;
@@ -33,6 +32,7 @@ class BookingFulfilmentService
     public function __construct(
         private readonly InvoiceFromPaymentService $invoices,
         private readonly BookingNotifier $notifier,
+        private readonly BookingPhotoshootService $photoshoots,
     ) {}
 
     /**
@@ -81,7 +81,7 @@ class BookingFulfilmentService
                 'status' => PaymentStatus::Completed,
             ]);
 
-            $photoshoot = $booking->photoshoot ?? $this->createPhotoshoot($booking);
+            $photoshoot = $this->photoshoots->createFor($booking);
 
             $booking->update([
                 'status' => BookingStatus::Confirmed,
@@ -136,27 +136,6 @@ class BookingFulfilmentService
         }
 
         return $booking;
-    }
-
-    /**
-     * The job that galleries, contracts and invoices attach to.
-     */
-    private function createPhotoshoot(Booking $booking): Photoshoot
-    {
-        $startsAt = $booking->starts_at->setTimezone($booking->timezone);
-
-        return $booking->team->photoshoots()->create([
-            'name' => $booking->photoshootName(),
-            'date' => $startsAt->toDateString(),
-            // The real time lives in its own columns, not in the comment: the
-            // agenda, the calendar file and the reminders all need it.
-            'starts_at' => $booking->starts_at,
-            'ends_at' => $booking->ends_at,
-            'customer_name' => $booking->customer_name,
-            'customer_email' => $booking->customer_email,
-            'customer_id' => $booking->customer_id,
-            'location' => $booking->product?->location_name,
-        ]);
     }
 
     /**

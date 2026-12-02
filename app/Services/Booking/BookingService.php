@@ -5,11 +5,13 @@ namespace App\Services\Booking;
 use App\Enums\BookingStatus;
 use App\Enums\PaymentKind;
 use App\Enums\PaymentMethod;
+use App\Enums\PaymentStatus;
 use App\Exceptions\BookingLimitReachedException;
 use App\Exceptions\SlotUnavailableException;
 use App\Models\Booking;
 use App\Models\BookingSetting;
 use App\Models\Customer;
+use App\Models\Payment;
 use App\Models\Product;
 use App\Models\Team;
 use App\Notifications\BookingCancelled;
@@ -38,10 +40,11 @@ class BookingService
     public function __construct(
         private readonly AvailabilityService $availability,
         private readonly BookingNotifier $notifier,
+        private readonly BookingPhotoshootService $photoshoots,
     ) {}
 
     /**
-     * Reserve a slot while the client pays.
+     * Reserve a slot while the client pays, or request it without paying.
      *
      * @param  array{name: string, email: string, phone?: ?string, notes?: ?string, customer_id?: ?int, legal_name?: ?string, tax_id?: ?string, address?: ?string, city?: ?string, state?: ?string, postal_code?: ?string, country?: ?string}  $customer
      */
@@ -53,12 +56,13 @@ class BookingService
         PaymentMethod $method = PaymentMethod::Card,
         ?string $policy = null,
         string $source = 'public',
+        bool $requiresPayment = true,
     ): Booking {
         if ($product->team_id !== $team->id) {
             throw new InvalidArgumentException('The product does not belong to the team.');
         }
 
-        return DB::transaction(function () use ($team, $product, $startsAt, $customer, $method, $policy, $source) {
+        return DB::transaction(function () use ($team, $product, $startsAt, $customer, $method, $policy, $source, $requiresPayment) {
             Team::query()->whereKey($team->id)->lockForUpdate()->firstOrFail();
 
             if ($source === 'public' && ! app(BookingPlanLimitService::class)->canReceive($team)) {
@@ -71,14 +75,20 @@ class BookingService
 
             $settings = BookingSetting::forTeam($team);
             $total = $product->price;
-            $deposit = $product->depositAmount($settings);
-            $status = $method === PaymentMethod::Bizum
-                ? BookingStatus::PendingManual
-                : BookingStatus::PendingPayment;
+            $deposit = $requiresPayment ? $product->depositAmount($settings) : 0;
 
-            $expiresAt = $status === BookingStatus::PendingManual
-                ? now()->addHours(config('bookings.bizum_expiry_hours'))
-                : now()->addMinutes(config('bookings.hold_minutes'));
+            if (! $requiresPayment) {
+                // The photographer confirms it by hand, so there is no payment
+                // window to expire.
+                $status = BookingStatus::PendingConfirmation;
+                $expiresAt = null;
+            } elseif ($method === PaymentMethod::Bizum) {
+                $status = BookingStatus::PendingManual;
+                $expiresAt = now()->addHours(config('bookings.bizum_expiry_hours'));
+            } else {
+                $status = BookingStatus::PendingPayment;
+                $expiresAt = now()->addMinutes(config('bookings.hold_minutes'));
+            }
 
             $customerModel = $this->customerFor($team, $customer);
 
@@ -99,8 +109,8 @@ class BookingService
                 'customer_email' => $customer['email'],
                 'customer_phone' => $customer['phone'] ?? null,
                 'notes' => $customer['notes'] ?? null,
-                'payment_method' => $method,
-                'payment_kind' => PaymentKind::Full,
+                'payment_method' => $requiresPayment ? $method : null,
+                'payment_kind' => $requiresPayment ? PaymentKind::Full : null,
                 'source' => $source,
                 'hold_expires_at' => $expiresAt,
                 'policy_snapshot' => $policy,
@@ -142,9 +152,13 @@ class BookingService
         $booking = $this->confirm($booking, PaymentMethod::Cash);
 
         if ($paymentKind === null) {
-            $this->notifier->confirmed($booking);
+            $photoshoot = $this->photoshoots->createFor($booking);
 
-            return $booking;
+            $booking->update(['photoshoot_id' => $photoshoot->id]);
+
+            $this->notifier->confirmed($booking->fresh());
+
+            return $booking->fresh();
         }
 
         if ($paymentKind === PaymentKind::Deposit && $paidAmount !== null) {
@@ -239,8 +253,9 @@ class BookingService
     /**
      * Turn a pending booking into a confirmed session.
      *
-     * Payments, invoices and the photoshoot are created by the payment
-     * fulfilment, not here, so this method stays a pure state transition.
+     * Payments and invoices are created by the payment fulfilment. The
+     * photoshoot is created by the caller when the booking is confirmed
+     * without a payment.
      */
     public function confirm(Booking $booking, PaymentMethod $method): Booking
     {
@@ -256,6 +271,45 @@ class BookingService
         ]);
 
         return $booking;
+    }
+
+    /**
+     * Confirm a request that was booked without paying.
+     *
+     * The photographer is the one approving it, so the photoshoot is created
+     * here and the standard confirmation emails are sent. No payment is
+     * recorded: money can be recorded later from the agenda.
+     */
+    public function confirmWithoutPayment(Booking $booking): Booking
+    {
+        if ($booking->status !== BookingStatus::PendingConfirmation) {
+            throw new LogicException('Only request-only bookings can be confirmed without payment.');
+        }
+
+        $confirmed = DB::transaction(function () use ($booking): Booking {
+            Team::query()->whereKey($booking->team_id)->lockForUpdate()->firstOrFail();
+
+            $booking->refresh();
+
+            if ($booking->status !== BookingStatus::PendingConfirmation) {
+                throw new LogicException('Only request-only bookings can be confirmed without payment.');
+            }
+
+            $photoshoot = $this->photoshoots->createFor($booking);
+
+            $booking->update([
+                'status' => BookingStatus::Confirmed,
+                'confirmed_at' => now(),
+                'hold_expires_at' => null,
+                'photoshoot_id' => $photoshoot->id,
+            ]);
+
+            return $booking;
+        });
+
+        $this->notifier->confirmed($confirmed->fresh());
+
+        return $confirmed->fresh();
     }
 
     public function cancel(Booking $booking, ?string $reason = null): Booking
@@ -279,6 +333,54 @@ class BookingService
     }
 
     /**
+     * Record money received outside the public checkout.
+     *
+     * It deliberately does not create an invoice: invoices are generated
+     * separately when the photographer needs one.
+     */
+    public function recordPayment(Booking $booking, int $amount, PaymentMethod $method): Payment
+    {
+        if ($booking->status !== BookingStatus::Confirmed) {
+            throw new LogicException('Only confirmed bookings can record a payment.');
+        }
+
+        return DB::transaction(function () use ($booking, $amount, $method): Payment {
+            $booking = Booking::query()->whereKey($booking->id)->lockForUpdate()->firstOrFail();
+
+            $paid = (int) $booking->payments()
+                ->where('status', PaymentStatus::Completed->value)
+                ->sum('amount');
+            $pending = max(0, $booking->total_amount - $paid);
+
+            if ($amount <= 0 || $amount > $pending) {
+                throw new InvalidArgumentException('The amount is not valid for this booking.');
+            }
+
+            $payment = $booking->team->payments()->create([
+                'booking_id' => $booking->id,
+                'amount' => $amount,
+                'currency' => $booking->currency,
+                'description' => $booking->product_name
+                    .' · '.$booking->starts_at->setTimezone($booking->timezone)->translatedFormat('j M Y')
+                    .' · '.__('Payment recorded'),
+                'customer_email' => $booking->customer_email,
+                'completed_at' => now(),
+                'payment_kind' => $paid + $amount >= $booking->total_amount
+                    ? PaymentKind::Full
+                    : ($paid > 0 ? PaymentKind::Balance : PaymentKind::Deposit),
+                'payment_method' => $method,
+                'status' => PaymentStatus::Completed,
+            ]);
+
+            $booking->update([
+                'balance_amount' => max(0, $booking->total_amount - ($paid + $amount)),
+            ]);
+
+            return $payment;
+        });
+    }
+
+    /**
      * Move a booking to another start, keeping the same session.
      *
      * Only the photographer reschedules, so no client-facing rules are needed:
@@ -295,6 +397,7 @@ class BookingService
         if (! in_array($booking->status, [
             BookingStatus::PendingPayment,
             BookingStatus::PendingManual,
+            BookingStatus::PendingConfirmation,
             BookingStatus::Confirmed,
         ], true)) {
             throw new LogicException('Only pending or confirmed bookings can be rescheduled.');
@@ -348,7 +451,7 @@ class BookingService
             'rescheduled_at' => now(),
         ];
 
-        if ($booking->status->isPending()) {
+        if ($booking->status->isAwaitingPayment()) {
             $attributes['hold_expires_at'] = $booking->status === BookingStatus::PendingManual
                 ? now()->addHours(config('bookings.bizum_expiry_hours'))
                 : now()->addMinutes(config('bookings.hold_minutes'));

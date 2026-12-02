@@ -372,6 +372,25 @@ it('creates a product with a fixed deposit', function () {
         ->and($product->deposit_value)->toBe(5000);
 });
 
+it('creates a request-only product without a deposit', function () {
+    Livewire::actingAs($this->user)
+        ->test('product-manager')
+        ->call('openProductModal')
+        ->set('productForm.name', 'TFP session')
+        ->set('productForm.price', '0')
+        ->set('productForm.requires_payment', false)
+        ->set('productForm.deposit_type', 'fixed')
+        ->set('productForm.deposit_value', '50')
+        ->call('saveProduct')
+        ->assertHasNoErrors();
+
+    $product = $this->team->products()->sole();
+
+    expect($product->requires_payment)->toBeFalse()
+        ->and($product->deposit_type)->toBeNull()
+        ->and($product->deposit_value)->toBeNull();
+});
+
 it('edits and deletes a product', function () {
     $product = Product::factory()->for($this->team)->create(['price' => 10000]);
 
