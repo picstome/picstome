@@ -23,8 +23,41 @@ class Photoshoot extends Model
     {
         return [
             'date' => 'datetime',
+            'starts_at' => 'datetime',
+            'ends_at' => 'datetime',
             'price' => 'integer',
         ];
+    }
+
+    /**
+     * The booking that produced this photoshoot, when there is one.
+     *
+     * A photoshoot can also be created by hand from the panel, so the relation
+     * is optional. The agenda and the session page use it to link both ways.
+     */
+    public function booking(): HasOne
+    {
+        return $this->hasOne(Booking::class);
+    }
+
+    /**
+     * Time range of the session for lists and badges.
+     *
+     * `starts_at`/`ends_at` are stored in UTC like the rest of the app, so they
+     * are rendered in the photoshoot's timezone (falling back to the app one)
+     * instead of showing a raw UTC clock. Returns null when the photoshoot came
+     * from the panel and has no time of its own.
+     */
+    public function timeRange(): ?string
+    {
+        if ($this->starts_at === null || $this->ends_at === null) {
+            return null;
+        }
+
+        $timezone = $this->booking?->timezone ?? config('app.timezone');
+
+        return $this->starts_at->setTimezone($timezone)->format('H:i')
+            .' - '.$this->ends_at->setTimezone($timezone)->format('H:i');
     }
 
     /**

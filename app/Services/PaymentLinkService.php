@@ -376,17 +376,24 @@ class PaymentLinkService
         }
 
         $timezone = (string) ($metadata['timezone'] ?? 'UTC');
-        $date = Carbon::parse((string) $metadata['booking_date'], $timezone)->format('Y-m-d');
-        $timeRange = __('Booked time: :range', [
-            'range' => $metadata['booking_start_time'].' - '.$metadata['booking_end_time'],
-        ]);
+        $startsAt = Carbon::parse(
+            (string) $metadata['booking_date'].' '.($metadata['booking_start_time'] ?? '00:00'),
+            $timezone,
+        );
+        $endsAt = Carbon::parse(
+            (string) $metadata['booking_date'].' '.($metadata['booking_end_time'] ?? '23:59'),
+            $timezone,
+        );
 
         return $team->photoshoots()->create([
             'name' => $description,
-            'date' => $date,
+            'date' => $startsAt->toDateString(),
+            // Time in its own columns, like a booking does: the comment stays
+            // free for the photographer's notes.
+            'starts_at' => $startsAt->utc(),
+            'ends_at' => $endsAt->utc(),
             'customer_name' => $customer->name ?? $customerName,
             'customer_id' => $customer->id,
-            'comment' => $timeRange,
         ]);
     }
 

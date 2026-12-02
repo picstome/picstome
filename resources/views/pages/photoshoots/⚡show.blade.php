@@ -255,6 +255,31 @@ new class extends Component
                 {{ $photoshoot->formatted_date }}
             </x-description.details>
 
+            {{-- The time was buried in the comment. It is its own column now,
+                 and only photoshoots created by hand can lack it. --}}
+            @if ($photoshoot->timeRange())
+                <x-description.term>
+                    {{ __('Time') }}
+                </x-description.term>
+                <x-description.details>
+                    {{ $photoshoot->timeRange() }}
+                </x-description.details>
+            @endif
+
+            {{-- One photoshoot belongs to at most one booking: the one that
+                 created it when the payment was confirmed. --}}
+            @if ($photoshoot->booking)
+                <x-description.term>
+                    {{ __('Booking') }}
+                </x-description.term>
+                <x-description.details>
+                    <x-ts-link :href="$photoshoot->booking->agendaUrl()" wire:navigate>
+                        {{ __('Open the booking') }}
+                    </x-ts-link>
+                    • {{ $photoshoot->booking->status->label() }}
+                </x-description.details>
+            @endif
+
             <x-description.term>
                 {{ __('Price') }}
             </x-description.term>

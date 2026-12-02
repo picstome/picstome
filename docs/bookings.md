@@ -69,6 +69,26 @@ calendar, the plan limit and the expiry job treat them identically:
   **Confirm transfer received**. That records the payment with the method the
   client chose, creates the photoshoot and the draft invoice.
 
+## Booking and photoshoot
+
+A booking and a photoshoot are two sides of the same session, and the app now
+links them instead of leaving the photographer to guess:
+
+- The **booking** owns the time, the money and the status.
+- The **photoshoot** is the working folder (galleries, contracts, payment
+  links). It is created when the payment is confirmed, not when the client
+  books, so cancelled and expired bookings never leave empty folders behind.
+- `photoshoots.starts_at` / `ends_at` store the real time. Before, only the date
+  was stored and the time was buried in the free-text `comment` as
+  "Booked time: 16:00 - 17:30", which no screen could use. Manual photoshoots
+  keep both columns null.
+- `Photoshoot::booking()` resolves the booking that created it, so the session
+  page can link to `Booking::agendaUrl()` and the agenda can link to
+  `route('photoshoots.show')`.
+
+The time is stored in UTC like the rest of the app; `Photoshoot::timeRange()`
+renders it in the booking timezone.
+
 The phone/IBAN and the instructions live on the team and are shared with
 payment links. They can be edited from **Bookings → Settings → Payments** or
 from **Payment settings**; both screens write the same fields. This keeps the
