@@ -875,7 +875,7 @@ class extends Component
             <div class="flex justify-between">
                 <x-ts-button type="button" variant="secondary" wire:click="back">{{ __('Back') }}</x-ts-button>
                 <x-ts-button type="button" variant="primary" wire:click="submitDetails">
-                    {{ __('Continue to payment') }}
+                    {{ __('Continue booking') }}
                 </x-ts-button>
             </div>
         </div>

@@ -99,6 +99,15 @@ it('opens the public booking page', function () {
         ->assertSee('09:00');
 });
 
+it('labels the details step as continue booking', function () {
+    Livewire::test('pages::handle.book', ['handle' => $this->team->handle])
+        ->call('selectDate', '2026-06-01')
+        ->call('selectSlot', '09:00')
+        ->call('continueToDetails')
+        ->assertSee('Continue booking')
+        ->assertDontSee('Continue to payment');
+});
+
 it('opens the public booking page from a product link', function () {
     get('/@'.$this->team->handle.'/book/'.$this->product->ulid)
         ->assertSuccessful()
