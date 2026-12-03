@@ -27,7 +27,7 @@ use InvalidArgumentException;
  */
 class AdminUsageStatsService
 {
-    private const CACHE_PREFIX = 'admin-usage-stats:v3';
+    private const CACHE_PREFIX = 'admin-usage-stats:v4';
 
     private const METRICS = [
         'photos',
@@ -40,6 +40,7 @@ class AdminUsageStatsService
         'stripe_payments',
         'bookings',
         'public_bookings',
+        'confirmed_bookings',
         'booking_teams',
         'booking_payments',
     ];
@@ -59,6 +60,7 @@ class AdminUsageStatsService
      *     stripe_payments: int,
      *     stripe_accounts: int,
      *     bookings: int,
+     *     confirmed_bookings: int,
      *     booking_teams: int,
      *     booking_ready_teams: int,
      *     booking_adoption: float,
@@ -206,6 +208,7 @@ class AdminUsageStatsService
      *     stripe_payments: int,
      *     stripe_accounts: int,
      *     bookings: int,
+     *     confirmed_bookings: int,
      *     booking_teams: int,
      *     booking_ready_teams: int,
      *     booking_adoption: float,
@@ -252,6 +255,7 @@ class AdminUsageStatsService
             'stripe_payments' => $this->stripePaymentsQuery()->count(),
             'stripe_accounts' => $this->stripeAccountsQuery()->count(),
             'bookings' => $bookings,
+            'confirmed_bookings' => $this->confirmedBookingsQuery()->count(),
             'booking_teams' => $bookingTeams,
             'booking_ready_teams' => $bookingReadyTeams,
             'booking_adoption' => $accounts > 0 ? round($bookingTeams / $accounts * 100, 1) : 0.0,
@@ -330,11 +334,9 @@ class AdminUsageStatsService
             'photographer_bookings' => $this->bookingsCreatedInRange($from, $to)
                 ->whereIn('source', ['manual', 'payment_link'])
                 ->count(),
-            'confirmed_bookings' => $this->bookingsCreatedInRange($from, $to)
-                ->whereIn('status', [
-                    BookingStatus::Confirmed->value,
-                    BookingStatus::Completed->value,
-                ])
+            'confirmed_bookings' => $this->confirmedBookingsQuery()
+                ->when($from, fn (Builder $query) => $query->where('created_at', '>=', $from))
+                ->where('created_at', '<=', $to)
                 ->count(),
             'pending_bookings' => $this->bookingsCreatedInRange($from, $to)
                 ->whereIn('status', [
@@ -382,6 +384,7 @@ class AdminUsageStatsService
                 $from,
                 $to,
             ),
+            'confirmed_bookings' => $this->monthlyCount($this->confirmedBookingsQuery(), 'created_at', $from, $to),
             'booking_teams' => $this->monthlyBookingTeams($from, $to),
             'booking_payments' => $this->monthlyCount($this->bookingPaymentsQuery(), 'completed_at', $from, $to),
             default => throw new InvalidArgumentException("Unknown usage metric [{$metric}]."),
@@ -546,6 +549,12 @@ class AdminUsageStatsService
         return Booking::query()
             ->when($from, fn (Builder $query) => $query->where('created_at', '>=', $from))
             ->where('created_at', '<=', $to);
+    }
+
+    /** Confirmed or completed bookings. */
+    private function confirmedBookingsQuery(): Builder
+    {
+        return Booking::query()->whereIn('status', [BookingStatus::Confirmed->value, BookingStatus::Completed->value]);
     }
 
     /**

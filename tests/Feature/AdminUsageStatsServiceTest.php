@@ -171,6 +171,7 @@ it('counts booking usage, sources, outcomes and payments', function () {
     $range = $service->range(now()->subDays(10)->startOfDay(), now()->endOfDay());
 
     expect($snapshot['bookings'])->toBe(5)
+        ->and($snapshot['confirmed_bookings'])->toBe(2)
         ->and($snapshot['booking_teams'])->toBe(2)
         ->and($snapshot['booking_ready_teams'])->toBe(1)
         ->and($snapshot['booking_adoption'])->toBe(100.0)
@@ -287,6 +288,7 @@ it('builds monthly series for dashboard metrics', function () {
     $stripePayments = $service->monthlySeries('stripe_payments', $from, $to);
     $bookings = $service->monthlySeries('bookings', $from, $to);
     $publicBookings = $service->monthlySeries('public_bookings', $from, $to);
+    $confirmedBookings = $service->monthlySeries('confirmed_bookings', $from, $to);
     $bookingTeams = $service->monthlySeries('booking_teams', $from, $to);
     $bookingPayments = $service->monthlySeries('booking_payments', $from, $to);
     $allSeries = $service->monthlySeriesForAll($from, $to);
@@ -302,6 +304,7 @@ it('builds monthly series for dashboard metrics', function () {
         'stripe_payments',
         'bookings',
         'public_bookings',
+        'confirmed_bookings',
         'booking_teams',
         'booking_payments',
     ])
@@ -310,6 +313,7 @@ it('builds monthly series for dashboard metrics', function () {
         ->and($allSeries['stripe_payments'])->toBe($stripePayments)
         ->and($allSeries['bookings'])->toBe($bookings)
         ->and($allSeries['public_bookings'])->toBe($publicBookings)
+        ->and($allSeries['confirmed_bookings'])->toBe($confirmedBookings)
         ->and($allSeries['booking_teams'])->toBe($bookingTeams)
         ->and($allSeries['booking_payments'])->toBe($bookingPayments)
         ->and($photos)->toHaveCount(2)
@@ -327,6 +331,8 @@ it('builds monthly series for dashboard metrics', function () {
         ->and($bookings[1]['value'])->toBe(1)
         ->and($publicBookings[0]['value'])->toBe(1)
         ->and($publicBookings[1]['value'])->toBe(1)
+        ->and($confirmedBookings[0]['value'])->toBe(1)
+        ->and($confirmedBookings[1]['value'])->toBe(1)
         ->and($bookingTeams[0]['value'])->toBe(1)
         ->and($bookingTeams[1]['value'])->toBe(1)
         ->and($bookingPayments[0]['value'])->toBe(1)
