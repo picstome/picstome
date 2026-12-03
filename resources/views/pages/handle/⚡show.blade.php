@@ -52,8 +52,7 @@ class extends Component
         $this->hasPublicGalleries = $this->team->galleries()->public()->exists();
         $this->paymentsAvailable = app(PaymentPlanLimitService::class)->canReceive($this->team);
 
-        $this->bookingsAvailable = config('picstome.bookings_public_profile', false)
-            && app(BookingPageGate::class)->canBook($this->team);
+        $this->bookingsAvailable = app(BookingPageGate::class)->canBook($this->team);
 
         $this->bookingProducts = $this->bookingsAvailable
             ? $this->team->products()->active()->orderBy('sort_order')->orderBy('name')->get()
@@ -86,7 +85,6 @@ class extends Component
             'description' => $this->description,
         ]);
     }
-
 }; ?>
 
 

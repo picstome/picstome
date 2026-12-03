@@ -20,14 +20,14 @@ new class extends Component
                 <x-icon name="calendar-days" class="size-8" />
             </span>
 
-            <x-ts-badge color="green" size="sm" class="mt-5">{{ __('Coming soon') }}</x-ts-badge>
+            <x-ts-badge color="green" size="sm" class="mt-5">{{ __('Temporarily unavailable') }}</x-ts-badge>
 
             <x-ts-heading size="xl" level="1" class="text-brand-ink dark:text-brand-cream mt-4 font-semibold">
-                {{ __('Bookings are coming soon') }}
+                {{ __('Bookings are temporarily unavailable') }}
             </x-ts-heading>
 
             <x-ts-text class="text-brand-ink/70 dark:text-brand-sage/80 mt-2 max-w-lg">
-                {{ __('We are putting the finishing touches on online bookings. Soon you will be able to share your availability and accept reservations from your clients.') }}
+                {{ __('We are doing some maintenance on online bookings. Please try again later.') }}
             </x-ts-text>
 
             <div class="mt-7 flex flex-wrap items-center justify-center gap-2">

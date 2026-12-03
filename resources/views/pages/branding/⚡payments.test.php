@@ -144,7 +144,6 @@ it('can toggle stripe_test_mode', function () {
 it('saves Bizum settings independently from the booking feature flags', function () {
     config([
         'picstome.bookings_feature_enabled' => false,
-        'picstome.bookings_feature_admin_only' => true,
     ]);
 
     $user = User::factory()->withPersonalTeam()->create();
@@ -177,7 +176,6 @@ it('requires a phone when Bizum is enabled', function () {
 it('uses the same Bizum configuration as the booking settings', function () {
     config([
         'picstome.bookings_feature_enabled' => true,
-        'picstome.bookings_feature_admin_only' => true,
         'picstome.admin_emails' => ['admin@example.com'],
     ]);
 

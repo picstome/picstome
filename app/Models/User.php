@@ -191,17 +191,12 @@ class User extends Authenticatable implements MustVerifyEmail
     }
 
     /**
-     * Whether the user can see the booking tool while it is being tested.
-     * The feature flag hides it everywhere and `ADMIN_ONLY` publishes it.
+     * Whether bookings are available. The former admin-only rollout is gone;
+     * the only remaining control is the operational kill switch.
      */
     public function canSeeBookingsFeature(): bool
     {
-        if (! config('picstome.bookings_feature_enabled', true)) {
-            return false;
-        }
-
-        return ! config('picstome.bookings_feature_admin_only', true)
-            || $this->isAdministrator();
+        return (bool) config('picstome.bookings_feature_enabled', true);
     }
 
     /**

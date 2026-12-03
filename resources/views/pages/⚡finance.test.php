@@ -22,7 +22,6 @@ it('requires authentication', function () {
 it('shows revenue, invoice and booking figures', function () {
     config([
         'picstome.bookings_feature_enabled' => true,
-        'picstome.bookings_feature_admin_only' => false,
     ]);
 
     $user = User::factory()->withPersonalTeam()->create();
@@ -68,18 +67,14 @@ it('shows revenue, invoice and booking figures', function () {
         ->assertSeeHtml('btn-coral');
 });
 
-it('hides the booking block when the feature is admin-only', function () {
-    config([
-        'picstome.bookings_feature_enabled' => true,
-        'picstome.bookings_feature_admin_only' => true,
-        'picstome.admin_emails' => ['admin@example.com'],
-    ]);
+it('hides the booking block when bookings are disabled', function () {
+    config(['picstome.bookings_feature_enabled' => false]);
 
     $user = User::factory()->withPersonalTeam()->create();
 
     Livewire::actingAs($user)
         ->test('pages::finance')
-        ->assertSee('Coming soon')
+        ->assertSee('Temporarily unavailable')
         ->assertSee(route('bookings.coming-soon'))
         ->assertDontSee('Pending bookings')
         ->assertDontSee('Open the agenda');

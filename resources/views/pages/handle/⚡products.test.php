@@ -19,7 +19,6 @@ beforeEach(function () {
 
     config([
         'picstome.bookings_feature_enabled' => true,
-        'picstome.bookings_feature_admin_only' => true,
         'picstome.admin_emails' => [$this->user->email],
         'picstome.payments_fake' => true,
         'app.debug' => true,
@@ -65,12 +64,6 @@ it('hides inactive products', function () {
 
 it('is not available when the feature is disabled', function () {
     config(['picstome.bookings_feature_enabled' => false]);
-
-    get('/@'.$this->team->handle.'/products')->assertNotFound();
-});
-
-it('is not available for a team whose owner cannot see the feature', function () {
-    config(['picstome.admin_emails' => []]);
 
     get('/@'.$this->team->handle.'/products')->assertNotFound();
 });

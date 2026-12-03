@@ -31,7 +31,6 @@ beforeEach(function () {
 
     config([
         'picstome.bookings_feature_enabled' => true,
-        'picstome.bookings_feature_admin_only' => true,
         'picstome.admin_emails' => [$this->user->email],
         'picstome.payments_fake' => true,
         'app.debug' => true,
@@ -60,16 +59,16 @@ beforeEach(function () {
     ]);
 });
 
-it('shows the bookable products on the public profile when the public flag is on', function () {
-    config(['picstome.bookings_public_profile' => true]);
-
+it('shows the bookable products on the public profile', function () {
     get('/@'.$this->team->handle)
         ->assertSuccessful()
         ->assertSee('Book a session')
         ->assertSee(route('handle.products', ['handle' => $this->team->handle]), false);
 });
 
-it('hides the booking section from the biolink by default', function () {
+it('hides the booking section when the team has no active products', function () {
+    $this->product->update(['is_active' => false]);
+
     get('/@'.$this->team->handle)
         ->assertSuccessful()
         ->assertDontSee('Book a session');
@@ -148,12 +147,6 @@ it('ignores a month before today and an invalid month on the public calendar', f
 
 it('is not available when the feature is disabled', function () {
     config(['picstome.bookings_feature_enabled' => false]);
-
-    get('/@'.$this->team->handle.'/book')->assertNotFound();
-});
-
-it('is not available for a team whose owner cannot see the feature', function () {
-    config(['picstome.admin_emails' => []]);
 
     get('/@'.$this->team->handle.'/book')->assertNotFound();
 });

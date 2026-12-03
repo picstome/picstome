@@ -154,8 +154,8 @@ new class extends Component
     }
 
     /**
-     * The booking tool is still admin-only, so the agenda is hidden for
-     * everyone else until the flag is published.
+     * Bookings are available to every photographer; only the kill switch
+     * hides the agenda.
      */
     #[Computed]
     public function canSeeBookings(): bool
