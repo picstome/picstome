@@ -42,7 +42,6 @@ beforeEach(function () {
 
     config([
         'picstome.bookings_feature_enabled' => true,
-        'picstome.bookings_feature_admin_only' => true,
         'picstome.admin_emails' => [$this->user->email],
         'picstome.payments_fake' => true,
     ]);

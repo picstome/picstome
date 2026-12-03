@@ -34,7 +34,6 @@ beforeEach(function () {
 it('offers Bizum even when the booking feature flags are disabled', function () {
     config([
         'picstome.bookings_feature_enabled' => false,
-        'picstome.bookings_feature_admin_only' => true,
     ]);
 
     $this->team->update([

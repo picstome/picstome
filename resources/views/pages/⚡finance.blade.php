@@ -100,8 +100,8 @@ new class extends Component
     }
 
     /**
-     * Administrators open the agenda; everyone else gets the teaser page until
-     * the feature flag is published.
+     * When bookings are disabled by the kill switch, everyone gets the
+     * unavailable page instead of the agenda.
      */
     #[Computed]
     public function bookingsUrl(): string
@@ -188,8 +188,8 @@ new class extends Component
             <x-stat-card
                 class="h-full"
                 :label="__('Bookings')"
-                :value="$this->canSeeBookings ? $this->pendingBookings->count() : __('Coming soon')"
-                :hint="$this->canSeeBookings ? __('Waiting for payment or Bizum') : __('Online bookings are on the way')"
+                :value="$this->canSeeBookings ? $this->pendingBookings->count() : __('Temporarily unavailable')"
+                :hint="$this->canSeeBookings ? __('Waiting for payment or Bizum') : __('Online bookings are temporarily unavailable')"
             />
         </a>
     </div>

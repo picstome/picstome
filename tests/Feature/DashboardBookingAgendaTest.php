@@ -19,7 +19,6 @@ beforeEach(function () {
 
     config([
         'picstome.bookings_feature_enabled' => true,
-        'picstome.bookings_feature_admin_only' => true,
         'picstome.admin_emails' => [$this->user->email],
     ]);
 
@@ -32,7 +31,7 @@ beforeEach(function () {
     ]);
 });
 
-it('shows only unpaid bookings on the dashboard for administrators', function () {
+it('shows only unpaid bookings on the dashboard', function () {
     $confirmed = Booking::factory()->for($this->team)->create([
         'status' => BookingStatus::Confirmed,
         'product_name' => 'Already paid session',
@@ -51,8 +50,8 @@ it('shows only unpaid bookings on the dashboard for administrators', function ()
         ->assertDontSee('Luis Ramos');
 });
 
-it('hides the pending payments reminder from users without access', function () {
-    config(['picstome.admin_emails' => []]);
+it('hides the pending payments reminder when bookings are disabled', function () {
+    config(['picstome.bookings_feature_enabled' => false]);
 
     actingAs($this->user)
         ->get('/dashboard')

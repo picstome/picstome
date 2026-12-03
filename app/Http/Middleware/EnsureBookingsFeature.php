@@ -7,11 +7,9 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Gate the booking tool behind the feature flag.
+ * Gate the booking tool behind the kill switch.
  *
- * While `bookings_feature_admin_only` is on, only administrators reach these
- * screens. Everyone else is sent to the "coming soon" page, which becomes a
- * redirect to the agenda as soon as the flag is published.
+ * When bookings are disabled, everyone is sent to the unavailable page.
  */
 class EnsureBookingsFeature
 {

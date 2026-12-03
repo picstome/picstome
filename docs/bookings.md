@@ -5,11 +5,13 @@ booking pages, card and Bizum payments, invoices, reminders and agenda.
 
 ## Feature flags
 
+Bookings are available to every photographer and appear on the public biolink
+when the team has active products. The former admin-only and public-profile
+rollout flags were removed once the feature was announced.
+
 | Variable | Default | Purpose |
 |---|---|---|
-| `PICSTOME_BOOKINGS_FEATURE_ENABLED` | `true` | Kill switch. `false` hides bookings from everyone, admins included. |
-| `PICSTOME_BOOKINGS_FEATURE_ADMIN_ONLY` | `true` | Limits the feature to admin accounts while it is being tested. Non-admin users are sent from the agenda to `/bookings/coming-soon`. |
-| `PICSTOME_BOOKINGS_PUBLIC_PROFILE` | `false` | Shows products on the public biolink. The direct URL (`/@handle/products`) works either way. |
+| `PICSTOME_BOOKINGS_FEATURE_ENABLED` | `true` | Kill switch. `false` hides bookings from everyone during an incident. |
 | `PICSTOME_BOOKINGS_HOLD_MINUTES` | `15` | How long an unpaid card booking keeps its slot. |
 | `PICSTOME_BOOKINGS_BIZUM_EXPIRY_HOURS` | `24` | How long a Bizum booking waits for the photographer. |
 
