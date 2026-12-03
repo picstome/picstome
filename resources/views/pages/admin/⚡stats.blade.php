@@ -92,6 +92,10 @@ new class extends Component
             'lifetime_users' => __('Lifetime users'),
             'invoices' => __('Invoices'),
             'stripe_payments' => __('Stripe payments'),
+            'bookings' => __('Bookings'),
+            'public_bookings' => __('Public page bookings'),
+            'booking_teams' => __('Teams booking'),
+            'booking_payments' => __('Booking payments'),
         ];
     }
 
@@ -293,6 +297,144 @@ new class extends Component
                         data-test="stripe-payments-card"
                         clickable
                         x-on:click="chart = 'stripe_payments'; $tsui.open.modal('usage-chart')"
+                    />
+                </x-stat-group>
+            </div>
+        </x-ts-card>
+    </section>
+
+    <section class="mt-8" aria-labelledby="bookings-heading">
+        <div class="flex flex-wrap items-end justify-between gap-3">
+            <div>
+                <div class="flex items-center gap-2">
+                    <x-icon name="calendar-days" class="text-brand-coral size-5" />
+
+                    <x-ts-heading
+                        id="bookings-heading"
+                        size="lg"
+                        class="text-brand-green dark:text-brand-cream font-semibold"
+                    >
+                        {{ __('Bookings') }}
+                    </x-ts-heading>
+                </div>
+
+                <x-ts-text class="text-brand-ink/70 dark:text-brand-sage/80 mt-1">
+                    {{ __('Sessions booked, their outcome and which teams use the feature.') }}
+                </x-ts-text>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-3">
+                <x-ts-text class="text-brand-ink/70 dark:text-brand-sage/80 text-sm font-medium">
+                    {{ $this->periodLabel }}
+                </x-ts-text>
+
+                <x-ts-text class="text-brand-ink/55 dark:text-brand-sage/70 flex items-center gap-2 text-xs font-medium">
+                    <x-icon name="chart-bar" class="size-4" />
+                    {{ __('Click a metric to see its 12-month chart') }}
+                </x-ts-text>
+            </div>
+        </div>
+
+        <x-ts-card class="mt-4 overflow-hidden p-0!">
+            <div class="divide-brand-green/10 dark:divide-white/10 grid divide-y lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+                <x-stat-group :title="__('Volume')" :description="__('Created in the period')" icon="calendar-days" tone="green">
+                    <x-stat-row
+                        :label="__('Bookings')"
+                        :value="number_format($this->rangeStats['bookings'])"
+                        :hint="__('Booked sessions in the period')"
+                        data-test="bookings-card"
+                        clickable
+                        x-on:click="chart = 'bookings'; $tsui.open.modal('usage-chart')"
+                    />
+
+                    <x-stat-row
+                        :label="__('Public page')"
+                        :value="number_format($this->rangeStats['public_bookings'])"
+                        :hint="__('From the booking page')"
+                        data-test="public-bookings-card"
+                        clickable
+                        x-on:click="chart = 'public_bookings'; $tsui.open.modal('usage-chart')"
+                    />
+
+                    <x-stat-row
+                        :label="__('Photographer-created')"
+                        :value="number_format($this->rangeStats['photographer_bookings'])"
+                        :hint="__('Manual or payment link')"
+                        data-test="photographer-bookings-card"
+                    />
+
+                    <x-stat-row
+                        :label="__('Booking payments')"
+                        :value="number_format($this->rangeStats['booking_payments'])"
+                        :hint="__('Completed payments linked to a booking')"
+                        data-test="booking-payments-card"
+                        clickable
+                        x-on:click="chart = 'booking_payments'; $tsui.open.modal('usage-chart')"
+                    />
+                </x-stat-group>
+
+                <x-stat-group :title="__('Outcome')" :description="__('What happened to them')" icon="check-circle" tone="coral">
+                    <x-stat-row
+                        :label="__('Confirmed')"
+                        :value="number_format($this->rangeStats['confirmed_bookings'])"
+                        :hint="__('Accepted or completed')"
+                        data-test="confirmed-bookings-card"
+                    />
+
+                    <x-stat-row
+                        :label="__('Pending')"
+                        :value="number_format($this->rangeStats['pending_bookings'])"
+                        :hint="__('Waiting for payment or confirmation')"
+                        data-test="pending-bookings-card"
+                    />
+
+                    <x-stat-row
+                        :label="__('Cancelled or expired')"
+                        :value="number_format($this->rangeStats['lost_bookings'])"
+                        :hint="__('Did not go ahead')"
+                        data-test="lost-bookings-card"
+                    />
+
+                    <x-stat-row
+                        :label="__('Teams booking')"
+                        :value="number_format($this->rangeStats['booking_teams'])"
+                        :hint="__('Distinct teams in the period')"
+                        data-test="booking-teams-card"
+                        clickable
+                        x-on:click="chart = 'booking_teams'; $tsui.open.modal('usage-chart')"
+                    />
+                </x-stat-group>
+
+                <x-stat-group :title="__('Adoption')" :description="__('All time')" icon="user-group" tone="sage">
+                    <x-stat-row
+                        :label="__('Total bookings')"
+                        :value="number_format($this->snapshot['bookings'])"
+                        :hint="__('All time')"
+                        data-test="bookings-total-card"
+                    />
+
+                    <x-stat-row
+                        :label="__('Teams with bookings')"
+                        :value="number_format($this->snapshot['booking_teams'])"
+                        :hint="__('They have used the feature')"
+                        data-test="teams-with-bookings-card"
+                    />
+
+                    <x-stat-row
+                        :label="__('Teams with products')"
+                        :value="number_format($this->snapshot['booking_ready_teams'])"
+                        :hint="__('With active booking products')"
+                        data-test="booking-ready-teams-card"
+                    />
+
+                    <x-stat-row
+                        :label="__('Accounts using bookings')"
+                        :value="number_format($this->snapshot['booking_adoption'], 1).'%'"
+                        :hint="__(':count of :total accounts', [
+                            'count' => number_format($this->snapshot['booking_teams']),
+                            'total' => number_format($this->snapshot['accounts']),
+                        ])"
+                        data-test="booking-adoption-card"
                     />
                 </x-stat-group>
             </div>

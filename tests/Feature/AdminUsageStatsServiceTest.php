@@ -1,10 +1,13 @@
 <?php
 
+use App\Enums\BookingStatus;
+use App\Models\Booking;
 use App\Models\Contract;
 use App\Models\Gallery;
 use App\Models\Invoice;
 use App\Models\Payment;
 use App\Models\Photo;
+use App\Models\Product;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\AdminUsageStatsService;
@@ -120,6 +123,67 @@ it('counts issued invoices, stripe payments, and onboarded stripe accounts', fun
         ->and($stats['accounts'])->toBe(3);
 });
 
+it('counts booking usage, sources, outcomes and payments', function () {
+    $bookingUser = User::factory()->withPersonalTeam()->create();
+    $bookingTeam = $bookingUser->personalTeam();
+
+    $otherUser = User::factory()->withPersonalTeam()->create();
+    $otherTeam = $otherUser->personalTeam();
+
+    Product::factory()->for($bookingTeam)->create(['is_active' => true]);
+
+    $confirmed = Booking::factory()->for($bookingTeam)->create([
+        'status' => BookingStatus::Confirmed,
+        'source' => 'public',
+        'created_at' => now()->subDays(2),
+    ]);
+
+    Booking::factory()->for($bookingTeam)->pending()->create([
+        'source' => 'public',
+        'created_at' => now()->subDays(2),
+    ]);
+
+    Booking::factory()->for($bookingTeam)->create([
+        'status' => BookingStatus::Cancelled,
+        'source' => 'manual',
+        'created_at' => now()->subDays(2),
+    ]);
+
+    Booking::factory()->for($otherTeam)->create([
+        'status' => BookingStatus::Expired,
+        'source' => 'public',
+        'created_at' => now()->subDays(2),
+    ]);
+
+    Booking::factory()->for($bookingTeam)->create([
+        'status' => BookingStatus::Confirmed,
+        'source' => 'public',
+        'created_at' => now()->subDays(20),
+    ]);
+
+    Payment::factory()->for($bookingTeam)->create([
+        'booking_id' => $confirmed->id,
+        'completed_at' => now()->subDay(),
+    ]);
+
+    $service = app(AdminUsageStatsService::class);
+    $snapshot = $service->snapshot();
+    $range = $service->range(now()->subDays(10)->startOfDay(), now()->endOfDay());
+
+    expect($snapshot['bookings'])->toBe(5)
+        ->and($snapshot['booking_teams'])->toBe(2)
+        ->and($snapshot['booking_ready_teams'])->toBe(1)
+        ->and($snapshot['booking_adoption'])->toBe(100.0)
+        ->and($range['bookings'])->toBe(4)
+        ->and($range['booking_teams'])->toBe(2)
+        ->and($range['public_bookings'])->toBe(3)
+        ->and($range['photographer_bookings'])->toBe(1)
+        ->and($range['confirmed_bookings'])->toBe(1)
+        ->and($range['pending_bookings'])->toBe(1)
+        ->and($range['lost_bookings'])->toBe(2)
+        ->and($range['booking_payments'])->toBe(1);
+});
+
 it('caches the snapshot until it is explicitly forgotten', function () {
     $service = app(AdminUsageStatsService::class);
 
@@ -196,6 +260,22 @@ it('builds monthly series for dashboard metrics', function () {
         'completed_at' => now()->startOfMonth()->addDay(),
     ]);
 
+    $lastBooking = Booking::factory()->for($team)->create([
+        'created_at' => now()->subMonthNoOverflow()->startOfMonth()->addDays(2),
+    ]);
+    $currentBooking = Booking::factory()->for($team)->create([
+        'created_at' => now()->startOfMonth()->addDay(),
+    ]);
+
+    Payment::factory()->for($team)->create([
+        'booking_id' => $lastBooking->id,
+        'completed_at' => now()->subMonthNoOverflow()->startOfMonth()->addDays(2),
+    ]);
+    Payment::factory()->for($team)->create([
+        'booking_id' => $currentBooking->id,
+        'completed_at' => now()->startOfMonth()->addDay(),
+    ]);
+
     $service = app(AdminUsageStatsService::class);
     $from = now()->subMonthNoOverflow()->startOfMonth();
     $to = now()->endOfDay();
@@ -205,12 +285,33 @@ it('builds monthly series for dashboard metrics', function () {
     $lifetimeUsers = $service->monthlySeries('lifetime_users', $from, $to);
     $invoices = $service->monthlySeries('invoices', $from, $to);
     $stripePayments = $service->monthlySeries('stripe_payments', $from, $to);
+    $bookings = $service->monthlySeries('bookings', $from, $to);
+    $publicBookings = $service->monthlySeries('public_bookings', $from, $to);
+    $bookingTeams = $service->monthlySeries('booking_teams', $from, $to);
+    $bookingPayments = $service->monthlySeries('booking_payments', $from, $to);
     $allSeries = $service->monthlySeriesForAll($from, $to);
 
-    expect($allSeries)->toHaveKeys(['photos', 'galleries', 'contracts', 'users', 'paid_users', 'lifetime_users', 'invoices', 'stripe_payments'])
+    expect($allSeries)->toHaveKeys([
+        'photos',
+        'galleries',
+        'contracts',
+        'users',
+        'paid_users',
+        'lifetime_users',
+        'invoices',
+        'stripe_payments',
+        'bookings',
+        'public_bookings',
+        'booking_teams',
+        'booking_payments',
+    ])
         ->and($allSeries['photos'])->toBe($photos)
         ->and($allSeries['invoices'])->toBe($invoices)
         ->and($allSeries['stripe_payments'])->toBe($stripePayments)
+        ->and($allSeries['bookings'])->toBe($bookings)
+        ->and($allSeries['public_bookings'])->toBe($publicBookings)
+        ->and($allSeries['booking_teams'])->toBe($bookingTeams)
+        ->and($allSeries['booking_payments'])->toBe($bookingPayments)
         ->and($photos)->toHaveCount(2)
         ->and($photos[0]['value'])->toBe(1)
         ->and($photos[1]['value'])->toBe(1)
@@ -222,6 +323,14 @@ it('builds monthly series for dashboard metrics', function () {
         ->and($invoices[1]['value'])->toBe(1)
         ->and($stripePayments[0]['value'])->toBe(1)
         ->and($stripePayments[1]['value'])->toBe(1)
+        ->and($bookings[0]['value'])->toBe(1)
+        ->and($bookings[1]['value'])->toBe(1)
+        ->and($publicBookings[0]['value'])->toBe(1)
+        ->and($publicBookings[1]['value'])->toBe(1)
+        ->and($bookingTeams[0]['value'])->toBe(1)
+        ->and($bookingTeams[1]['value'])->toBe(1)
+        ->and($bookingPayments[0]['value'])->toBe(1)
+        ->and($bookingPayments[1]['value'])->toBe(1)
         ->and($photos[1]['month'])->toBe(now()->format('Y-m'))
         ->and($photos[1]['label'])->toBe(now()->startOfMonth()->toDateString());
 });

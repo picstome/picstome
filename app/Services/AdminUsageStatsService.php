@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Enums\BookingStatus;
+use App\Models\Booking;
 use App\Models\Contract;
 use App\Models\Gallery;
 use App\Models\Invoice;
@@ -25,9 +27,22 @@ use InvalidArgumentException;
  */
 class AdminUsageStatsService
 {
-    private const CACHE_PREFIX = 'admin-usage-stats:v2';
+    private const CACHE_PREFIX = 'admin-usage-stats:v3';
 
-    private const METRICS = ['photos', 'galleries', 'contracts', 'users', 'paid_users', 'lifetime_users', 'invoices', 'stripe_payments'];
+    private const METRICS = [
+        'photos',
+        'galleries',
+        'contracts',
+        'users',
+        'paid_users',
+        'lifetime_users',
+        'invoices',
+        'stripe_payments',
+        'bookings',
+        'public_bookings',
+        'booking_teams',
+        'booking_payments',
+    ];
 
     /**
      * @return array{
@@ -43,6 +58,10 @@ class AdminUsageStatsService
      *     invoice_teams: int,
      *     stripe_payments: int,
      *     stripe_accounts: int,
+     *     bookings: int,
+     *     booking_teams: int,
+     *     booking_ready_teams: int,
+     *     booking_adoption: float,
      *     accounts: int,
      *     avg_photos_per_user: float,
      *     avg_photos_per_paid_user: float,
@@ -71,6 +90,14 @@ class AdminUsageStatsService
      *     invoices: int,
      *     invoice_teams: int,
      *     stripe_payments: int,
+     *     bookings: int,
+     *     booking_teams: int,
+     *     public_bookings: int,
+     *     photographer_bookings: int,
+     *     confirmed_bookings: int,
+     *     pending_bookings: int,
+     *     lost_bookings: int,
+     *     booking_payments: int,
      *     computed_at: string
      * }
      */
@@ -178,6 +205,10 @@ class AdminUsageStatsService
      *     invoice_teams: int,
      *     stripe_payments: int,
      *     stripe_accounts: int,
+     *     bookings: int,
+     *     booking_teams: int,
+     *     booking_ready_teams: int,
+     *     booking_adoption: float,
      *     accounts: int,
      *     avg_photos_per_user: float,
      *     avg_photos_per_paid_user: float,
@@ -199,6 +230,14 @@ class AdminUsageStatsService
         $lifetimePhotos = $this->photoCountForTeams($this->lifetimeTeamsQuery());
         $freePhotos = max(0, $photos - $paidPhotos - $lifetimePhotos);
 
+        $accounts = Team::query()->where('personal_team', true)->count();
+        $bookings = Booking::query()->count();
+        $bookingTeams = Booking::query()->distinct()->count('team_id');
+        $bookingReadyTeams = Team::query()
+            ->where('personal_team', true)
+            ->whereHas('products', fn (Builder $query) => $query->where('is_active', true))
+            ->count();
+
         return [
             'photos' => $photos,
             'storage_bytes' => StorageUsageService::total(),
@@ -212,7 +251,11 @@ class AdminUsageStatsService
             'invoice_teams' => $this->issuedInvoicesQuery()->distinct()->count('team_id'),
             'stripe_payments' => $this->stripePaymentsQuery()->count(),
             'stripe_accounts' => $this->stripeAccountsQuery()->count(),
-            'accounts' => Team::query()->where('personal_team', true)->count(),
+            'bookings' => $bookings,
+            'booking_teams' => $bookingTeams,
+            'booking_ready_teams' => $bookingReadyTeams,
+            'booking_adoption' => $accounts > 0 ? round($bookingTeams / $accounts * 100, 1) : 0.0,
+            'accounts' => $accounts,
             'avg_photos_per_user' => $this->average($photos, $users),
             'avg_photos_per_paid_user' => $this->average($paidPhotos, $paidUsers),
             'avg_photos_per_lifetime_user' => $this->average($lifetimePhotos, $lifetimeUsers),
@@ -232,6 +275,14 @@ class AdminUsageStatsService
      *     invoices: int,
      *     invoice_teams: int,
      *     stripe_payments: int,
+     *     bookings: int,
+     *     booking_teams: int,
+     *     public_bookings: int,
+     *     photographer_bookings: int,
+     *     confirmed_bookings: int,
+     *     pending_bookings: int,
+     *     lost_bookings: int,
+     *     booking_payments: int,
      *     computed_at: string
      * }
      */
@@ -271,6 +322,38 @@ class AdminUsageStatsService
                 ->when($from, fn (Builder $query) => $query->where('completed_at', '>=', $from))
                 ->where('completed_at', '<=', $to)
                 ->count(),
+            'bookings' => $this->bookingsCreatedInRange($from, $to)->count(),
+            'booking_teams' => $this->bookingsCreatedInRange($from, $to)->distinct()->count('team_id'),
+            'public_bookings' => $this->bookingsCreatedInRange($from, $to)
+                ->where('source', 'public')
+                ->count(),
+            'photographer_bookings' => $this->bookingsCreatedInRange($from, $to)
+                ->whereIn('source', ['manual', 'payment_link'])
+                ->count(),
+            'confirmed_bookings' => $this->bookingsCreatedInRange($from, $to)
+                ->whereIn('status', [
+                    BookingStatus::Confirmed->value,
+                    BookingStatus::Completed->value,
+                ])
+                ->count(),
+            'pending_bookings' => $this->bookingsCreatedInRange($from, $to)
+                ->whereIn('status', [
+                    BookingStatus::PendingPayment->value,
+                    BookingStatus::PendingManual->value,
+                    BookingStatus::PendingConfirmation->value,
+                ])
+                ->count(),
+            'lost_bookings' => $this->bookingsCreatedInRange($from, $to)
+                ->whereIn('status', [
+                    BookingStatus::Cancelled->value,
+                    BookingStatus::Expired->value,
+                    BookingStatus::NoShow->value,
+                ])
+                ->count(),
+            'booking_payments' => $this->bookingPaymentsQuery()
+                ->when($from, fn (Builder $query) => $query->where('completed_at', '>=', $from))
+                ->where('completed_at', '<=', $to)
+                ->count(),
             'computed_at' => now()->toIso8601String(),
         ];
     }
@@ -292,6 +375,15 @@ class AdminUsageStatsService
             'lifetime_users' => $this->monthlyLifetimeUsers($from, $to),
             'invoices' => $this->monthlyCount($this->issuedInvoicesQuery(), 'issued_at', $from, $to),
             'stripe_payments' => $this->monthlyCount($this->stripePaymentsQuery(), 'completed_at', $from, $to),
+            'bookings' => $this->monthlyCount(Booking::query(), 'created_at', $from, $to),
+            'public_bookings' => $this->monthlyCount(
+                Booking::query()->where('source', 'public'),
+                'created_at',
+                $from,
+                $to,
+            ),
+            'booking_teams' => $this->monthlyBookingTeams($from, $to),
+            'booking_payments' => $this->monthlyCount($this->bookingPaymentsQuery(), 'completed_at', $from, $to),
             default => throw new InvalidArgumentException("Unknown usage metric [{$metric}]."),
         };
 
@@ -355,6 +447,22 @@ class AdminUsageStatsService
             ->whereBetween('lifetime_at', [$from, $to])
             ->selectRaw($this->monthExpression('lifetime_at').' as month')
             ->selectRaw('count(distinct teams.user_id) as total')
+            ->groupBy('month')
+            ->pluck('total', 'month')
+            ->all();
+    }
+
+    /**
+     * Distinct teams that created at least one booking in each month.
+     *
+     * @return array<string, int>
+     */
+    private function monthlyBookingTeams(CarbonInterface $from, CarbonInterface $to): array
+    {
+        return Booking::query()
+            ->whereBetween('created_at', [$from, $to])
+            ->selectRaw($this->monthExpression('created_at').' as month')
+            ->selectRaw('count(distinct team_id) as total')
             ->groupBy('month')
             ->pluck('total', 'month')
             ->all();
@@ -428,6 +536,26 @@ class AdminUsageStatsService
             ->whereNotNull('completed_at')
             ->whereNotNull('stripe_payment_intent_id')
             ->where('stripe_payment_intent_id', 'not like', 'fake_%');
+    }
+
+    /**
+     * Bookings created inside the reporting range.
+     */
+    private function bookingsCreatedInRange(?CarbonInterface $from, CarbonInterface $to): Builder
+    {
+        return Booking::query()
+            ->when($from, fn (Builder $query) => $query->where('created_at', '>=', $from))
+            ->where('created_at', '<=', $to);
+    }
+
+    /**
+     * Completed payments attached to a booking, including cash and transfers.
+     */
+    private function bookingPaymentsQuery(): Builder
+    {
+        return Payment::query()
+            ->whereNotNull('booking_id')
+            ->completed();
     }
 
     /**

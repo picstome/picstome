@@ -34,12 +34,28 @@ it('allows an admin to view usage stats', function () {
         ->assertSee('Users and plans')
         ->assertSee('Library')
         ->assertSee('Monetization')
+        ->assertSee('Bookings')
+        ->assertSee('Volume')
+        ->assertSee('Outcome')
+        ->assertSee('Adoption')
         ->assertSee('Click a metric to see its 12-month chart')
         ->assertSeeHtml('data-test="invoices-card"')
         ->assertSeeHtml('data-test="invoices-total-card"')
         ->assertSeeHtml('data-test="stripe-payments-card"')
         ->assertSeeHtml('data-test="stripe-payments-total-card"')
-        ->assertSeeHtml('data-test="stripe-accounts-card"');
+        ->assertSeeHtml('data-test="stripe-accounts-card"')
+        ->assertSeeHtml('data-test="bookings-card"')
+        ->assertSeeHtml('data-test="public-bookings-card"')
+        ->assertSeeHtml('data-test="photographer-bookings-card"')
+        ->assertSeeHtml('data-test="booking-payments-card"')
+        ->assertSeeHtml('data-test="confirmed-bookings-card"')
+        ->assertSeeHtml('data-test="pending-bookings-card"')
+        ->assertSeeHtml('data-test="lost-bookings-card"')
+        ->assertSeeHtml('data-test="booking-teams-card"')
+        ->assertSeeHtml('data-test="bookings-total-card"')
+        ->assertSeeHtml('data-test="teams-with-bookings-card"')
+        ->assertSeeHtml('data-test="booking-ready-teams-card"')
+        ->assertSeeHtml('data-test="booking-adoption-card"');
 });
 
 it('forbids access to usage stats for non-admins', function () {
