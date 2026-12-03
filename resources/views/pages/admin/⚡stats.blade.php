@@ -78,6 +78,155 @@ new class extends Component
     }
 
     /**
+     * Every metric on the page, grouped for the "All metrics" table.
+     *
+     * Values are pre-formatted so the view only has to print them; a null
+     * period means the metric cannot be scoped to a date range.
+     *
+     * @return list<array{
+     *     title: string,
+     *     rows: list<array{
+     *         key: string,
+     *         label: string,
+     *         hint: string|null,
+     *         period: string|null,
+     *         total: string,
+     *         chart: string|null
+     *     }>
+     * }>
+     */
+    #[Computed]
+    public function metricGroups(): array
+    {
+        $snapshot = $this->snapshot;
+        $range = $this->rangeStats;
+
+        return [
+            [
+                'title' => __('Users'),
+                'rows' => [
+                    [
+                        'key' => 'users',
+                        'label' => __('Users'),
+                        'hint' => null,
+                        'period' => number_format($range['users']),
+                        'total' => number_format($snapshot['users']),
+                        'chart' => 'users',
+                    ],
+                    [
+                        'key' => 'paid-subscriptions',
+                        'label' => __('Paid subscriptions'),
+                        'hint' => __('Started in the period · active now'),
+                        'period' => number_format($range['paid_users']),
+                        'total' => number_format($snapshot['paid_users']),
+                        'chart' => 'paid_users',
+                    ],
+                    [
+                        'key' => 'lifetime-users',
+                        'label' => __('Lifetime users'),
+                        'hint' => __('Purchased or granted'),
+                        'period' => number_format($range['lifetime_users']),
+                        'total' => number_format($snapshot['lifetime_users']),
+                        'chart' => 'lifetime_users',
+                    ],
+                    [
+                        'key' => 'stripe-accounts',
+                        'label' => __('Stripe accounts'),
+                        'hint' => __(':count of :total accounts', [
+                            'count' => number_format($snapshot['stripe_accounts']),
+                            'total' => number_format($snapshot['accounts']),
+                        ]),
+                        'period' => null,
+                        'total' => number_format($snapshot['stripe_accounts']),
+                        'chart' => null,
+                    ],
+                ],
+            ],
+            [
+                'title' => __('Content'),
+                'rows' => [
+                    [
+                        'key' => 'photos',
+                        'label' => __('Photos'),
+                        'hint' => null,
+                        'period' => number_format($range['photos']),
+                        'total' => number_format($snapshot['photos']),
+                        'chart' => 'photos',
+                    ],
+                    [
+                        'key' => 'storage',
+                        'label' => __('S3 storage used'),
+                        'hint' => __('Includes retained versions'),
+                        'period' => null,
+                        'total' => $this->formatFileSize($snapshot['storage_bytes']),
+                        'chart' => null,
+                    ],
+                    [
+                        'key' => 'galleries',
+                        'label' => __('Galleries'),
+                        'hint' => null,
+                        'period' => number_format($range['galleries']),
+                        'total' => number_format($snapshot['galleries']),
+                        'chart' => 'galleries',
+                    ],
+                    [
+                        'key' => 'contracts',
+                        'label' => __('Contracts'),
+                        'hint' => null,
+                        'period' => number_format($range['contracts']),
+                        'total' => number_format($snapshot['contracts']),
+                        'chart' => 'contracts',
+                    ],
+                ],
+            ],
+            [
+                'title' => __('Billing'),
+                'rows' => [
+                    [
+                        'key' => 'invoices',
+                        'label' => __('Invoices'),
+                        'hint' => $snapshot['invoice_teams'] > 0
+                            ? __('Used by :count teams', ['count' => number_format($snapshot['invoice_teams'])])
+                            : null,
+                        'period' => number_format($range['invoices']),
+                        'total' => number_format($snapshot['invoices']),
+                        'chart' => 'invoices',
+                    ],
+                    [
+                        'key' => 'stripe-payments',
+                        'label' => __('Stripe payments'),
+                        'hint' => __('Completed through Stripe'),
+                        'period' => number_format($range['stripe_payments']),
+                        'total' => number_format($snapshot['stripe_payments']),
+                        'chart' => 'stripe_payments',
+                    ],
+                ],
+            ],
+            [
+                'title' => __('Bookings'),
+                'rows' => [
+                    [
+                        'key' => 'confirmed-bookings',
+                        'label' => __('Confirmed bookings'),
+                        'hint' => __('Accepted or completed'),
+                        'period' => number_format($range['confirmed_bookings']),
+                        'total' => number_format($snapshot['confirmed_bookings']),
+                        'chart' => 'confirmed_bookings',
+                    ],
+                    [
+                        'key' => 'teams-with-bookings',
+                        'label' => __('Teams with bookings'),
+                        'hint' => __('Received at least one booking'),
+                        'period' => number_format($range['booking_teams']),
+                        'total' => number_format($snapshot['booking_teams']),
+                        'chart' => 'booking_teams',
+                    ],
+                ],
+            ],
+        ];
+    }
+
+    /**
      * @return array<string, string>
      */
     #[Computed]
@@ -171,6 +320,11 @@ new class extends Component
             <x-ts-text class="text-brand-ink/70 dark:text-brand-sage/80 mt-1">
                 {{ __('Content, users and revenue across Picstome.') }}
             </x-ts-text>
+
+            <div class="text-brand-ink/70 dark:text-brand-sage/80 mt-1 flex items-center gap-2 text-sm font-medium">
+                <x-icon name="clock" class="size-4" />
+                <span>{{ __('Updated :time', ['time' => $this->updatedLabel]) }}</span>
+            </div>
         </div>
 
         <div class="flex flex-wrap items-end gap-3">
@@ -184,12 +338,7 @@ new class extends Component
             </x-ts-select>
 
             @if ($preset === 'custom')
-                <x-date
-                    range
-                    wire:model.live="customRange"
-                    :label="__('Date range')"
-                    class="w-full sm:w-64"
-                />
+                <x-date range wire:model.live="customRange" :label="__('Date range')" class="w-full sm:w-64" />
             @endif
 
             <x-ts-button
@@ -204,243 +353,208 @@ new class extends Component
         </div>
     </div>
 
-    <section class="mt-8" aria-labelledby="period-heading">
+    <section class="mt-8" aria-labelledby="summary-heading">
         <div class="flex flex-wrap items-end justify-between gap-3">
             <div>
                 <div class="flex items-center gap-2">
                     <x-icon name="arrow-trending-up" class="text-brand-coral size-5" />
 
                     <x-ts-heading
-                        id="period-heading"
+                        id="summary-heading"
                         size="lg"
                         class="text-brand-green dark:text-brand-cream font-semibold"
                     >
-                        {{ __('New in period') }}
-                    </x-ts-heading>
-                </div>
-
-                <x-ts-text class="text-brand-ink/70 dark:text-brand-sage/80 mt-1">{{ $this->periodLabel }}</x-ts-text>
-            </div>
-
-            <x-ts-text class="text-brand-ink/55 dark:text-brand-sage/70 flex items-center gap-2 text-xs font-medium">
-                <x-icon name="chart-bar" class="size-4" />
-                {{ __('Click a metric to see its 12-month chart') }}
-            </x-ts-text>
-        </div>
-
-        <x-ts-card class="mt-4 overflow-hidden p-0!">
-            <div class="divide-brand-green/10 dark:divide-white/10 grid divide-y lg:grid-cols-3 lg:divide-x lg:divide-y-0">
-                <x-stat-group :title="__('Content')" :description="__('Created in the period')" icon="photo" tone="green">
-                    <x-stat-row
-                        :label="__('Photos')"
-                        :value="number_format($this->rangeStats['photos'])"
-                        data-test="photos-card"
-                        clickable
-                        x-on:click="chart = 'photos'; $tsui.open.modal('usage-chart')"
-                    />
-
-                    <x-stat-row
-                        :label="__('Galleries')"
-                        :value="number_format($this->rangeStats['galleries'])"
-                        clickable
-                        x-on:click="chart = 'galleries'; $tsui.open.modal('usage-chart')"
-                    />
-
-                    <x-stat-row
-                        :label="__('Contracts')"
-                        :value="number_format($this->rangeStats['contracts'])"
-                        clickable
-                        x-on:click="chart = 'contracts'; $tsui.open.modal('usage-chart')"
-                    />
-                </x-stat-group>
-
-                <x-stat-group :title="__('Users and plans')" :description="__('New accounts and plan changes')" icon="users" tone="coral">
-                    <x-stat-row
-                        :label="__('Users')"
-                        :value="number_format($this->rangeStats['users'])"
-                        clickable
-                        x-on:click="chart = 'users'; $tsui.open.modal('usage-chart')"
-                    />
-
-                    <x-stat-row
-                        :label="__('Paid users')"
-                        :value="number_format($this->rangeStats['paid_users'])"
-                        :hint="__('Subscription started')"
-                        clickable
-                        x-on:click="chart = 'paid_users'; $tsui.open.modal('usage-chart')"
-                    />
-
-                    <x-stat-row
-                        :label="__('Lifetime users')"
-                        :value="number_format($this->rangeStats['lifetime_users'])"
-                        :hint="__('Purchased or granted')"
-                        clickable
-                        x-on:click="chart = 'lifetime_users'; $tsui.open.modal('usage-chart')"
-                    />
-                </x-stat-group>
-
-                <x-stat-group :title="__('Billing')" :description="__('Invoices and Stripe payments')" icon="receipt-percent" tone="sage">
-                    <x-stat-row
-                        :label="__('Invoices')"
-                        :value="number_format($this->rangeStats['invoices'])"
-                        :hint="$this->rangeStats['invoice_teams'] > 0
-                            ? __('Used by :count teams', ['count' => number_format($this->rangeStats['invoice_teams'])])
-                            : __('No issued invoices')"
-                        data-test="invoices-card"
-                        clickable
-                        x-on:click="chart = 'invoices'; $tsui.open.modal('usage-chart')"
-                    />
-
-                    <x-stat-row
-                        :label="__('Stripe payments')"
-                        :value="number_format($this->rangeStats['stripe_payments'])"
-                        :hint="__('Completed through Stripe')"
-                        data-test="stripe-payments-card"
-                        clickable
-                        x-on:click="chart = 'stripe_payments'; $tsui.open.modal('usage-chart')"
-                    />
-                </x-stat-group>
-            </div>
-        </x-ts-card>
-    </section>
-
-    <section class="mt-8" aria-labelledby="bookings-heading">
-        <div class="flex flex-wrap items-end justify-between gap-3">
-            <div>
-                <div class="flex items-center gap-2">
-                    <x-icon name="calendar-days" class="text-brand-coral size-5" />
-
-                    <x-ts-heading
-                        id="bookings-heading"
-                        size="lg"
-                        class="text-brand-green dark:text-brand-cream font-semibold"
-                    >
-                        {{ __('Bookings') }}
+                        {{ __('Summary') }}
                     </x-ts-heading>
                 </div>
 
                 <x-ts-text class="text-brand-ink/70 dark:text-brand-sage/80 mt-1">
-                    {{ __('Sessions booked, their outcome and which teams use the feature.') }}
-                </x-ts-text>
-            </div>
-
-            <div class="flex flex-wrap items-center gap-3">
-                <x-ts-text class="text-brand-ink/70 dark:text-brand-sage/80 text-sm font-medium">
                     {{ $this->periodLabel }}
                 </x-ts-text>
+            </div>
+        </div>
 
-                <x-ts-text class="text-brand-ink/55 dark:text-brand-sage/70 flex items-center gap-2 text-xs font-medium">
-                    <x-icon name="chart-bar" class="size-4" />
+        <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <x-stat-card
+                :label="__('New users')"
+                :value="number_format($this->rangeStats['users'])"
+                :hint="__('Total: :count', ['count' => number_format($this->snapshot['users'])])"
+                clickable
+                x-on:click="chart = 'users'; $tsui.open.modal('usage-chart')"
+            />
+
+            <x-stat-card
+                :label="__('New subscriptions')"
+                :value="number_format($this->rangeStats['paid_users'])"
+                :hint="__('Active now: :count', ['count' => number_format($this->snapshot['paid_users'])])"
+                clickable
+                x-on:click="chart = 'paid_users'; $tsui.open.modal('usage-chart')"
+            />
+
+            <x-stat-card
+                :label="__('Confirmed bookings')"
+                :value="number_format($this->rangeStats['confirmed_bookings'])"
+                :hint="__('Total: :count', ['count' => number_format($this->snapshot['confirmed_bookings'])])"
+                clickable
+                x-on:click="chart = 'confirmed_bookings'; $tsui.open.modal('usage-chart')"
+            />
+
+            <x-stat-card
+                :label="__('Photos uploaded')"
+                :value="number_format($this->rangeStats['photos'])"
+                :hint="__('Total: :count', ['count' => number_format($this->snapshot['photos'])])"
+                data-test="photos-card"
+                clickable
+                x-on:click="chart = 'photos'; $tsui.open.modal('usage-chart')"
+            />
+        </div>
+    </section>
+
+    <section class="mt-8" aria-labelledby="metrics-heading">
+        <div class="flex flex-wrap items-end justify-between gap-3">
+            <div>
+                <div class="flex items-center gap-2">
+                    <x-icon name="queue-list" class="text-brand-coral size-5" />
+
+                    <x-ts-heading
+                        id="metrics-heading"
+                        size="lg"
+                        class="text-brand-green dark:text-brand-cream font-semibold"
+                    >
+                        {{ __('All metrics') }}
+                    </x-ts-heading>
+                </div>
+
+                <x-ts-text class="text-brand-ink/70 dark:text-brand-sage/80 mt-1">
                     {{ __('Click a metric to see its 12-month chart') }}
                 </x-ts-text>
             </div>
         </div>
 
         <x-ts-card class="mt-4 overflow-hidden p-0!">
-            <div class="divide-brand-green/10 dark:divide-white/10 grid divide-y lg:grid-cols-3 lg:divide-x lg:divide-y-0">
-                <x-stat-group :title="__('Volume')" :description="__('Created in the period')" icon="calendar-days" tone="green">
-                    <x-stat-row
-                        :label="__('Bookings')"
-                        :value="number_format($this->rangeStats['bookings'])"
-                        :hint="__('Booked sessions in the period')"
-                        data-test="bookings-card"
-                        clickable
-                        x-on:click="chart = 'bookings'; $tsui.open.modal('usage-chart')"
-                    />
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-sm">
+                    <thead class="text-brand-ink/60 dark:text-brand-sage/70 text-xs uppercase">
+                        <tr>
+                            <th class="px-4 py-3 font-semibold">{{ __('Metric') }}</th>
+                            <th class="px-4 py-3 text-right font-semibold">
+                                {{ __('In the period') }}
+                                <span class="mt-0.5 block text-[0.65rem] font-medium normal-case">
+                                    {{ $this->periodLabel }}
+                                </span>
+                            </th>
+                            <th class="px-4 py-3 text-right font-semibold">{{ __('Total') }}</th>
+                        </tr>
+                    </thead>
 
-                    <x-stat-row
-                        :label="__('Public page')"
-                        :value="number_format($this->rangeStats['public_bookings'])"
-                        :hint="__('From the booking page')"
-                        data-test="public-bookings-card"
-                        clickable
-                        x-on:click="chart = 'public_bookings'; $tsui.open.modal('usage-chart')"
-                    />
+                    @foreach ($this->metricGroups as $group)
+                        <tbody class="divide-brand-green/10 divide-y dark:divide-white/10">
+                            <tr class="bg-brand-sage-soft/60 dark:bg-brand-green/10">
+                                <th
+                                    colspan="3"
+                                    class="text-brand-green-deep dark:text-brand-cream px-4 py-2 text-xs font-semibold tracking-wide uppercase"
+                                >
+                                    {{ $group['title'] }}
+                                </th>
+                            </tr>
 
-                    <x-stat-row
-                        :label="__('Photographer-created')"
-                        :value="number_format($this->rangeStats['photographer_bookings'])"
-                        :hint="__('Manual or payment link')"
-                        data-test="photographer-bookings-card"
-                    />
+                            @foreach ($group['rows'] as $row)
+                                <tr
+                                    @if ($row['chart'])
+                                        role="button"
+                                        tabindex="0"
+                                        class="hover:bg-brand-ink/5 focus-visible:outline-brand-coral dark:hover:bg-white/10 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2"
+                                        x-on:keydown.enter="$el.click()"
+                                        x-on:keydown.space.prevent="$el.click()"
+                                        x-on:click="
+                                            chart = '{{ $row['chart'] }}'
+                                            $tsui.open.modal('usage-chart')
+                                        "
+                                    @endif
+                                    data-test="metric-{{ $row['key'] }}"
+                                >
+                                    <td class="px-4 py-3">
+                                        <span
+                                            class="text-brand-ink dark:text-brand-cream flex items-center gap-2 font-medium"
+                                        >
+                                            {{ $row['label'] }}
 
-                    <x-stat-row
-                        :label="__('Booking payments')"
-                        :value="number_format($this->rangeStats['booking_payments'])"
-                        :hint="__('Completed payments linked to a booking')"
-                        data-test="booking-payments-card"
-                        clickable
-                        x-on:click="chart = 'booking_payments'; $tsui.open.modal('usage-chart')"
-                    />
-                </x-stat-group>
+                                            @if ($row['chart'])
+                                                <x-icon
+                                                    name="chart-bar"
+                                                    class="text-brand-green/35 dark:text-brand-sage/35 size-4"
+                                                />
+                                            @endif
+                                        </span>
 
-                <x-stat-group :title="__('Outcome')" :description="__('What happened to them')" icon="check-circle" tone="coral">
-                    <x-stat-row
-                        :label="__('Confirmed')"
-                        :value="number_format($this->rangeStats['confirmed_bookings'])"
-                        :hint="__('Accepted or completed')"
-                        data-test="confirmed-bookings-card"
-                    />
-
-                    <x-stat-row
-                        :label="__('Pending')"
-                        :value="number_format($this->rangeStats['pending_bookings'])"
-                        :hint="__('Waiting for payment or confirmation')"
-                        data-test="pending-bookings-card"
-                    />
-
-                    <x-stat-row
-                        :label="__('Cancelled or expired')"
-                        :value="number_format($this->rangeStats['lost_bookings'])"
-                        :hint="__('Did not go ahead')"
-                        data-test="lost-bookings-card"
-                    />
-
-                    <x-stat-row
-                        :label="__('Teams booking')"
-                        :value="number_format($this->rangeStats['booking_teams'])"
-                        :hint="__('Distinct teams in the period')"
-                        data-test="booking-teams-card"
-                        clickable
-                        x-on:click="chart = 'booking_teams'; $tsui.open.modal('usage-chart')"
-                    />
-                </x-stat-group>
-
-                <x-stat-group :title="__('Adoption')" :description="__('All time')" icon="user-group" tone="sage">
-                    <x-stat-row
-                        :label="__('Total bookings')"
-                        :value="number_format($this->snapshot['bookings'])"
-                        :hint="__('All time')"
-                        data-test="bookings-total-card"
-                    />
-
-                    <x-stat-row
-                        :label="__('Teams with bookings')"
-                        :value="number_format($this->snapshot['booking_teams'])"
-                        :hint="__('They have used the feature')"
-                        data-test="teams-with-bookings-card"
-                    />
-
-                    <x-stat-row
-                        :label="__('Teams with products')"
-                        :value="number_format($this->snapshot['booking_ready_teams'])"
-                        :hint="__('With active booking products')"
-                        data-test="booking-ready-teams-card"
-                    />
-
-                    <x-stat-row
-                        :label="__('Accounts using bookings')"
-                        :value="number_format($this->snapshot['booking_adoption'], 1).'%'"
-                        :hint="__(':count of :total accounts', [
-                            'count' => number_format($this->snapshot['booking_teams']),
-                            'total' => number_format($this->snapshot['accounts']),
-                        ])"
-                        data-test="booking-adoption-card"
-                    />
-                </x-stat-group>
+                                        @if ($row['hint'])
+                                            <span
+                                                class="text-brand-ink/55 dark:text-brand-sage/65 mt-0.5 block text-xs font-medium"
+                                            >
+                                                {{ $row['hint'] }}
+                                            </span>
+                                        @endif
+                                    </td>
+                                    <td
+                                        class="text-brand-green dark:text-brand-sage px-4 py-3 text-right font-semibold tabular-nums"
+                                    >
+                                        {{ $row['period'] ?? '—' }}
+                                    </td>
+                                    <td
+                                        class="text-brand-ink dark:text-brand-cream px-4 py-3 text-right font-semibold tabular-nums"
+                                    >
+                                        {{ $row['total'] }}
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    @endforeach
+                </table>
             </div>
         </x-ts-card>
     </section>
+
+    <div class="mt-8 flex flex-wrap items-end justify-between gap-2">
+        <div>
+            <div class="flex items-center gap-2">
+                <x-icon name="user-group" class="text-brand-coral size-5" />
+
+                <x-ts-heading size="lg" class="text-brand-green dark:text-brand-cream font-semibold">
+                    {{ __('Average photos per user') }}
+                </x-ts-heading>
+            </div>
+
+            <x-ts-text class="text-brand-ink/70 dark:text-brand-sage/80 mt-1">
+                {{ __('Paid users have an active subscription. Lifetime includes purchased plans and admin grants.') }}
+            </x-ts-text>
+        </div>
+    </div>
+
+    <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <x-stat-card
+            :label="__('Users')"
+            :value="number_format($this->snapshot['avg_photos_per_user'], 1)"
+            :hint="__(':count users', ['count' => number_format($this->snapshot['users'])])"
+        />
+
+        <x-stat-card
+            :label="__('Free users')"
+            :value="number_format($this->snapshot['avg_photos_per_free_user'], 1)"
+            :hint="__(':count free users', ['count' => number_format($this->snapshot['free_users'])])"
+        />
+
+        <x-stat-card
+            :label="__('Paid')"
+            :value="number_format($this->snapshot['avg_photos_per_paid_user'], 1)"
+            :hint="__(':count paid subscribers', ['count' => number_format($this->snapshot['paid_users'])])"
+        />
+
+        <x-stat-card
+            :label="__('Lifetime users')"
+            :value="number_format($this->snapshot['avg_photos_per_lifetime_user'], 1)"
+            :hint="__(':count lifetime users', ['count' => number_format($this->snapshot['lifetime_users'])])"
+        />
+    </div>
 
     <section class="mt-8" aria-labelledby="attribution-heading">
         <div class="flex flex-wrap items-end justify-between gap-3">
@@ -488,7 +602,7 @@ new class extends Component
                                 <th class="px-4 py-3 text-right font-semibold">{{ __('Conversion') }}</th>
                             </tr>
                         </thead>
-                        <tbody class="divide-brand-green/10 dark:divide-white/10 divide-y">
+                        <tbody class="divide-brand-green/10 divide-y dark:divide-white/10">
                             @foreach ($attribution as $row)
                                 <tr data-test="attribution-row">
                                     <td class="px-4 py-3 font-medium">{{ $row['source'] }}</td>
@@ -501,7 +615,7 @@ new class extends Component
                                 </tr>
                             @endforeach
                         </tbody>
-                        <tfoot class="border-brand-green/10 dark:border-white/10 border-t">
+                        <tfoot class="border-brand-green/10 border-t dark:border-white/10">
                             <tr class="font-semibold">
                                 <td class="px-4 py-3">{{ __('Total') }}</td>
                                 <td class="px-4 py-3"></td>
@@ -517,132 +631,6 @@ new class extends Component
             @endif
         </x-ts-card>
     </section>
-
-    <section class="mt-8" aria-labelledby="totals-heading">
-        <div class="flex flex-wrap items-end justify-between gap-3">
-            <div class="flex items-center gap-2">
-                <x-icon name="chart-pie" class="text-brand-coral size-5" />
-
-                <x-ts-heading
-                    id="totals-heading"
-                    size="lg"
-                    class="text-brand-green dark:text-brand-cream font-semibold"
-                >
-                    {{ __('Current totals') }}
-                </x-ts-heading>
-            </div>
-
-            <div class="text-brand-ink/70 dark:text-brand-sage/80 flex items-center gap-2 text-sm font-medium">
-                <x-icon name="clock" class="size-4" />
-                <span>{{ __('Updated :time', ['time' => $this->updatedLabel]) }}</span>
-            </div>
-        </div>
-
-        <x-ts-card class="mt-4 overflow-hidden p-0!">
-            <div class="divide-brand-green/10 dark:divide-white/10 grid divide-y lg:grid-cols-3 lg:divide-x lg:divide-y-0">
-                <x-stat-group :title="__('Library')" :description="__('Storage and documents')" icon="rectangle-stack" tone="green">
-                    <x-stat-row
-                        :label="__('Photos stored')"
-                        :value="number_format($this->snapshot['photos'])"
-                        :hint="__('Current photo files')"
-                    />
-
-                    <x-stat-row
-                        :label="__('S3 storage used')"
-                        :value="$this->formatFileSize($this->snapshot['storage_bytes'])"
-                        :hint="__('Includes retained versions')"
-                    />
-
-                    <x-stat-row
-                        :label="__('Galleries')"
-                        :value="number_format($this->snapshot['galleries'])"
-                    />
-
-                    <x-stat-row
-                        :label="__('Contracts')"
-                        :value="number_format($this->snapshot['contracts'])"
-                    />
-                </x-stat-group>
-
-                <x-stat-group :title="__('Accounts')" :description="__('Users and Stripe accounts')" icon="users" tone="coral">
-                    <x-stat-row
-                        :label="__('Users')"
-                        :value="number_format($this->snapshot['users'])"
-                    />
-
-                    <x-stat-row
-                        :label="__('Stripe accounts')"
-                        :value="number_format($this->snapshot['stripe_accounts'])"
-                        :hint="__(':count of :total accounts', [
-                            'count' => number_format($this->snapshot['stripe_accounts']),
-                            'total' => number_format($this->snapshot['accounts']),
-                        ])"
-                        data-test="stripe-accounts-card"
-                    />
-                </x-stat-group>
-
-                <x-stat-group :title="__('Monetization')" :description="__('Accumulated billing')" icon="banknotes" tone="sage">
-                    <x-stat-row
-                        :label="__('Invoices')"
-                        :value="number_format($this->snapshot['invoices'])"
-                        :hint="$this->snapshot['invoice_teams'] > 0
-                            ? __('Used by :count teams', ['count' => number_format($this->snapshot['invoice_teams'])])
-                            : __('Not used yet')"
-                        data-test="invoices-total-card"
-                    />
-
-                    <x-stat-row
-                        :label="__('Stripe payments')"
-                        :value="number_format($this->snapshot['stripe_payments'])"
-                        :hint="__('Completed through Stripe')"
-                        data-test="stripe-payments-total-card"
-                    />
-                </x-stat-group>
-            </div>
-        </x-ts-card>
-    </section>
-
-    <div class="mt-8 flex flex-wrap items-end justify-between gap-2">
-        <div>
-            <div class="flex items-center gap-2">
-                <x-icon name="user-group" class="text-brand-coral size-5" />
-
-                <x-ts-heading size="lg" class="text-brand-green dark:text-brand-cream font-semibold">
-                    {{ __('Average photos per user') }}
-                </x-ts-heading>
-            </div>
-
-            <x-ts-text class="text-brand-ink/70 dark:text-brand-sage/80 mt-1">
-                {{ __('Paid users have an active subscription. Lifetime includes purchased plans and admin grants.') }}
-            </x-ts-text>
-        </div>
-    </div>
-
-    <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <x-stat-card
-            :label="__('Users')"
-            :value="number_format($this->snapshot['avg_photos_per_user'], 1)"
-            :hint="__(':count users', ['count' => number_format($this->snapshot['users'])])"
-        />
-
-        <x-stat-card
-            :label="__('Free users')"
-            :value="number_format($this->snapshot['avg_photos_per_free_user'], 1)"
-            :hint="__(':count free users', ['count' => number_format($this->snapshot['free_users'])])"
-        />
-
-        <x-stat-card
-            :label="__('Paid')"
-            :value="number_format($this->snapshot['avg_photos_per_paid_user'], 1)"
-            :hint="__(':count paid subscribers', ['count' => number_format($this->snapshot['paid_users'])])"
-        />
-
-        <x-stat-card
-            :label="__('Lifetime users')"
-            :value="number_format($this->snapshot['avg_photos_per_lifetime_user'], 1)"
-            :hint="__(':count lifetime users', ['count' => number_format($this->snapshot['lifetime_users'])])"
-        />
-    </div>
 
     <x-ts-modal name="usage-chart" class="w-full max-w-3xl">
         <div class="space-y-6" data-test="usage-chart-content">
