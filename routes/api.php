@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\ManifestController;
 use App\Http\Controllers\Api\V1\MeController;
 use App\Http\Controllers\Api\V1\PhotoDeleteController;
 use App\Http\Controllers\Api\V1\PhotoUploadController;
+use App\Http\Controllers\Api\V1\PhotoUploadSignController;
 use App\Http\Controllers\Api\V1\TokenExchangeController;
 use App\Http\Controllers\Api\V1\TokenRevokeController;
 use Illuminate\Support\Facades\Route;
@@ -33,6 +34,7 @@ Route::prefix('v1')->group(function () {
             ->middleware('throttle:30,1');
         Route::get('/manifest', ManifestController::class);
         Route::post('/photos', PhotoUploadController::class);
+        Route::post('/photos/sign', PhotoUploadSignController::class);
         Route::delete('/photos', PhotoDeleteController::class)
             ->middleware('throttle:30,1');
     });

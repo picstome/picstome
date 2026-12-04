@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Events\PhotoAdded;
+use App\Exceptions\GalleryUploadException;
 use App\Exceptions\StorageQuotaExceededException;
 use App\Models\Gallery;
 use App\Models\Photo;
@@ -15,9 +16,10 @@ use Throwable;
 /**
  * Registers files received by the external API in a gallery.
  *
- * The multipart `POST /api/v1/photos` endpoint and the upcoming direct-to-S3
- * `complete` endpoint share this service so naming, versioning, hashing and
- * the JSON envelope cannot drift between the two entry points.
+ * The multipart `POST /api/v1/photos` endpoint, the direct-to-S3 `sign`
+ * endpoint and the upcoming `complete` endpoint share this service so naming,
+ * versioning, hashing and the JSON envelope cannot drift between the entry
+ * points.
  */
 class ExternalPhotoUploadService
 {
@@ -140,5 +142,26 @@ class ExternalPhotoUploadService
         }
 
         throw $exception;
+    }
+
+    /**
+     * Translate a gallery upload rule rejection into the API error envelope.
+     *
+     * Quota failures reuse `storage_quota_exceeded`, the code the multipart
+     * endpoint already returns, so a client handles both entry points alike.
+     */
+    public function rejection(GalleryUploadException $exception): JsonResponse
+    {
+        $status = match ($exception->reason) {
+            GalleryUploadException::STORAGE_QUOTA,
+            GalleryUploadException::FILE_TOO_LARGE => 413,
+            default => 422,
+        };
+
+        $code = $exception->reason === GalleryUploadException::STORAGE_QUOTA
+            ? 'storage_quota_exceeded'
+            : $exception->reason;
+
+        return $this->apiError($code, $exception->getMessage(), $status);
     }
 }
