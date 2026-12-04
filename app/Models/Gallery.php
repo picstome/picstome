@@ -474,7 +474,7 @@ class Gallery extends Model
             'identity_key' => static::identityKey($sourceName),
             'size' => $photoSize,
             'stored_size' => $photoSize,
-            'path' => $this->storeUploadedPhoto($photo, $sourceName),
+            'path' => $this->storeUploadedPhoto($photo, $sourceName, $photoSize),
             'disk' => $this->photoDisk(),
             'status' => 'pending',
             'version_count' => 1,
@@ -506,7 +506,7 @@ class Gallery extends Model
 
         // Store first so a failed S3 transfer cannot bump version_count or
         // snapshot the previous version without a usable replacement.
-        $newPath = $this->storeUploadedPhoto($photo, $sourceName);
+        $newPath = $this->storeUploadedPhoto($photo, $sourceName, $photoSize);
 
         $this->prepareNewVersion($existing);
 
@@ -545,8 +545,8 @@ class Gallery extends Model
 
         $sourceName = static::sanitizeFileName($photo->getClientOriginalName());
         $newPath = $this->canReuseCurrentPath($existing->path, $sourceName)
-            ? $this->replaceStoredPhoto($photo, $existing->path)
-            : $this->storeUploadedPhoto($photo, $sourceName);
+            ? $this->replaceStoredPhoto($photo, $existing->path, $photoSize)
+            : $this->storeUploadedPhoto($photo, $sourceName, $photoSize);
         $oldPath = $existing->path;
         $oldRawPath = $existing->raw_path;
         $oldDisk = $existing->diskOrDefault();
@@ -658,7 +658,10 @@ class Gallery extends Model
             && config("filesystems.disks.{$disk}.driver") === 's3';
     }
 
-    protected function replaceStoredPhoto(UploadedFile $photo, string $path): string
+    /**
+     * @param  int  $expectedSize  Size that passed the quota check and is written to the photo row.
+     */
+    protected function replaceStoredPhoto(UploadedFile $photo, string $path, int $expectedSize): string
     {
         $sourceSize = (int) @filesize($photo->getRealPath());
 
@@ -666,13 +669,17 @@ class Gallery extends Model
         // can be moved within S3. Regular HTTP uploads use a local PHP temp
         // file even when Livewire's temp disk is configured as S3.
         if ($photo instanceof TemporaryUploadedFile && $this->temporaryUploadLivesOnS3($photo)) {
+            // `getRealPath()` is the object key, so `filesize()` on it is 0.
+            // Verify the moved object against the size that passed the quota
+            // check and is stored on the photo row: the object could be swapped
+            // while the pre-signed PUT URL is still valid.
             $moved = Storage::disk($this->photoDisk())->move($photo->getRealPath(), $path);
 
             if (! $moved) {
                 throw new \RuntimeException('Could not replace the current photo in storage.');
             }
 
-            $this->verifyStoredPhoto($path, $sourceSize);
+            $this->verifyStoredPhoto($path, $expectedSize);
 
             return $path;
         }
@@ -719,7 +726,10 @@ class Gallery extends Model
         }
     }
 
-    protected function storeUploadedPhoto(UploadedFile $photo, string $sourceName): string
+    /**
+     * @param  int  $expectedSize  Size that passed the quota check and is written to the photo row.
+     */
+    protected function storeUploadedPhoto(UploadedFile $photo, string $sourceName, int $expectedSize): string
     {
         $sourceSize = (int) @filesize($photo->getRealPath());
 
@@ -739,7 +749,11 @@ class Gallery extends Model
                 throw new \RuntimeException('Could not store the uploaded photo in S3.');
             }
 
-            $this->verifyStoredPhoto($path, $sourceSize);
+            // `getRealPath()` is the object key, so `filesize()` on it is 0.
+            // Verify the moved object against the size that passed the quota
+            // check and is stored on the photo row: the object could be swapped
+            // while the pre-signed PUT URL is still valid.
+            $this->verifyStoredPhoto($path, $expectedSize);
 
             return $path;
         }

@@ -340,6 +340,53 @@ describe('direct S3 uploads', function () {
         Event::assertDispatched(PhotoAdded::class);
     });
 
+    it('rejects a temporary object whose reported size does not match the stored bytes', function () {
+        $gallery = Gallery::factory()->for($this->team)->create();
+        $video = "\x00\x00\x00\x18ftypmp42".str_repeat('video-bytes-', 100);
+        $hashName = TemporaryUploadedFile::generateHashNameWithOriginalNameEmbedded(new PendingDirectUpload('clip.mp4'));
+
+        FileUploadConfiguration::storage()->put(FileUploadConfiguration::path($hashName), $video);
+
+        // A real subclass so `instanceof` and the inherited `disk` property
+        // work, with a size that lies about the object the client actually PUT.
+        // On S3 `getRealPath()` is the object key, so the fake exposes the key
+        // instead of an absolute path, which also lets the local fake disk move
+        // the object like the production bucket does.
+        $fakeSize = strlen($video) + 10;
+        $key = FileUploadConfiguration::path($hashName);
+
+        // The photo disk must hold the object for the S3 move to run.
+        Storage::disk('s3')->put($key, $video);
+
+        $file = new class($hashName, 's3', $fakeSize, $key) extends TemporaryUploadedFile
+        {
+            public function __construct(string $path, string $disk, private int $fakeSize, private string $key)
+            {
+                parent::__construct($path, $disk);
+            }
+
+            public function getRealPath(): string
+            {
+                return $this->key;
+            }
+
+            public function getSize(): int
+            {
+                return $this->fakeSize;
+            }
+
+            public function getClientOriginalName(): string
+            {
+                return 'clip.mp4';
+            }
+        };
+
+        expect(fn () => $gallery->addPhoto($file))
+            ->toThrow(RuntimeException::class, 'The uploaded photo is incomplete in S3.');
+
+        expect($gallery->photos()->count())->toBe(0);
+    });
+
     it('rejects a tampered temporary path', function () {
         $gallery = Gallery::factory()->for($this->team)->create();
         $path = putDirectUpload('clip.mp4', "\x00\x00\x00\x18ftypmp42");
