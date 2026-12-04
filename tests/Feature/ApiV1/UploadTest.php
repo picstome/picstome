@@ -50,6 +50,7 @@ it('uploads a photo, recomputes its hash and moves the revision', function () {
         ->and($photo->hash_algo)->toBe('sha256')
         ->and($photo->width)->toBe(10)
         ->and($photo->height)->toBe(20)
+        ->and($photo->path)->toEndWith('-new-photo.jpg')
         ->and(Storage::disk('s3')->exists($photo->path))->toBeTrue();
 
     Event::assertDispatched(PhotoAdded::class);
@@ -188,4 +189,30 @@ it('accepts an mp4 whose first box is not ftyp', function () {
         ->assertSuccessful();
 
     expect($gallery->photos()->count())->toBe(1);
+});
+
+it('keeps the real extension of an mp4 finfo does not detect as video', function () {
+    Storage::fake('s3');
+
+    $user = User::factory()->withPersonalTeam()->create();
+    $gallery = Gallery::factory()->for($user->personalTeam())->create();
+
+    Sanctum::actingAs($user, ['sync']);
+
+    // QuickTime-style layout: a `wide` box before `mdat`.
+    $bytes = "\x00\x00\x00\x08wide".str_repeat("\x00", 64);
+
+    $this->post('/api/v1/photos', [
+        'gallery_id' => (string) $gallery->ulid,
+        'filename' => 'clip.mp4',
+        'file' => UploadedFile::fake()->createWithContent('clip.mp4', $bytes),
+    ], ['Accept' => 'application/json'])
+        ->assertSuccessful();
+
+    $photo = $gallery->photos()->firstOrFail();
+
+    expect($photo->path)->toStartWith($gallery->storage_path.'/')
+        ->and($photo->path)->toEndWith('-clip.mp4')
+        ->and($photo->isVideo())->toBeTrue()
+        ->and(Storage::disk('s3')->exists($photo->path))->toBeTrue();
 });

@@ -744,7 +744,15 @@ class Gallery extends Model
             return $path;
         }
 
-        $stored = $photo->store(path: $this->storage_path, options: ['disk' => $this->photoDisk()]);
+        // Keep the sanitized client name (and therefore its real extension)
+        // instead of store()'s content-guessed hashName() extension. Photo::isVideo()
+        // decides by the path extension, so an MP4 that finfo does not detect as
+        // video/mp4 must not be stored as .mov or without extension.
+        $stored = $photo->storeAs(
+            $this->storage_path,
+            Str::ulid().'-'.$sourceName,
+            ['disk' => $this->photoDisk()],
+        );
 
         if (! is_string($stored) || $stored === '') {
             throw new \RuntimeException('Could not store the uploaded photo.');
