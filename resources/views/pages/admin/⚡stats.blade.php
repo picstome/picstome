@@ -241,11 +241,8 @@ new class extends Component
             'lifetime_users' => __('Lifetime users'),
             'invoices' => __('Invoices'),
             'stripe_payments' => __('Stripe payments'),
-            'bookings' => __('Bookings'),
-            'public_bookings' => __('Public page bookings'),
             'confirmed_bookings' => __('Confirmed bookings'),
             'booking_teams' => __('Teams booking'),
-            'booking_payments' => __('Booking payments'),
         ];
     }
 
