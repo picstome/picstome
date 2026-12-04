@@ -185,6 +185,72 @@ it('issues the corrective invoice with the same amounts on demand', function () 
         ->and($invoice->fresh()->status)->toBe(Invoice::STATUS_RECTIFIED);
 });
 
+it('cancels an invoice with a zero corrective invoice', function () {
+    $invoice = $this->issuance->issue(draftInvoice($this->team, ['total' => 300]));
+
+    $component = Livewire::actingAs($this->user)
+        ->test('pages::invoices.show', ['invoice' => $invoice])
+        ->submit([
+            'cancellationReason' => 'Work not done',
+        ], 'cancel')
+        ->assertHasNoErrors();
+
+    $corrective = $invoice->fresh()->rectification;
+
+    expect($corrective)->not->toBeNull()
+        ->and($corrective->status)->toBe(Invoice::STATUS_ISSUED)
+        ->and((float) $corrective->total)->toBe(0.0)
+        ->and((float) $corrective->base_amount)->toBe(0.0)
+        ->and((float) $corrective->vat_amount)->toBe(0.0)
+        ->and((float) $corrective->invoice_data['line_items'][0]['unit_price'])->toBe(0.0)
+        ->and($corrective->rectification_reason)->toBe('Work not done')
+        ->and($corrective->paid_at)->toBeNull()
+        ->and($invoice->fresh()->status)->toBe(Invoice::STATUS_RECTIFIED)
+        ->and($invoice->fresh()->isPaid())->toBeTrue()
+        ->and($invoice->fresh()->pendingAmount())->toBe(0.0);
+
+    $component->assertRedirect(route('invoices.show', $corrective));
+});
+
+it('cancels a wrong corrective invoice with another zero corrective', function () {
+    $original = $this->issuance->issue(draftInvoice($this->team, ['total' => 300]));
+
+    $corrective = $this->issuance->issue(draftInvoice($this->team, [
+        'total' => 300,
+        'rectifies_invoice_id' => $original->id,
+        'rectification_type' => Invoice::RECTIFICATION_SUBSTITUTION,
+        'rectification_reason' => 'Wrong amount',
+    ]));
+
+    Livewire::actingAs($this->user)
+        ->test('pages::invoices.show', ['invoice' => $corrective->fresh()])
+        ->submit([
+            'cancellationReason' => 'Work not done',
+        ], 'cancel')
+        ->assertHasNoErrors();
+
+    $cancellation = $corrective->fresh()->rectification;
+
+    expect($cancellation)->not->toBeNull()
+        ->and((float) $cancellation->total)->toBe(0.0)
+        ->and($original->fresh()->invoiceInForce()->id)->toBe($cancellation->id)
+        ->and($original->fresh()->isPaid())->toBeTrue()
+        ->and($original->fresh()->pendingAmount())->toBe(0.0);
+});
+
+it('requires a reason to cancel an invoice', function () {
+    $invoice = $this->issuance->issue(draftInvoice($this->team));
+
+    Livewire::actingAs($this->user)
+        ->test('pages::invoices.show', ['invoice' => $invoice])
+        ->submit([
+            'cancellationReason' => '',
+        ], 'cancel')
+        ->assertHasErrors('cancellationReason');
+
+    expect($invoice->fresh()->rectifications()->exists())->toBeFalse();
+});
+
 it('lets the user edit the full number of a corrective invoice', function () {
     $invoice = $this->issuance->issue(draftInvoice($this->team));
 
@@ -370,7 +436,7 @@ it('marks an issued invoice as paid and back as pending', function () {
         ->and($invoice->events()->pluck('event'))->toContain(InvoiceEvent::MARKED_UNPAID);
 });
 
-it('marks a rectificative invoice as paid', function () {
+it('does not offer the paid action for a corrective invoice', function () {
     $original = $this->issuance->issue(draftInvoice($this->team));
 
     $rectificative = $this->issuance->issue(draftInvoice($this->team, [
@@ -381,18 +447,15 @@ it('marks a rectificative invoice as paid', function () {
 
     Livewire::actingAs($this->user)
         ->test('pages::invoices.show', ['invoice' => $rectificative])
-        ->assertSee('Mark as paid')
-        ->assertSee('Payment pending')
+        ->assertDontSee('Mark as paid')
+        ->assertDontSee('Payment pending')
         ->call('markAsPaid')
-        ->assertHasNoErrors()
-        ->assertSee('Paid')
-        ->assertDontSee('Payment pending');
+        ->assertStatus(403);
 
-    expect($rectificative->fresh()->paid_at)->not->toBeNull()
-        ->and($rectificative->events()->pluck('event'))->toContain(InvoiceEvent::MARKED_PAID);
+    expect($rectificative->fresh()->paid_at)->toBeNull();
 });
 
-it('does not offer the paid action for a rectified invoice', function () {
+it('keeps the payment status on the invoice rectified afterwards', function () {
     $original = $this->issuance->issue(draftInvoice($this->team));
 
     $this->issuance->issue(draftInvoice($this->team, [
@@ -403,12 +466,35 @@ it('does not offer the paid action for a rectified invoice', function () {
 
     Livewire::actingAs($this->user)
         ->test('pages::invoices.show', ['invoice' => $original->fresh()])
-        ->assertDontSee('Mark as paid')
-        ->assertDontSee('Payment pending')
+        ->assertSee('Payment pending')
+        ->assertSee('Mark as paid')
         ->call('markAsPaid')
-        ->assertStatus(403);
+        ->assertHasNoErrors()
+        ->assertSee('Paid');
 
-    expect($original->fresh()->paid_at)->toBeNull();
+    expect($original->fresh()->paid_at)->not->toBeNull()
+        ->and($original->events()->pluck('event'))->toContain(InvoiceEvent::MARKED_PAID);
+});
+
+it('uses the corrective amount for the paid and pending amounts', function () {
+    $original = $this->issuance->issue(draftInvoice($this->team, ['total' => 300]));
+
+    $this->issuance->issue(draftInvoice($this->team, [
+        'total' => 180,
+        'rectifies_invoice_id' => $original->id,
+        'rectification_type' => Invoice::RECTIFICATION_SUBSTITUTION,
+        'rectification_reason' => 'Wrong amount',
+    ]));
+
+    $component = Livewire::actingAs($this->user)
+        ->test('pages::invoices.show', ['invoice' => $original->fresh()])
+        ->assertSee('Payment pending')
+        ->call('markAsPaid')
+        ->assertHasNoErrors();
+
+    expect($original->fresh()->totalInForce())->toBe(180.0)
+        ->and($component->get('paidAmount'))->toBe(180.0)
+        ->and($component->get('pendingAmount'))->toBe(0.0);
 });
 
 it('clears the pending amount when a deposit invoice is marked as paid', function () {

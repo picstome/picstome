@@ -20,18 +20,21 @@ class FinanceOverviewService
     /**
      * Issued invoices with money pending, oldest due first.
      *
-     * The rows are loaded before the paid ones are dropped because the amount
-     * settled by the linked payments is not a column we can filter on. The
-     * query is bounded so a long-lived team cannot load an unbounded list.
+     * A rectified original stays in the list with the amount of its corrective,
+     * because the payment status belongs to the original. Correctives are not
+     * listed: they are never payable on their own. The rows are loaded before
+     * the paid ones are dropped because the amount settled by the linked
+     * payments is not a column we can filter on. The query is bounded so a
+     * long-lived team cannot load an unbounded list.
      *
      * @return Collection<int, Invoice>
      */
     public function unpaidInvoices(Team $team, int $limit = 200): Collection
     {
         return $team->invoices()
-            ->where('status', Invoice::STATUS_ISSUED)
-            ->whereNull('paid_at')
-            ->with(['customer', 'payments'])
+            ->whereIn('status', [Invoice::STATUS_ISSUED, Invoice::STATUS_RECTIFIED])
+            ->whereNull('rectifies_invoice_id')
+            ->with(['customer', 'payments', 'rectification.payments'])
             ->orderByRaw('coalesce(due_date, issue_date) asc')
             ->orderBy('id')
             ->limit(200)

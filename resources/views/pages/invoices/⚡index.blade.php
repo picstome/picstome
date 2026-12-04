@@ -46,7 +46,7 @@ new class extends Component
     {
         return Auth::user()->currentTeam
             ->invoices()
-            ->with(['customer', 'payments'])
+            ->with(['customer', 'payments', 'rectification'])
             ->latest('id')
             ->paginate(25);
     }
@@ -264,7 +264,7 @@ new class extends Component
                                             {{ $invoice->status_label }}
                                         </x-ts-badge>
 
-                                        @if (($invoice->isIssued() || $invoice->isPaid()) && ! $invoice->isRectified())
+                                        @if (($invoice->isIssued() || $invoice->isPaid() || $invoice->isRectified()) && ! $invoice->isRectificative() && $invoice->totalInForce() > 0)
                                             <x-ts-badge
                                                 size="sm"
                                                 :color="$invoice->isPaid() ? 'lime' : 'yellow'"

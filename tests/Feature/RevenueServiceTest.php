@@ -6,6 +6,7 @@ use App\Models\Payment;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\InvoiceIssuanceService;
+use App\Services\InvoiceRectificationService;
 use App\Services\RevenueService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
@@ -72,32 +73,33 @@ it('does not count twice an invoice settled by a payment', function () {
     expect($this->revenue->lastDays($this->team, 30))->toBe(121.0);
 });
 
-it('ignores a rectified invoice, even when it was marked as paid', function () {
+it('keeps counting a paid invoice marked as rectified without an issued corrective', function () {
     $invoice = paidInvoice($this->team, 500);
 
     $invoice->forceFill(['status' => Invoice::STATUS_RECTIFIED])->saveQuietly();
 
-    expect($this->revenue->lastDays($this->team, 30))->toBe(0.0);
+    expect($this->revenue->lastDays($this->team, 30))->toBe(500.0);
 });
 
-it('counts the corrective invoice that was paid instead', function () {
+it('counts a paid invoice rectified afterwards with the amount of its corrective', function () {
     $original = paidInvoice($this->team, 500);
 
-    $corrective = draftInvoice($this->team, [
+    app(InvoiceIssuanceService::class)->issue(draftInvoice($this->team, [
         'total' => 300,
         'rectifies_invoice_id' => $original->id,
         'rectification_type' => Invoice::RECTIFICATION_SUBSTITUTION,
         'rectification_reason' => 'Wrong amount',
-    ]);
-
-    $corrective->forceFill([
-        'status' => Invoice::STATUS_ISSUED,
-        'paid_at' => now(),
-    ])->saveQuietly();
-
-    $original->forceFill(['status' => Invoice::STATUS_RECTIFIED])->saveQuietly();
+    ]));
 
     expect($this->revenue->lastDays($this->team, 30))->toBe(300.0);
+});
+
+it('counts nothing for a paid invoice cancelled afterwards', function () {
+    $original = paidInvoice($this->team, 500);
+
+    app(InvoiceRectificationService::class)->cancel($original, 'Work not done');
+
+    expect($this->revenue->lastDays($this->team, 30))->toBe(0.0);
 });
 
 it('converts an invoice issued in another currency to the currency of the team', function () {
@@ -119,7 +121,7 @@ it('ignores an invoice in another currency without an exchange rate', function (
     expect($this->revenue->lastDays($this->team, 30))->toBe(0.0);
 });
 
-it('does not count a paid invoice rectified afterwards until its corrective is marked as paid', function () {
+it('does not count twice a paid invoice whose corrective is settled by a payment', function () {
     $original = paidInvoice($this->team, 205.70);
 
     $corrective = app(InvoiceIssuanceService::class)->issue(draftInvoice($this->team, [
@@ -129,9 +131,11 @@ it('does not count a paid invoice rectified afterwards until its corrective is m
         'rectification_reason' => 'Wrong amount',
     ]));
 
-    expect($this->revenue->lastDays($this->team, 30))->toBe(0.0);
-
-    $corrective->update(['paid_at' => now()]);
+    Payment::factory()->for($this->team)->create([
+        'invoice_id' => $corrective->id,
+        'amount' => 18150,
+        'completed_at' => now(),
+    ]);
 
     expect($this->revenue->lastDays($this->team, 30))->toBe(181.5);
 });

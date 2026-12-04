@@ -6,6 +6,7 @@ use App\Models\InvoiceSetting;
 use App\Models\Payment;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\InvoiceRectificationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
@@ -89,6 +90,17 @@ it('ignores draft invoices and invoices of another team', function () {
     Livewire::actingAs($this->user)->test('pages::dashboard')
         ->assertDontSee($draft->full_number)
         ->assertDontSee($foreign->full_number);
+});
+
+it('hides an invoice cancelled with a zero corrective', function () {
+    $invoice = issuedInvoice($this->team, [
+        'due_date' => now()->addDays(3)->toDateString(),
+    ]);
+
+    app(InvoiceRectificationService::class)->cancel($invoice, 'Work not done');
+
+    Livewire::actingAs($this->user)->test('pages::dashboard')
+        ->assertDontSee($invoice->full_number);
 });
 
 it('orders overdue invoices before upcoming ones', function () {
@@ -190,21 +202,30 @@ it('renders the reminders table without overflowing on mobile', function () {
     }
 })->group('browser');
 
-it('lists the unpaid corrective invoice instead of the rectified one', function () {
+it('keeps the debt on the rectified invoice with the corrective amount', function () {
     $original = issuedInvoice($this->team, [
         'status' => Invoice::STATUS_RECTIFIED,
+        'total' => 300,
         'due_date' => now()->addDays(3)->toDateString(),
     ]);
 
     $corrective = issuedInvoice($this->team, [
         'series' => 'R',
+        'total' => 180,
         'due_date' => now()->addDays(3)->toDateString(),
         'rectifies_invoice_id' => $original->id,
         'rectification_type' => Invoice::RECTIFICATION_SUBSTITUTION,
         'rectification_reason' => 'Wrong amount',
     ]);
 
-    Livewire::actingAs($this->user)->test('pages::dashboard')
-        ->assertSee($corrective->full_number)
-        ->assertDontSee($original->full_number);
+    $events = Livewire::actingAs($this->user)
+        ->test('pages::dashboard')
+        ->instance()
+        ->getUpcomingEventsAndReminders();
+
+    $reminder = $events->firstWhere('label', $original->full_number);
+
+    expect($reminder)->not->toBeNull()
+        ->and($reminder['badge'])->toContain('180.00')
+        ->and($events->firstWhere('label', $corrective->full_number))->toBeNull();
 });
