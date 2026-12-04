@@ -15,6 +15,9 @@
 @code = paste-one-time-code-here
 @token = paste-plain-text-token-here
 @photoId = 1
+@size = 1048576
+@hash = paste-64-hex-character-sha256-here
+@signedPath = paste-path-returned-by-sign-here
 
 ### Start authorization (open in a browser, not with REST Client)
 # Redirects to picstome://auth?code=...&state=... after login + consent.
@@ -69,6 +72,91 @@ Content-Type: image/jpeg
 
 < ./path/to/photo.jpg
 ------PicstomeBoundary--
+
+### Direct upload to S3 (overview, no request)
+# Recommended for big files and videos.
+#
+# Flow: sign -> PUT the raw bytes to `url` with exactly the returned `headers`
+# (no Authorization header, no multipart) -> complete. The bytes never pass
+# through the Picstome server, so `post_max_size` and proxy limits do not apply.
+#
+# Max 5 GB per file (a single S3 PUT, `file_too_large` above that).
+# `expires_in` is the number of seconds to START the PUT.
+# `hash` is the sha256 hex of the original file and is required. On this path
+# the server does not recompute it: it verifies the stored object size against
+# `size` and trusts `hash`, which it uses for de-duplication.
+# - `unchanged: true` from sign: the same name and hash are already in the
+#   gallery. Skip the PUT and do not call complete: this sign response is the
+#   final result (same JSON as a 200 from the multipart upload).
+# - `direct: false` from sign: the server does not upload to S3, so fall back
+#   to the multipart `POST /api/v1/photos`.
+# The multipart endpoint is still limited by the server's `post_max_size`.
+
+### Sign a direct upload
+# Response, already stored: final result, no PUT and no complete.
+# { "unchanged": true, "id": "...", "filename": "...", "rev": "...", "hash": "...",
+#   "size": 123, "version_count": 1, "version_number": 1 }
+# Response, direct uploads unavailable (use the multipart endpoint):
+# { "unchanged": false, "direct": false }
+# Response, ready to upload (`headers` is what you must send, Host removed):
+# { "unchanged": false, "direct": true, "method": "PUT", "url": "https://...",
+#   "headers": { "Content-Type": "video/mp4" },
+#   "path": "1a2b3c4d:q3Wz7TnB5xKpR2mYvL8sCjH4dGAe6-metadmlkZW8ubXA0-.mp4",
+#   "expires_in": 3600 }
+# Errors: validation_error 422, unknown_gallery 404, not_member 403,
+# unsupported_type 422, invalid_filename 422, versions_disabled 422,
+# file_too_large 413, storage_quota_exceeded 413.
+POST {{baseUrl}}/api/v1/photos/sign
+Authorization: Bearer {{token}}
+Accept: application/json
+Content-Type: application/json
+
+{
+    "gallery_id": "{{gallery}}",
+    "filename": "video.mp4",
+    "size": {{size}},
+    "hash": "{{hash}}"
+}
+
+### PUT the file to S3 (use the url and headers returned by sign)
+# Replace the URL with `url` from sign and the header value with the matching
+# entry of `headers` from sign. No Authorization header, no multipart.
+PUT https://bucket.example.com/livewire-tmp/paste-url-from-sign
+Content-Type: video/mp4
+
+< ./path/to/video.mp4
+
+### Complete a direct upload
+# `path` is the `path` returned by sign, `size` and `hash` are the client copy.
+# The temporary object is only deleted once complete has inspected the file:
+# on success (moved into the gallery), on upload_integrity_error, on
+# invalid_video / invalid_image, on the upload-rule rejections
+# (unsupported_type, invalid_filename, versions_disabled, file_too_large,
+# storage_quota_exceeded) and on storage_error. After those failures the client
+# must sign and upload again.
+# Early exits return before the file is touched, so the temporary object stays
+# (until the temporary-upload cleanup) and complete can be retried after fixing
+# the request: validation_error, unknown_gallery, not_member, invalid_upload,
+# upload_missing.
+# Response (same JSON as the multipart upload): 201 created or 200 unchanged.
+# { "id": "1", "filename": "video.mp4", "rev": "...", "hash": "...", "size": 123,
+#   "version_count": 1, "version_number": 1 }
+# Errors: validation_error 422, invalid_upload 422, upload_missing 422,
+# upload_integrity_error 422, invalid_video 422, invalid_image 422,
+# unknown_gallery 404, not_member 403, unsupported_type 422,
+# invalid_filename 422, versions_disabled 422, file_too_large 413,
+# storage_quota_exceeded 413, storage_error 503.
+POST {{baseUrl}}/api/v1/photos/complete
+Authorization: Bearer {{token}}
+Accept: application/json
+Content-Type: application/json
+
+{
+    "gallery_id": "{{gallery}}",
+    "path": "{{signedPath}}",
+    "size": {{size}},
+    "hash": "{{hash}}"
+}
 
 ### Delete photos (only after explicit confirmation in the client)
 DELETE {{baseUrl}}/api/v1/photos
