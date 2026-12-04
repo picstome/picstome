@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\BookingStatus;
+use App\Models\Booking;
 use App\Models\Gallery;
 use App\Models\Photo;
 use App\Models\User;
@@ -25,37 +27,73 @@ it('allows an admin to view usage stats', function () {
         ->get('/admin/stats')
         ->assertOk()
         ->assertSee('Usage stats')
-        ->assertSee('New in period')
-        ->assertSee('Current totals')
+        ->assertSee('Summary')
+        ->assertSee('All metrics')
         ->assertSee('Average photos per user')
-        ->assertSee('Stripe payments')
-        ->assertSee('Stripe accounts')
-        ->assertSee('Content')
-        ->assertSee('Users and plans')
-        ->assertSee('Library')
-        ->assertSee('Monetization')
-        ->assertSee('Bookings')
-        ->assertSee('Volume')
-        ->assertSee('Outcome')
-        ->assertSee('Adoption')
-        ->assertSee('Click a metric to see its 12-month chart')
-        ->assertSeeHtml('data-test="invoices-card"')
-        ->assertSeeHtml('data-test="invoices-total-card"')
-        ->assertSeeHtml('data-test="stripe-payments-card"')
-        ->assertSeeHtml('data-test="stripe-payments-total-card"')
-        ->assertSeeHtml('data-test="stripe-accounts-card"')
-        ->assertSeeHtml('data-test="bookings-card"')
-        ->assertSeeHtml('data-test="public-bookings-card"')
-        ->assertSeeHtml('data-test="photographer-bookings-card"')
-        ->assertSeeHtml('data-test="booking-payments-card"')
-        ->assertSeeHtml('data-test="confirmed-bookings-card"')
-        ->assertSeeHtml('data-test="pending-bookings-card"')
-        ->assertSeeHtml('data-test="lost-bookings-card"')
-        ->assertSeeHtml('data-test="booking-teams-card"')
-        ->assertSeeHtml('data-test="bookings-total-card"')
-        ->assertSeeHtml('data-test="teams-with-bookings-card"')
-        ->assertSeeHtml('data-test="booking-ready-teams-card"')
-        ->assertSeeHtml('data-test="booking-adoption-card"');
+        ->assertSee('Acquisition')
+        ->assertSeeInOrder(['Summary', 'All metrics', 'Average photos per user', 'Acquisition'])
+        ->assertSeeHtml('data-test="photos-card"')
+        ->assertSeeHtml('data-test="metric-users"')
+        ->assertSeeHtml('data-test="metric-paid-subscriptions"')
+        ->assertSeeHtml('data-test="metric-lifetime-users"')
+        ->assertSeeHtml('data-test="metric-stripe-accounts"')
+        ->assertSeeHtml('data-test="metric-photos"')
+        ->assertSeeHtml('data-test="metric-storage"')
+        ->assertSeeHtml('data-test="metric-galleries"')
+        ->assertSeeHtml('data-test="metric-contracts"')
+        ->assertSeeHtml('data-test="metric-invoices"')
+        ->assertSeeHtml('data-test="metric-stripe-payments"')
+        ->assertSeeHtml('data-test="metric-confirmed-bookings"')
+        ->assertSeeHtml('data-test="metric-teams-with-bookings"');
+});
+
+it('renders confirmed booking metrics with the period and total values', function () {
+    $admin = User::factory()->withPersonalTeam()->create([
+        'email' => 'admin@example.com',
+    ]);
+
+    $team = $admin->personalTeam();
+
+    Booking::factory()->for($team)->create([
+        'status' => BookingStatus::Confirmed,
+        'created_at' => now(),
+    ]);
+
+    Booking::factory()->for($team)->pending()->create([
+        'created_at' => now(),
+    ]);
+
+    $component = Livewire::actingAs($admin)->test('pages::admin.stats');
+
+    $rows = collect($component->instance()->metricGroups)
+        ->flatMap(fn (array $group): array => $group['rows'])
+        ->keyBy('key');
+
+    expect($rows['confirmed-bookings']['period'])->toBe('1')
+        ->and($rows['confirmed-bookings']['total'])->toBe('1')
+        ->and($rows['teams-with-bookings']['period'])->toBe('1')
+        ->and($rows['teams-with-bookings']['total'])->toBe('1');
+
+    actingAs($admin)
+        ->get('/admin/stats')
+        ->assertOk()
+        ->assertSeeHtml('data-test="metric-confirmed-bookings"')
+        ->assertSeeHtml('data-test="metric-teams-with-bookings"')
+        ->assertDontSeeText('Public page')
+        ->assertDontSeeText('Photographer-created')
+        ->assertDontSeeText('Cancelled or expired')
+        ->assertDontSeeText('Teams with products')
+        ->assertDontSeeHtml('data-test="bookings-card"')
+        ->assertDontSeeHtml('data-test="public-bookings-card"')
+        ->assertDontSeeHtml('data-test="photographer-bookings-card"')
+        ->assertDontSeeHtml('data-test="booking-payments-card"')
+        ->assertDontSeeHtml('data-test="pending-bookings-card"')
+        ->assertDontSeeHtml('data-test="lost-bookings-card"')
+        ->assertDontSeeHtml('data-test="booking-teams-card"')
+        ->assertDontSeeHtml('data-test="bookings-total-card"')
+        ->assertDontSeeHtml('data-test="teams-with-bookings-card"')
+        ->assertDontSeeHtml('data-test="booking-ready-teams-card"')
+        ->assertDontSeeHtml('data-test="booking-adoption-card"');
 });
 
 it('forbids access to usage stats for non-admins', function () {
