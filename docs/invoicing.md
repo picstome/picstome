@@ -226,8 +226,11 @@ Three different concepts share the same screen, so they need names:
   linked `Payment` rows prove. It never changes when the team edits the
   invoice by hand.
 - **Paid amount** (`paidAmount()`) is what the invoice counts as paid:
-  the payments, or the **full total** when the team marked it as paid.
-- **Pending** (`pendingAmount()`) is `total − paidAmount`, never negative.
+  the payments, or the **full total in force** when the team marked it as paid.
+- **Pending** (`pendingAmount()`) is `total in force − paidAmount`, never
+  negative. The total in force is the latest issued corrective when the invoice
+  was rectified, so a correction that changes the amount also changes how much
+  is pending.
 
 Marking an invoice as paid (`paid_at`) is the team's statement that it is
 settled. This is the normal case for a deposit collected in the app and the
@@ -247,9 +250,9 @@ Marked as paid on 1 December 2026
 ```
 
 `isSettledByPayments()` deliberately ignores the manual mark and compares the
-payments against the total. That keeps the "Mark as pending" action available:
-a manual mark can always be undone unless the payments genuinely cover the
-whole invoice.
+payments against the total in force. That keeps the "Mark as pending" action
+available: a manual mark can always be undone unless the payments genuinely
+cover the whole invoice.
 
 ## Preview
 
@@ -315,6 +318,13 @@ An issued invoice is never voided: it is **rectified** (article 15 of RD
 - The modal also offers **Issue with the same amounts** for corrections that do
   not touch the amount, such as a wrong client name, so those can be issued
   without going through the form.
+- **Cancel invoice** issues a corrective invoice with every amount at zero and
+  the same reason field. The original becomes rectified and its amount in force
+  is zero, so it has nothing left to pay and leaves the unpaid lists. Use it
+  when the work was not done; do not mark a corrective as paid to cancel an
+  invoice. If the corrective itself was issued with a wrong amount, it can be
+  cancelled the same way with another zero corrective, which becomes the
+  invoice in force.
 - The corrective invoice is issued in the rectification series and continues
   its own chain. The original keeps its number, its PDF and its chain, and
   moves to the `rectified` state.
@@ -378,6 +388,24 @@ php artisan invoices:delete F-2026-0001 --force
 This is not a substitute for rectifying: once a document has been delivered to
 the client it must be corrected with a corrective invoice, never deleted.
 
+## Cancelling from the console
+
+When a corrective invoice itself was issued with a wrong amount, cancel it with
+a zero corrective from the console. The command works on an original invoice or
+on a corrective and keeps the audit trail:
+
+```bash
+# Inspect what would be issued, nothing is created.
+php artisan invoices:cancel R-2026-0001 --reason="Work not done" --dry-run
+
+# Issue the zero corrective.
+php artisan invoices:cancel R-2026-0001 --reason="Work not done" --force
+```
+
+Pass `--team=<id>` when the same full number exists in more than one team. The
+`--reason` is stored in the new corrective and its audit trail, so the
+cancellation explains itself.
+
 ## Invoicing a payment
 
 A payment received through Stripe does not create an invoice: the invoice is
@@ -408,13 +436,17 @@ Otherwise it is displayed as payment pending. The manual flag can be undone,
 and every change is recorded in the audit trail as `marked_paid` or
 `marked_unpaid`.
 
-Only the invoice in force has a payment status: an issued invoice or an issued
-corrective. Rectifying an invoice does not mean the client paid the new amount,
-so the corrective starts as payment pending and the team marks it as paid when
-the money arrives. The rectified invoice cannot be marked as paid, and its
-payment status is no longer shown, so a payment is never recorded twice. A
-paid flag set before the invoice was rectified stays in the database (and in
-the audit trail), but it is neither shown nor counted in the revenue.
+The payment status belongs to the original invoice. A corrective invoice only
+carries the corrected amounts: it never shows a payment status and cannot be
+marked as paid, so a payment is never recorded twice. When an invoice is
+rectified, the original keeps the paid or pending state it had and its amounts
+are taken from the latest issued corrective in the chain. A corrective is never
+listed as unpaid; while money is pending, the rectified invoice stays in the
+unpaid lists with the corrected amount.
+
+A paid flag set before the rectification stays in the database and in the audit
+trail. It is still the statement that the money was collected, so the invoice
+stays paid with the corrected amount.
 
 ## Invoicing a client
 
@@ -462,9 +494,10 @@ during the last 30 days, from both ways a photographer gets paid:
   is what the app records when the team marks an invoice as paid manually.
 
 An invoice settled by a linked payment is never counted twice: the payment is
-the money that actually entered the account. Rectified invoices are skipped,
-because their amount was replaced by the corrective invoice, which counts once
-it is marked as paid. A draft is never counted.
+the money that actually entered the account. A paid invoice that was rectified
+counts once with the amount of the corrective in force, in the period the
+original was marked as paid. The corrective is not counted on its own and can
+never be marked as paid. A draft is never counted.
 
 Amounts are expressed in the currency of the team (`teams.stripe_currency`).
 Payments always use that currency. An invoice issued in another currency is

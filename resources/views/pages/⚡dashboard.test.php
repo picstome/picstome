@@ -105,18 +105,26 @@ it('does not count twice an invoice settled by a payment', function () {
         ->assertDontSee('€242.00');
 });
 
-it('skips a rectified invoice in the revenue', function () {
+it('counts a paid invoice rectified afterwards with the corrective amount', function () {
     $user = User::factory()->withPersonalTeam()->create();
     $team = $user->currentTeam;
     InvoiceSetting::factory()->for($team)->create();
 
-    $original = draftInvoice($team, ['total' => 500]);
-    $original->status = Invoice::STATUS_RECTIFIED;
-    $original->paid_at = now()->subDay();
-    $original->save();
+    $issuance = app(InvoiceIssuanceService::class);
+
+    $original = $issuance->issue(draftInvoice($team, ['total' => 500]));
+    $original->update(['paid_at' => now()->subDay()]);
+
+    $issuance->issue(draftInvoice($team, [
+        'total' => 300,
+        'rectifies_invoice_id' => $original->id,
+        'rectification_type' => Invoice::RECTIFICATION_SUBSTITUTION,
+        'rectification_reason' => 'Wrong amount',
+    ]));
 
     Livewire::actingAs($user)->test('pages::dashboard')
-        ->assertSee('€0.00');
+        ->assertSee('€300.00')
+        ->assertDontSee('€500.00');
 });
 
 it('keeps out of the revenue the invoices paid before the period', function () {

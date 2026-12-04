@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Invoice;
+use App\Models\Payment;
 use App\Models\Team;
 use Carbon\CarbonInterface;
 
@@ -17,7 +18,8 @@ use Carbon\CarbonInterface;
  *   is what the app records when the team marks an invoice as paid manually.
  *
  * An invoice settled by a payment is never counted twice: the payment is the
- * money that actually entered the account.
+ * money that actually entered the account. A paid invoice that was rectified
+ * counts with the corrected amount in force.
  *
  * Amounts are expressed in the currency of the team. Payments are always
  * stored in that currency. An invoice issued in another currency is converted
@@ -46,14 +48,38 @@ class RevenueService
             ->sum('amount') / 100;
 
         $invoices = $team->invoices()
-            ->whereNotNull('paid_at')
-            ->whereBetween('paid_at', [$start, $end])
-            ->where('status', Invoice::STATUS_ISSUED)
-            ->whereDoesntHave('payments', fn ($query) => $query->whereNotNull('completed_at'))
-            ->get(['currency', 'total', 'exchange_rate'])
-            ->sum(fn (Invoice $invoice) => $this->inTeamCurrency($invoice, $currency));
+            ->whereIn('status', [Invoice::STATUS_ISSUED, Invoice::STATUS_RECTIFIED])
+            ->whereNull('rectifies_invoice_id')
+            ->with(['rectification'])
+            ->get()
+            ->filter(fn (Invoice $invoice) => $this->countsAsRevenue($invoice, $start, $end))
+            ->sum(fn (Invoice $invoice) => $this->inTeamCurrency($invoice->invoiceInForce(), $currency));
 
         return round($payments + $invoices, 2);
+    }
+
+    /**
+     * Whether an invoice chain counts as revenue in the period.
+     *
+     * The payment status lives on the original invoice, so a paid invoice that
+     * was rectified afterwards still counts, with the amount of the corrective
+     * in force. A completed payment is revenue on its own and is already in the
+     * payments total, so it wins over the invoice mark and avoids counting the
+     * same money twice.
+     */
+    private function countsAsRevenue(Invoice $invoice, CarbonInterface $start, CarbonInterface $end): bool
+    {
+        $inForce = $invoice->invoiceInForce();
+        $paidAt = $invoice->getAttribute('paid_at') ?? $inForce->getAttribute('paid_at');
+
+        if (! $paidAt instanceof CarbonInterface || ! $paidAt->between($start, $end)) {
+            return false;
+        }
+
+        return ! Payment::query()
+            ->whereIn('invoice_id', array_values(array_unique([$invoice->id, $inForce->id])))
+            ->whereNotNull('completed_at')
+            ->exists();
     }
 
     /**

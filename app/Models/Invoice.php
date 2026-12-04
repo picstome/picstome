@@ -100,6 +100,10 @@ class Invoice extends Model
         });
 
         static::saving(function (Invoice $invoice) {
+            if ($invoice->isRectificative() && $invoice->isDirty('paid_at') && $invoice->paid_at !== null) {
+                throw new LogicException('A corrective invoice cannot be marked as paid.');
+            }
+
             if (! $invoice->exists) {
                 return;
             }
@@ -191,6 +195,60 @@ class Invoice extends Model
         return $this->hasMany(self::class, 'rectifies_invoice_id');
     }
 
+    /**
+     * The corrective that replaces this invoice, once it has been issued.
+     *
+     * A corrective draft does not change the invoice in force until it is
+     * issued, so it is ignored here. A corrective that was rectified itself
+     * still counts, because it may be followed by another corrective.
+     */
+    public function issuedCorrective(): ?self
+    {
+        $corrective = $this->relationLoaded('rectification')
+            ? $this->rectification
+            : $this->rectification()->first();
+
+        if (! $corrective instanceof self) {
+            return null;
+        }
+
+        return in_array($corrective->getAttribute('status'), [self::STATUS_ISSUED, self::STATUS_RECTIFIED], true)
+            ? $corrective
+            : null;
+    }
+
+    /**
+     * The invoice that is in force now.
+     *
+     * A rectification replaces the amounts of the original, so a rectified
+     * invoice follows its corrective chain up to the last issued corrective.
+     */
+    public function invoiceInForce(): self
+    {
+        $current = $this;
+        $visited = [$this->id => true];
+
+        while (($corrective = $current->issuedCorrective()) !== null) {
+            if (isset($visited[$corrective->id])) {
+                break;
+            }
+
+            $visited[$corrective->id] = true;
+            $current = $corrective;
+        }
+
+        return $current;
+    }
+
+    /**
+     * Total of the invoice in force, which is the corrective amount after a
+     * rectification.
+     */
+    public function totalInForce(): float
+    {
+        return round((float) $this->invoiceInForce()->total, 2);
+    }
+
     public function isDraft(): bool
     {
         return $this->status === self::STATUS_DRAFT;
@@ -225,7 +283,7 @@ class Invoice extends Model
     }
 
     /**
-     * Amount settled by the payments linked to the invoice.
+     * Amount settled by the payments linked to the invoice chain.
      *
      * This is what the payment trail proves, not what the team declares: a
      * deposit of 60 € on a 300 € invoice returns 60 here even after the team
@@ -233,7 +291,14 @@ class Invoice extends Model
      */
     public function amountCoveredByPayments(): float
     {
-        return round($this->payments->sum(fn (Payment $payment) => $payment->amount / 100), 2);
+        $payments = $this->payments;
+        $inForce = $this->invoiceInForce();
+
+        if (! $inForce->is($this)) {
+            $payments = $payments->merge($inForce->payments);
+        }
+
+        return round($payments->sum(fn (Payment $payment) => $payment->amount / 100), 2);
     }
 
     /**
@@ -242,12 +307,13 @@ class Invoice extends Model
      * A manual "paid" mark is the team's statement that the invoice is
      * settled — typically the rest was collected in cash or by transfer
      * outside the app — so it wins over the payment trail. Otherwise it is
-     * what the linked payments cover.
+     * what the linked payments cover. The amount is taken from the invoice in
+     * force, so a rectification that changes the total is reflected here.
      */
     public function paidAmount(): float
     {
-        if ($this->isMarkedPaid()) {
-            return round((float) $this->total, 2);
+        if ($this->isMarkedPaid() || $this->invoiceInForce()->isMarkedPaid()) {
+            return $this->totalInForce();
         }
 
         return $this->amountCoveredByPayments();
@@ -269,11 +335,12 @@ class Invoice extends Model
     }
 
     /**
-     * Amount still pending after the linked payments.
+     * Amount still pending after the linked payments, using the total in
+     * force after a rectification.
      */
     public function pendingAmount(): float
     {
-        return max(0, round((float) $this->total - $this->paidAmount(), 2));
+        return max(0, round($this->totalInForce() - $this->paidAmount(), 2));
     }
 
     /**
@@ -285,16 +352,31 @@ class Invoice extends Model
      */
     public function isSettledByPayments(): bool
     {
-        return (float) $this->total > 0 && $this->amountCoveredByPayments() >= (float) $this->total;
+        $total = $this->totalInForce();
+
+        return $total > 0 && $this->amountCoveredByPayments() >= $total;
     }
 
     /**
      * An invoice is paid when the team marks it manually or when the linked
-     * payments settle the amount.
+     * payments settle the amount in force.
+     *
+     * A corrective invoice is never paid on its own: the payment status
+     * belongs to the original invoice, which keeps it after being rectified.
      */
     public function isPaid(): bool
     {
-        return $this->isMarkedPaid() || $this->isSettledByPayments();
+        if ($this->isRectificative()) {
+            return false;
+        }
+
+        if (! $this->isDraft() && $this->totalInForce() <= 0) {
+            return true;
+        }
+
+        return $this->isMarkedPaid()
+            || $this->invoiceInForce()->isMarkedPaid()
+            || $this->isSettledByPayments();
     }
 
     /**

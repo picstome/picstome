@@ -6,9 +6,9 @@ use App\Services\InvoiceDuplicationService;
 use App\Services\InvoiceFingerprintService;
 use App\Services\InvoiceIssuanceService;
 use App\Services\InvoicePdfService;
+use App\Services\InvoiceRectificationService;
 use App\Traits\FormatsMoney;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Component;
 use TallStackUi\Traits\Interactions;
@@ -21,6 +21,8 @@ new class extends Component
     public Invoice $invoice;
 
     public string $rectificationReason = '';
+
+    public string $cancellationReason = '';
 
     public function mount(Invoice $invoice)
     {
@@ -187,6 +189,30 @@ new class extends Component
     }
 
     /**
+     * Cancel an issued invoice with a corrective invoice of zero.
+     *
+     * The cancellation is meant for an invoice whose work was not done: the
+     * original becomes rectified and the amount in force is zero, so there is
+     * nothing left to pay.
+     */
+    public function cancel(): void
+    {
+        $this->authorize('rectify', $this->invoice);
+
+        $this->validate([
+            'cancellationReason' => ['required', 'string', 'max:1000'],
+        ]);
+
+        $corrective = app(InvoiceRectificationService::class)->cancel(
+            $this->invoice,
+            $this->cancellationReason,
+            Auth::user(),
+        );
+
+        $this->redirect(route('invoices.show', $corrective), navigate: true);
+    }
+
+    /**
      * Copy the original invoice into a corrective draft.
      *
      * The copy keeps the client, the line items and the taxes, so it can be
@@ -196,50 +222,15 @@ new class extends Component
     {
         $this->authorize('rectify', $this->invoice);
 
-        if ($this->invoice->rectifications()->exists()) {
-            throw ValidationException::withMessages([
-                'invoice' => __('This invoice has already been rectified.'),
-            ]);
-        }
-
         $this->validate([
             'rectificationReason' => ['required', 'string', 'max:1000'],
         ]);
 
-        $original = $this->invoice;
-
-        $draft = $original->team->invoices()->create([
-            'customer_id' => $original->customer_id,
-            'invoice_type' => $original->invoice_type,
-            'issue_date' => now()->toDateString(),
-            'currency' => $original->currency,
-            'exchange_rate' => $original->exchange_rate,
-            'exchange_rate_date' => $original->exchange_rate_date,
-            'vat_percent' => $original->vat_percent,
-            'vat_exemption_reason' => $original->vat_exemption_reason,
-            'irpf_percent' => $original->irpf_percent,
-            'discount_type' => $original->discount_type,
-            'discount_amount' => $original->discount_amount,
-            'discount_total' => $original->discount_total,
-            'subtotal' => $original->subtotal,
-            'base_amount' => $original->base_amount,
-            'vat_amount' => $original->vat_amount,
-            'vat_amount_eur' => $original->vat_amount_eur,
-            'irpf_amount' => $original->irpf_amount,
-            'irpf_amount_eur' => $original->irpf_amount_eur,
-            'total' => $original->total,
-            'amount_due' => $original->amount_due,
-            'rectifies_invoice_id' => $original->id,
-            'rectification_type' => Invoice::RECTIFICATION_SUBSTITUTION,
-            'rectification_reason' => $this->rectificationReason,
-            'invoice_data' => $original->invoice_data,
-        ]);
-
-        $draft->recordEvent(InvoiceEvent::CREATED, Auth::user(), [
-            'rectifies' => $original->full_number,
-        ]);
-
-        return $draft;
+        return app(InvoiceRectificationService::class)->createDraft(
+            $this->invoice,
+            $this->rectificationReason,
+            Auth::user(),
+        );
     }
 
     /**
@@ -298,7 +289,7 @@ new class extends Component
                     {{ $this->invoice->status_label }}
                 </x-ts-badge>
 
-                @if ($this->invoice->isIssued() || $this->isPaid)
+                @if (($this->invoice->isIssued() || $this->invoice->isRectified() || $this->isPaid) && ! $this->invoice->isRectificative() && $this->invoice->totalInForce() > 0)
                     <x-ts-badge :color="$this->isPaid ? 'lime' : 'yellow'" inset>
                         {{ $this->isPaid ? __('Paid invoice') : __('Payment pending') }}
                     </x-ts-badge>
@@ -306,7 +297,7 @@ new class extends Component
             </div>
         </div>
 
-        @if ($this->invoice->isIssued())
+        @if (! $this->invoice->isDraft() && ! $this->invoice->isRectificative() && $this->invoice->totalInForce() > 0)
             <div class="ms-auto flex items-center">
                 @if (! $this->isPaid)
                     <x-ts-button variant="primary" wire:click="markAsPaid">
@@ -531,7 +522,7 @@ new class extends Component
                 </dl>
             </div>
 
-            @if ($this->invoice->payments->isNotEmpty() || $this->invoice->isMarkedPaid())
+            @if (! $this->invoice->isRectificative() && ($this->invoice->payments->isNotEmpty() || $this->invoice->isMarkedPaid()))
                 <div class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs dark:border-white/10 dark:bg-white/5">
                     <x-ts-heading level="3" size="sm">{{ __('Payments') }}</x-ts-heading>
 
@@ -636,9 +627,13 @@ new class extends Component
             @endif
 
             @if ($this->invoice->isIssued())
-                @if (! $this->invoice->isRectificative() && ! $this->invoice->rectifications()->exists())
+                @if (! $this->invoice->rectifications()->exists())
                     <x-ts-modal-trigger name="rectify-invoice">
                         <x-ts-button variant="primary" class="btn-coral" icon="pencil-square">{{ __('Rectify') }}</x-ts-button>
+                    </x-ts-modal-trigger>
+
+                    <x-ts-modal-trigger name="cancel-invoice">
+                        <x-ts-button variant="outline" color="red" icon="x-circle">{{ __('Cancel invoice') }}</x-ts-button>
                     </x-ts-modal-trigger>
                 @endif
 
@@ -681,6 +676,39 @@ new class extends Component
 
                 <x-ts-button type="submit" variant="primary" class="btn-coral" icon="pencil-square">
                     {{ __('Review and change the amounts') }}
+                </x-ts-button>
+            </div>
+        </form>
+    </x-ts-modal>
+
+    <x-ts-modal name="cancel-invoice" class="w-full sm:max-w-lg">
+        <form wire:submit="cancel" class="space-y-6">
+            <div>
+                <x-ts-heading size="lg">{{ __('Cancel invoice') }}</x-ts-heading>
+                <x-ts-subheading>
+                    {{ __('A corrective invoice for 0 will be issued and the original invoice will be marked as rectified. The original keeps its number and its PDF.') }}
+                </x-ts-subheading>
+            </div>
+
+            <x-ts-textarea wire:model="cancellationReason" :label="__('Reason')" rows="3" />
+
+            @php
+                $cancellationErrors = $errors->get('invoice');
+            @endphp
+
+            @if ($cancellationErrors !== [])
+                <x-ts-callout icon="exclamation-triangle" variant="danger">
+                    <x-ts-callout-text>
+                        @foreach ($cancellationErrors as $cancellationError)
+                            <div>{{ $cancellationError }}</div>
+                        @endforeach
+                    </x-ts-callout-text>
+                </x-ts-callout>
+            @endif
+
+            <div class="flex flex-wrap items-center justify-end gap-2">
+                <x-ts-button type="submit" variant="primary" color="red" icon="x-circle">
+                    {{ __('Cancel and issue at 0') }}
                 </x-ts-button>
             </div>
         </form>

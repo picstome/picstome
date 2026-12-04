@@ -79,13 +79,15 @@ class InvoicePolicy
     /**
      * Determine whether the user can change the internal paid status.
      *
-     * Only the invoice in force carries a payment status: an issued invoice or
-     * an issued corrective. A rectified invoice was replaced by its corrective,
-     * so the payment is recorded on the corrective, never on both.
+     * The payment lives on the original invoice, which keeps it after being
+     * rectified. A corrective invoice only carries the corrected amounts, so
+     * it is never marked as paid on its own.
      */
     public function markAsPaid(User $user, Invoice $invoice): bool
     {
-        return $this->belongsToCurrentTeam($user, $invoice->team) && $invoice->isIssued();
+        return $this->belongsToCurrentTeam($user, $invoice->team)
+            && ! $invoice->isRectificative()
+            && in_array($invoice->status, [Invoice::STATUS_ISSUED, Invoice::STATUS_RECTIFIED], true);
     }
 
     /**

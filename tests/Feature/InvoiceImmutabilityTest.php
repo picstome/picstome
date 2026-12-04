@@ -88,6 +88,21 @@ it('allows marking an issued invoice as paid', function () {
         ->and($invoice->fresh()->isMarkedPaid())->toBeTrue();
 });
 
+it('does not allow marking a corrective invoice as paid', function () {
+    $original = $this->issuance->issue(draftInvoice($this->team));
+
+    $corrective = $this->issuance->issue(draftInvoice($this->team, [
+        'rectifies_invoice_id' => $original->id,
+        'rectification_type' => Invoice::RECTIFICATION_SUBSTITUTION,
+        'rectification_reason' => 'Wrong amount',
+    ]));
+
+    expect(fn () => $corrective->update(['paid_at' => now()]))
+        ->toThrow(LogicException::class, 'A corrective invoice cannot be marked as paid.');
+
+    expect($corrective->fresh()->paid_at)->toBeNull();
+});
+
 it('keeps the audit trail append only', function () {
     $invoice = $this->issuance->issue(draftInvoice($this->team));
 

@@ -130,7 +130,7 @@ it('shows the payment status of an issued invoice', function () {
         ->assertSee('Pagada');
 });
 
-it('shows the payment status only on the corrective, not on the rectified invoice', function () {
+it('shows the payment status on the original, not on the corrective', function () {
     $this->team->update(['monthly_invoice_limit' => 10]);
 
     $original = app(InvoiceIssuanceService::class)->issue(draftInvoice($this->team));
@@ -149,6 +149,27 @@ it('shows the payment status only on the corrective, not on the rectified invoic
         ->test('pages::invoices')
         ->assertSee('Rectificativa')
         ->assertSee('Emitida')
+        ->assertSee('Rectificada')
+        ->assertSee('Pagada')
+        ->assertDontSee('Pago pendiente');
+});
+
+it('keeps the rectified invoice pending when the payment was never collected', function () {
+    $this->team->update(['monthly_invoice_limit' => 10]);
+
+    $original = app(InvoiceIssuanceService::class)->issue(draftInvoice($this->team));
+
+    app(InvoiceIssuanceService::class)->issue(draftInvoice($this->team, [
+        'rectifies_invoice_id' => $original->id,
+        'rectification_type' => Invoice::RECTIFICATION_SUBSTITUTION,
+        'rectification_reason' => 'Wrong amount',
+    ]));
+
+    app()->setLocale('es');
+
+    Livewire::actingAs($this->user)
+        ->test('pages::invoices')
+        ->assertSee('Rectificativa')
         ->assertSee('Rectificada')
         ->assertSee('Pago pendiente')
         ->assertDontSee('Pagada');
