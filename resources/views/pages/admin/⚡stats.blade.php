@@ -85,6 +85,7 @@ new class extends Component
      *
      * @return list<array{
      *     title: string,
+     *     icon: string,
      *     rows: list<array{
      *         key: string,
      *         label: string,
@@ -104,6 +105,7 @@ new class extends Component
         return [
             [
                 'title' => __('Users'),
+                'icon' => 'users',
                 'rows' => [
                     [
                         'key' => 'users',
@@ -144,6 +146,7 @@ new class extends Component
             ],
             [
                 'title' => __('Content'),
+                'icon' => 'photo',
                 'rows' => [
                     [
                         'key' => 'photos',
@@ -181,6 +184,7 @@ new class extends Component
             ],
             [
                 'title' => __('Billing'),
+                'icon' => 'receipt-percent',
                 'rows' => [
                     [
                         'key' => 'invoices',
@@ -204,6 +208,7 @@ new class extends Component
             ],
             [
                 'title' => __('Bookings'),
+                'icon' => 'calendar-days',
                 'rows' => [
                     [
                         'key' => 'confirmed-bookings',
@@ -407,7 +412,7 @@ new class extends Component
         </div>
     </section>
 
-    <section class="mt-8" aria-labelledby="metrics-heading">
+    <section class="mt-6" aria-labelledby="metrics-heading">
         <div class="flex flex-wrap items-end justify-between gap-3">
             <div>
                 <div class="flex items-center gap-2">
@@ -428,33 +433,30 @@ new class extends Component
             </div>
         </div>
 
-        <x-ts-card class="mt-4 overflow-hidden p-0!">
-            <div class="overflow-x-auto">
-                <table class="w-full text-left text-sm">
-                    <thead class="text-brand-ink/60 dark:text-brand-sage/70 text-xs uppercase">
-                        <tr>
-                            <th class="px-4 py-3 font-semibold">{{ __('Metric') }}</th>
-                            <th class="px-4 py-3 text-right font-semibold">
-                                {{ __('In the period') }}
-                                <span class="mt-0.5 block text-[0.65rem] font-medium normal-case">
-                                    {{ $this->periodLabel }}
-                                </span>
-                            </th>
-                            <th class="px-4 py-3 text-right font-semibold">{{ __('Total') }}</th>
-                        </tr>
-                    </thead>
-
-                    @foreach ($this->metricGroups as $group)
-                        <tbody class="divide-brand-green/10 divide-y dark:divide-white/10">
-                            <tr class="bg-brand-sage-soft/60 dark:bg-brand-green/10">
-                                <th
-                                    colspan="3"
-                                    class="text-brand-green-deep dark:text-brand-cream px-4 py-2 text-xs font-semibold tracking-wide uppercase"
-                                >
-                                    {{ $group['title'] }}
+        <div class="mt-4 grid gap-4 lg:grid-cols-2">
+            @foreach ($this->metricGroups as $group)
+                <x-ts-card class="overflow-hidden p-0!">
+                    <table class="w-full text-sm">
+                        <thead
+                            class="bg-brand-sage-soft/60 dark:bg-brand-green/10 text-brand-green-deep dark:text-brand-cream text-xs font-semibold tracking-wide uppercase"
+                        >
+                            <tr>
+                                <th class="px-4 py-2 text-left font-semibold">
+                                    <span class="flex items-center gap-2">
+                                        <x-icon :name="$group['icon']" class="size-4 shrink-0" />
+                                        {{ $group['title'] }}
+                                    </span>
+                                </th>
+                                <th class="w-24 px-4 py-2 text-right text-[0.65rem] font-semibold">
+                                    {{ __('Period') }}
+                                </th>
+                                <th class="w-24 px-4 py-2 text-right text-[0.65rem] font-semibold">
+                                    {{ __('Total') }}
                                 </th>
                             </tr>
+                        </thead>
 
+                        <tbody class="divide-brand-green/10 divide-y dark:divide-white/10">
                             @foreach ($group['rows'] as $row)
                                 <tr
                                     @if ($row['chart'])
@@ -470,7 +472,7 @@ new class extends Component
                                     @endif
                                     data-test="metric-{{ $row['key'] }}"
                                 >
-                                    <td class="px-4 py-3">
+                                    <td class="px-4 py-2">
                                         <span
                                             class="text-brand-ink dark:text-brand-cream flex items-center gap-2 font-medium"
                                         >
@@ -479,7 +481,7 @@ new class extends Component
                                             @if ($row['chart'])
                                                 <x-icon
                                                     name="chart-bar"
-                                                    class="text-brand-green/35 dark:text-brand-sage/35 size-4"
+                                                    class="text-brand-green/35 dark:text-brand-sage/35 size-3.5 shrink-0"
                                                 />
                                             @endif
                                         </span>
@@ -493,25 +495,25 @@ new class extends Component
                                         @endif
                                     </td>
                                     <td
-                                        class="text-brand-green dark:text-brand-sage px-4 py-3 text-right font-semibold tabular-nums"
+                                        class="text-brand-green dark:text-brand-sage w-24 px-4 py-2 text-right font-semibold tabular-nums"
                                     >
                                         {{ $row['period'] ?? '—' }}
                                     </td>
                                     <td
-                                        class="text-brand-ink dark:text-brand-cream px-4 py-3 text-right font-semibold tabular-nums"
+                                        class="text-brand-ink dark:text-brand-cream w-24 px-4 py-2 text-right font-semibold tabular-nums"
                                     >
                                         {{ $row['total'] }}
                                     </td>
                                 </tr>
                             @endforeach
                         </tbody>
-                    @endforeach
-                </table>
-            </div>
-        </x-ts-card>
+                    </table>
+                </x-ts-card>
+            @endforeach
+        </div>
     </section>
 
-    <div class="mt-8 flex flex-wrap items-end justify-between gap-2">
+    <div class="mt-6 flex flex-wrap items-end justify-between gap-2">
         <div>
             <div class="flex items-center gap-2">
                 <x-icon name="user-group" class="text-brand-coral size-5" />
@@ -527,33 +529,69 @@ new class extends Component
         </div>
     </div>
 
-    <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <x-stat-card
-            :label="__('Users')"
-            :value="number_format($this->snapshot['avg_photos_per_user'], 1)"
-            :hint="__(':count users', ['count' => number_format($this->snapshot['users'])])"
-        />
+    <div class="mt-4">
+        <x-ts-card class="p-0!">
+            <div class="bg-brand-green/10 grid grid-cols-2 gap-px sm:grid-cols-4 dark:bg-white/10">
+                <div class="dark:bg-dark-800 bg-white px-4 py-3">
+                    <x-ts-text
+                        class="text-brand-green-deep dark:text-brand-sage text-xs font-semibold tracking-wide uppercase"
+                    >
+                        {{ __('Users') }}
+                    </x-ts-text>
+                    <x-ts-heading size="xl" class="mt-1 font-semibold tabular-nums">
+                        {{ number_format($this->snapshot['avg_photos_per_user'], 1) }}
+                    </x-ts-heading>
+                    <x-ts-text class="text-brand-ink/70 dark:text-brand-sage/80 text-xs font-medium">
+                        {{ __(':count users', ['count' => number_format($this->snapshot['users'])]) }}
+                    </x-ts-text>
+                </div>
 
-        <x-stat-card
-            :label="__('Free users')"
-            :value="number_format($this->snapshot['avg_photos_per_free_user'], 1)"
-            :hint="__(':count free users', ['count' => number_format($this->snapshot['free_users'])])"
-        />
+                <div class="dark:bg-dark-800 bg-white px-4 py-3">
+                    <x-ts-text
+                        class="text-brand-green-deep dark:text-brand-sage text-xs font-semibold tracking-wide uppercase"
+                    >
+                        {{ __('Free users') }}
+                    </x-ts-text>
+                    <x-ts-heading size="xl" class="mt-1 font-semibold tabular-nums">
+                        {{ number_format($this->snapshot['avg_photos_per_free_user'], 1) }}
+                    </x-ts-heading>
+                    <x-ts-text class="text-brand-ink/70 dark:text-brand-sage/80 text-xs font-medium">
+                        {{ __(':count free users', ['count' => number_format($this->snapshot['free_users'])]) }}
+                    </x-ts-text>
+                </div>
 
-        <x-stat-card
-            :label="__('Paid')"
-            :value="number_format($this->snapshot['avg_photos_per_paid_user'], 1)"
-            :hint="__(':count paid subscribers', ['count' => number_format($this->snapshot['paid_users'])])"
-        />
+                <div class="dark:bg-dark-800 bg-white px-4 py-3">
+                    <x-ts-text
+                        class="text-brand-green-deep dark:text-brand-sage text-xs font-semibold tracking-wide uppercase"
+                    >
+                        {{ __('Paid') }}
+                    </x-ts-text>
+                    <x-ts-heading size="xl" class="mt-1 font-semibold tabular-nums">
+                        {{ number_format($this->snapshot['avg_photos_per_paid_user'], 1) }}
+                    </x-ts-heading>
+                    <x-ts-text class="text-brand-ink/70 dark:text-brand-sage/80 text-xs font-medium">
+                        {{ __(':count paid subscribers', ['count' => number_format($this->snapshot['paid_users'])]) }}
+                    </x-ts-text>
+                </div>
 
-        <x-stat-card
-            :label="__('Lifetime users')"
-            :value="number_format($this->snapshot['avg_photos_per_lifetime_user'], 1)"
-            :hint="__(':count lifetime users', ['count' => number_format($this->snapshot['lifetime_users'])])"
-        />
+                <div class="dark:bg-dark-800 bg-white px-4 py-3">
+                    <x-ts-text
+                        class="text-brand-green-deep dark:text-brand-sage text-xs font-semibold tracking-wide uppercase"
+                    >
+                        {{ __('Lifetime users') }}
+                    </x-ts-text>
+                    <x-ts-heading size="xl" class="mt-1 font-semibold tabular-nums">
+                        {{ number_format($this->snapshot['avg_photos_per_lifetime_user'], 1) }}
+                    </x-ts-heading>
+                    <x-ts-text class="text-brand-ink/70 dark:text-brand-sage/80 text-xs font-medium">
+                        {{ __(':count lifetime users', ['count' => number_format($this->snapshot['lifetime_users'])]) }}
+                    </x-ts-text>
+                </div>
+            </div>
+        </x-ts-card>
     </div>
 
-    <section class="mt-8" aria-labelledby="attribution-heading">
+    <section class="mt-6" aria-labelledby="attribution-heading">
         <div class="flex flex-wrap items-end justify-between gap-3">
             <div>
                 <div class="flex items-center gap-2">
