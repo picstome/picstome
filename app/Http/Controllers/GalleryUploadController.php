@@ -96,11 +96,7 @@ class GalleryUploadController extends Controller
 
         $signed = $signer->forS3(new PendingDirectUpload($name));
 
-        // The browser sets Host itself and refuses to override it.
-        $headers = collect($signed['headers'])
-            ->except(['Host', 'host'])
-            ->map(fn ($value) => is_array($value) ? implode(', ', $value) : (string) $value)
-            ->all();
+        $headers = PendingDirectUpload::clientHeaders($signed['headers']);
 
         return response()->json([
             'direct' => true,

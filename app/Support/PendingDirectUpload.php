@@ -15,6 +15,24 @@ class PendingDirectUpload
 {
     public function __construct(public readonly string $name) {}
 
+    /**
+     * Headers the client must send with the pre-signed PUT.
+     *
+     * The browser sets Host itself and refuses to override it, so it is
+     * dropped. Values are cast to strings, and an array value is joined as
+     * the HTTP header syntax expects.
+     *
+     * @param  array<string, mixed>  $headers
+     * @return array<string, string>
+     */
+    public static function clientHeaders(array $headers): array
+    {
+        return collect($headers)
+            ->except(['Host', 'host'])
+            ->map(fn ($value) => is_array($value) ? implode(', ', $value) : (string) $value)
+            ->all();
+    }
+
     public function getClientOriginalName(): string
     {
         return $this->name;

@@ -3,13 +3,9 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Enums\MediaType;
-use App\Events\PhotoAdded;
-use App\Exceptions\StorageQuotaExceededException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\UploadPhotoRequest;
-use App\Models\Gallery;
-use App\Models\Photo as GalleryPhoto;
-use App\Services\ExternalGalleryRevisionService;
+use App\Services\ExternalPhotoUploadService;
 use App\Support\UploadContent;
 use App\Traits\Concerns\FindsAuthorizedGallery;
 use App\Traits\Concerns\RespondsWithApiErrors;
@@ -24,7 +20,7 @@ class PhotoUploadController extends Controller
 
     public function __invoke(
         UploadPhotoRequest $request,
-        ExternalGalleryRevisionService $revisions,
+        ExternalPhotoUploadService $uploads,
     ): JsonResponse {
         $gallery = $this->findAuthorizedGallery($request);
 
@@ -33,7 +29,7 @@ class PhotoUploadController extends Controller
         }
 
         $file = $request->file('file');
-        $filename = $this->safeFilename((string) $request->string('filename'), $file);
+        $filename = $uploads->filename((string) $request->string('filename'), $file->getClientOriginalName());
 
         $uploadedSize = (int) $file->getSize();
 
@@ -83,82 +79,17 @@ class PhotoUploadController extends Controller
             true,
         );
 
-        $created = false;
-        $unchanged = false;
-
         try {
-            $photo = $gallery->withPhotoIdentityLock(Gallery::identityKey($filename), function () use ($gallery, $upload, $hash, $filename, &$created, &$unchanged): GalleryPhoto {
-                $existing = $gallery->findLogicalPhotoBySourceName($filename);
-
-                if ($existing) {
-                    if (is_string($existing->hash) && hash_equals($existing->hash, $hash)) {
-                        $unchanged = true;
-
-                        return $existing;
-                    }
-
-                    $created = true;
-
-                    return $gallery->addVersion($upload, $existing);
-                }
-
-                $created = true;
-
-                return $gallery->addPhoto($upload);
-            });
+            ['photo' => $photo, 'created' => $created] = $uploads->register($gallery, $upload, $filename, $hash);
         } catch (Throwable $exception) {
-            if ($exception instanceof StorageQuotaExceededException) {
-                return $this->apiError('storage_quota_exceeded', __('There is not enough storage available.'), 413);
-            }
-
-            if ($exception instanceof \RuntimeException
-                && preg_match('/S3|storage/i', $exception->getMessage()) === 1) {
-                report($exception);
-
-                return $this->apiError(
-                    'storage_error',
-                    __('The photo could not be stored. Please try again.'),
-                    503,
-                );
-            }
-
-            throw $exception;
+            return $uploads->failure($exception);
         }
 
-        if (! $unchanged) {
-            $photo->forceFill([
-                'hash' => $hash,
-                'hash_algo' => 'sha256',
-                'width' => $width,
-                'height' => $height,
-            ])->saveQuietly();
-
-            PhotoAdded::dispatch($photo);
+        if ($created) {
+            $uploads->finalize($photo, $hash, $width, $height);
         }
 
-        return response()->json([
-            'id' => (string) $photo->id,
-            'filename' => $photo->name,
-            'rev' => $revisions->for($gallery->fresh()),
-            'hash' => $hash,
-            'size' => $uploadedSize,
-            'version_count' => $photo->version_count,
-            'version_number' => $photo->currentVersionNumber(),
-        ], $created ? 201 : 200);
-    }
-
-    /**
-     * Normalize the client filename while keeping the extension intact.
-     */
-    protected function safeFilename(string $filename, UploadedFile $file): string
-    {
-        $filename = Gallery::sanitizeFileName(basename($filename));
-
-        if ($filename === '' || $filename === '.') {
-            return Gallery::sanitizeFileName($file->getClientOriginalName());
-        }
-
-        return $filename;
+        return $uploads->response($gallery, $photo, $hash, $uploadedSize, $created);
     }
 
     protected function isRasterImage(string $filename): bool
