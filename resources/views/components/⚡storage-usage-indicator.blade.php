@@ -16,42 +16,37 @@ new class extends Component
 }; ?>
 
 <div>
-    <div
-        class="border-brand-green/15 mx-2 rounded-xl border bg-white p-3 shadow-xs dark:border-white/10 dark:bg-white/5"
+    <a
+        href="{{ $summary['subscription_url'] }}"
         data-test="account-summary"
+        class="hover:bg-brand-sage-soft/60 dark:hover:bg-white/10 focus-visible:outline-brand-green dark:focus-visible:outline-brand-sage block rounded-lg px-3 py-2 transition focus-visible:outline-2 focus-visible:outline-offset-2"
     >
-        <div class="flex items-start gap-2">
-            <x-icon name="credit-card" class="text-brand-green dark:text-brand-sage mt-0.5 size-4 shrink-0" />
+        <span class="text-brand-ink dark:text-brand-cream block min-w-0 truncate text-xs font-semibold">
+            {{ __('Plan :plan', ['plan' => $summary['plan_label']]) }}
+        </span>
 
-            <p class="text-brand-ink dark:text-brand-cream min-w-0 truncate text-xs font-semibold">
-                {{ __('Plan :plan', ['plan' => $summary['plan_label']]) }}
-            </p>
-        </div>
-
-        <p class="text-brand-ink/65 dark:text-brand-sage/75 mt-2 text-[11px] font-medium">
+        <span class="text-brand-ink/65 dark:text-brand-sage/75 mt-2 block text-[11px] font-medium">
             {{ $summary['storage_used'] }} / {{ $summary['storage_total'] }}
             @unless ($summary['has_unlimited_storage'])
                 · {{ $summary['storage_percent'] }}%
             @endunless
-        </p>
+        </span>
 
         @unless ($summary['has_unlimited_storage'])
-            <div class="bg-brand-sage/30 mt-2 h-1.5 w-full overflow-hidden rounded-full dark:bg-white/10">
-                <div
-                    class="{{ (float) $summary['storage_percent'] > 90 ? 'bg-brand-coral' : ((float) $summary['storage_percent'] > 75 ? 'bg-amber-400' : 'bg-brand-green dark:bg-brand-sage') }} h-full rounded-full transition-all duration-300"
+            <span class="bg-brand-sage/30 dark:bg-white/10 mt-2 block h-[3px] w-full overflow-hidden rounded-full">
+                <span
+                    class="{{ (float) $summary['storage_percent'] > 90 ? 'bg-brand-coral' : ((float) $summary['storage_percent'] > 75 ? 'bg-amber-400' : 'bg-brand-green dark:bg-brand-sage') }} block h-full rounded-full transition-[width] duration-300"
                     style="width: {{ min((float) $summary['storage_percent'], 100) }}%"
-                ></div>
-            </div>
+                ></span>
+            </span>
         @endunless
 
         @if ($summary['renews_at_label'])
-            <p class="text-brand-ink/50 dark:text-brand-sage/60 mt-2 text-[11px]">
+            <span class="text-brand-ink/50 dark:text-brand-sage/60 mt-2 block text-[11px]">
                 {{ $summary['renews_at_label'] }}
-            </p>
+            </span>
         @endif
 
-        <x-ts-button :href="$summary['subscription_url']" size="sm" variant="primary" class="mt-3 w-full">
-            {{ __('Subscription') }}
-        </x-ts-button>
-    </div>
+        <span class="sr-only">{{ __('Subscription') }}</span>
+    </a>
 </div>

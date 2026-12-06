@@ -15,6 +15,13 @@ new class extends Component
 
     public PhotoshootForm $form;
 
+    public function mount()
+    {
+        if (request()->boolean('create')) {
+            $this->openModal('create-photoshoot');
+        }
+    }
+
     public function save()
     {
         $this->authorize('create', Photoshoot::class);

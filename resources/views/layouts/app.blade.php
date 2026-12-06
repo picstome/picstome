@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" class="antialiased">
+<html lang="en" class="antialiased {{ request()->cookie('app-rail-open') === '1' ? 'app-rail-open' : '' }}">
     <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -71,6 +71,15 @@
             };
         </script>
         @stack('head')
+
+        {{-- Apply the saved rail state before the first paint, so a reload never flashes the collapsed rail. --}}
+        <script>
+            try {
+                if (window.localStorage.getItem('app-rail-open') === '1') {
+                    document.documentElement.classList.add('app-rail-open');
+                }
+            } catch (error) {}
+        </script>
     </head>
     <body
         x-data="tallstackui_darkTheme({ name: 'dark-theme', default: 'system' })"
@@ -82,7 +91,14 @@
                 {{ $slot }}
             </main>
         @else
-            <div x-data="{ sidebarOpen: false }" class="min-h-screen">
+            <div
+                x-data="{
+                    sidebarOpen: false,
+                    railOpen: document.documentElement.classList.contains('app-rail-open'),
+                }"
+                x-effect="window.localStorage.setItem('app-rail-open', railOpen ? '1' : '0'); document.cookie = 'app-rail-open=' + (railOpen ? '1' : '0') + ';path=/;max-age=31536000;samesite=lax'; document.documentElement.classList.toggle('app-rail-open', railOpen)"
+                class="app-shell-frame min-h-screen"
+            >
                 <div
                     x-show="sidebarOpen"
                     x-cloak
@@ -92,9 +108,9 @@
 
                 <aside
                     x-bind:class="sidebarOpen ? 'translate-x-0!' : ''"
-                    class="border-brand-green/10 bg-brand-paper dark:bg-brand-night-deep fixed inset-y-0 left-0 z-50 flex w-64 -translate-x-full flex-col border-r transition-transform duration-200 lg:translate-x-0 dark:border-white/10"
+                    class="app-rail border-brand-green/10 bg-brand-paper dark:border-white/10 dark:bg-brand-night fixed inset-y-0 left-0 z-50 flex w-[248px] -translate-x-full flex-col border-r lg:translate-x-0"
                 >
-                    <div class="flex items-center justify-between gap-2 px-4 pt-4 pb-6">
+                    <div class="app-rail-expanded flex items-center justify-between gap-2 px-4 pt-4 pb-6">
                         <a
                             href="{{ route('dashboard') }}"
                             wire:navigate
@@ -115,6 +131,15 @@
 
                         <button
                             type="button"
+                            x-on:click="railOpen = false"
+                            class="text-zinc-500 hover:bg-brand-sage-soft hover:text-brand-green dark:text-brand-sage/70 dark:hover:bg-white/10 dark:hover:text-brand-cream hidden size-7 shrink-0 items-center justify-center rounded-lg transition lg:inline-flex"
+                            aria-label="{{ __('Collapse menu') }}"
+                        >
+                            <x-icon name="bars-2" class="size-4" />
+                        </button>
+
+                        <button
+                            type="button"
                             x-on:click="sidebarOpen = false"
                             class="text-zinc-400 hover:text-zinc-700 lg:hidden dark:hover:text-white"
                             aria-label="{{ __('Close menu') }}"
@@ -123,26 +148,56 @@
                         </button>
                     </div>
 
-                    <div class="px-4 pb-5">
-                        <x-ts-modal-trigger name="search" shortcut="cmd.k">
-                            <x-ts-input
-                                as="button"
-                                variant="filled"
-                                :placeholder="__('Search...')"
-                                icon="magnifying-glass"
-                                kbd="⌘K"
-                                class="hover:bg-brand-sage-soft! bg-white! dark:bg-white/10! dark:hover:bg-white/15!"
-                            />
-                        </x-ts-modal-trigger>
-
-                        <x-ts-modal
-                            name="search"
-                            variant="bare"
-                            class="my-[12vh] max-h-screen w-full max-w-[30rem] overflow-y-hidden px-2"
-                        >
-                            <livewire:search />
-                        </x-ts-modal>
+                    <div class="app-rail-collapsed hidden justify-center pt-4 pb-4">
+                        <a href="{{ route('dashboard') }}" wire:navigate aria-label="{{ __('Dashboard') }}">
+                            @if (auth()->user()->currentTeam->brand_logo_icon_url)
+                                <img
+                                    src="{{ auth()->user()->currentTeam->brand_logo_icon_url }}"
+                                    class="size-9 rounded-lg bg-brand-cream object-contain p-0.5 ring-1 ring-black/5 dark:ring-white/10"
+                                    alt="{{ auth()->user()->currentTeam->name }}"
+                                />
+                            @else
+                                <img src="/app-logo-icon.png" class="size-9 rounded-lg ring-1 ring-black/5 dark:ring-white/10" alt="Picstome" />
+                            @endif
+                        </a>
                     </div>
+
+                    <div class="app-rail-expanded px-4 pb-3">
+                        <x-ts-modal-trigger name="search" shortcut="cmd.k">
+                            <button
+                                type="button"
+                                class="text-brand-ink hover:bg-brand-sage-soft/80 dark:text-brand-cream dark:hover:bg-white/10 flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium transition"
+                            >
+                                <x-icon name="magnifying-glass" class="text-brand-coral dark:text-brand-sage size-4 shrink-0" />
+                                <span class="truncate">{{ __('Search') }}</span>
+                                <kbd
+                                    class="border-brand-green/10 text-brand-ink/50 dark:border-white/10 dark:text-brand-sage/60 ml-auto rounded border px-1.5 py-0.5 text-[10px] font-medium"
+                                >
+                                    ⌘K
+                                </kbd>
+                            </button>
+                        </x-ts-modal-trigger>
+                    </div>
+
+                    <div class="app-rail-collapsed hidden justify-center px-2 pb-3">
+                        <x-ts-modal-trigger name="search" shortcut="cmd.k">
+                            <button
+                                type="button"
+                                aria-label="{{ __('Search') }}"
+                                class="text-brand-coral hover:bg-brand-sage-soft hover:text-brand-green dark:text-brand-sage/80 dark:hover:bg-white/10 dark:hover:text-brand-cream flex size-10 items-center justify-center rounded-lg transition"
+                            >
+                                <x-icon name="magnifying-glass" class="size-5" />
+                            </button>
+                        </x-ts-modal-trigger>
+                    </div>
+
+                    <x-ts-modal
+                        name="search"
+                        variant="bare"
+                        class="my-[12vh] max-h-screen w-full max-w-[30rem] overflow-y-hidden px-2"
+                    >
+                        <livewire:search />
+                    </x-ts-modal>
 
                     <nav data-sidebar-scroll class="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain px-4 pb-3" aria-label="Sidebar">
                         <x-app-nav-link :href="route('dashboard')" icon="home" :current="request()->routeIs('dashboard')">
@@ -157,7 +212,7 @@
                             {{ __('Public Profile') }}
                         </x-app-nav-link>
 
-                        <p class="px-3 py-2 text-sm leading-none font-medium text-zinc-400">
+                        <p class="app-rail-label app-rail-group px-3 py-2 text-sm leading-none font-medium text-zinc-400 dark:text-brand-sage/60">
                             {{ __('Photos') }}
                         </p>
 
@@ -185,7 +240,7 @@
                             {{ __('Portfolio') }}
                         </x-app-nav-link>
 
-                        <p class="mt-4 px-3 py-2 text-sm leading-none font-medium text-zinc-400">
+                        <p class="app-rail-label app-rail-group mt-4 px-3 py-2 text-sm leading-none font-medium text-zinc-400 dark:text-brand-sage/60">
                             {{ __('Manage') }}
                         </p>
 
@@ -239,7 +294,7 @@
                             {{ __('Payments') }}
                         </x-app-nav-link>
 
-                        <div x-data="{ open: {{ request()->routeIs('tools.*') ? 'true' : 'false' }} }" class="mt-4" data-sidebar-tools="{{ request()->routeIs('tools.*') ? 'open' : 'closed' }}">
+                        <div x-data="{ open: {{ request()->routeIs('tools.*') ? 'true' : 'false' }} }" class="app-rail-expanded mt-4" data-sidebar-tools="{{ request()->routeIs('tools.*') ? 'open' : 'closed' }}">
                             <button
                                 type="button"
                                 x-on:click="open = ! open"
@@ -325,7 +380,7 @@
                         </div>
 
                         @if (auth()->user()?->is_admin)
-                            <p class="mt-4 px-3 py-2 text-sm leading-none font-medium text-zinc-400">
+                            <p class="app-rail-label app-rail-group mt-4 px-3 py-2 text-sm leading-none font-medium text-zinc-400 dark:text-brand-sage/60">
                                 {{ __('Admin') }}
                             </p>
 
@@ -375,17 +430,33 @@
                         @endif
                     </nav>
 
-                    <div class="mt-auto space-y-3 border-t border-brand-green/10 px-4 py-3 dark:border-white/10">
-                        <livewire:storage-usage-indicator />
+                    <div class="app-rail-footer border-brand-green/10 dark:border-white/10 mt-auto space-y-3 border-t px-4 py-3">
+                        <div class="app-rail-hide">
+                            <livewire:storage-usage-indicator />
+                        </div>
 
-                        <div class="flex items-center justify-between gap-2">
+                        <div class="app-rail-footer-row flex items-center justify-between gap-2">
                             <livewire:profile-dropdown />
-                            <x-help-link />
+                            <div class="app-rail-hide">
+                                <x-help-link />
+                            </div>
+                        </div>
+
+                        <div class="app-rail-collapse-toggle hidden justify-center lg:flex">
+                            <button
+                                type="button"
+                                x-on:click="railOpen = true"
+                                x-bind:aria-expanded="railOpen"
+                                aria-label="{{ __('Expand menu') }}"
+                                class="text-zinc-500 hover:bg-brand-sage-soft hover:text-brand-green dark:text-brand-sage/70 dark:hover:bg-white/10 dark:hover:text-brand-cream flex size-7 items-center justify-center rounded-lg transition"
+                            >
+                                <x-icon name="bars-2" class="size-4" />
+                            </button>
                         </div>
                     </div>
                 </aside>
 
-                <div class="flex min-h-screen flex-col lg:pl-64">
+                <div class="app-shell-content flex min-h-screen flex-col">
                     <header
                         class="border-brand-green/10 bg-brand-paper/90 dark:bg-brand-night/90 flex items-center gap-3 border-b px-4 py-2 backdrop-blur lg:hidden dark:border-white/10"
                     >
@@ -412,6 +483,13 @@
                     </main>
                 </div>
             </div>
+
+            {{-- Transitions only after the first frame, so a reload never animates the rail into place. --}}
+            <script>
+                requestAnimationFrame(function () {
+                    document.documentElement.classList.add('app-rail-ready');
+                });
+            </script>
         @endif
 
         @auth
