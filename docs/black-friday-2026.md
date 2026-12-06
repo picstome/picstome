@@ -77,6 +77,7 @@ is required. Confirm the endpoint is enabled and includes:
 - `customer.subscription.updated`
 - `customer.subscription.deleted`
 - `invoice.payment_succeeded`
+- `invoice.payment_failed`
 - `invoice.payment_action_required`
 - `checkout.session.completed` (one-time purchases)
 

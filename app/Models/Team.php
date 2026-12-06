@@ -92,6 +92,12 @@ class Team extends Model
             'dismissed_setup_steps' => 'array',
             'storage_limit_notification_sent_at' => 'datetime',
             'storage_alert_dismissed_at' => 'datetime',
+            'payment_failed_at' => 'datetime',
+            'payment_failed_notified_at' => 'datetime',
+            'plan_downgraded_at' => 'datetime',
+            'subscription_expiring_notified_on' => 'date',
+            'deletion_warning_sent_at' => 'datetime',
+            'deletion_due_at' => 'datetime',
         ];
     }
 
