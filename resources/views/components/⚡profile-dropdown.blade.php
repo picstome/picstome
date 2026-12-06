@@ -32,18 +32,18 @@ new class extends Component
             @auth
                 <x-avatar :image="auth()->user()->avatar_url" :text="auth()->user()->name" sm />
                 @if ($withName)
-                    <span class="text-brand-ink dark:text-brand-cream max-w-40 truncate text-sm font-medium">
+                    <span class="app-rail-label text-brand-ink dark:text-brand-cream max-w-40 truncate text-sm font-medium">
                         {{ auth()->user()->name }}
                     </span>
                 @endif
             @else
                 <x-avatar :text="__('Guest')" sm />
                 @if ($withName)
-                    <span class="text-brand-ink dark:text-brand-cream text-sm font-medium">{{ __('Guest') }}</span>
+                    <span class="app-rail-label text-brand-ink dark:text-brand-cream text-sm font-medium">{{ __('Guest') }}</span>
                 @endif
             @endauth
 
-            <x-icon name="chevron-down" class="ml-auto size-3.5 text-zinc-400" />
+            <x-icon name="chevron-down" class="app-rail-label ml-auto size-3.5 text-zinc-400" />
         </button>
     </x-slot>
 

@@ -1,8 +1,11 @@
 <?php
 
+use App\Models\Gallery;
 use App\Models\Invoice;
 use App\Models\InvoiceSetting;
 use App\Models\Payment;
+use App\Models\Photo;
+use App\Models\PhotoComment;
 use App\Models\User;
 use App\Services\InvoiceIssuanceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -139,4 +142,45 @@ it('keeps out of the revenue the invoices paid before the period', function () {
 
     Livewire::actingAs($user)->test('pages::dashboard')
         ->assertSee('€0.00');
+});
+
+it('shows the latest gallery and its client activity', function () {
+    $user = User::factory()->withPersonalTeam()->create();
+    $team = $user->currentTeam;
+
+    $gallery = Gallery::factory()->for($team)->shared()->create(['name' => 'Boda de Lucía y Marc']);
+    $photo = Photo::factory()->for($gallery)->favorited()->create();
+    PhotoComment::factory()->for($photo)->create();
+
+    Livewire::actingAs($user)->test('pages::dashboard')
+        ->assertSee('Boda de Lucía y Marc')
+        ->assertSee('Shared')
+        ->assertSee('1 favorite')
+        ->assertSee('1 comment');
+});
+
+it('shows pending and overdue money when invoices are unpaid', function () {
+    $user = User::factory()->withPersonalTeam()->create();
+    $team = $user->currentTeam;
+    InvoiceSetting::factory()->for($team)->create();
+
+    $invoice = draftInvoice($team, ['total' => 121]);
+    $invoice->status = Invoice::STATUS_ISSUED;
+    $invoice->due_date = now()->subDay();
+    $invoice->save();
+
+    Livewire::actingAs($user)->test('pages::dashboard')
+        ->assertSee('Pending')
+        ->assertSee('€121.00')
+        ->assertSee('Overdue');
+});
+
+it('offers the create actions when nothing is pending', function () {
+    $user = User::factory()->withPersonalTeam()->create();
+
+    Livewire::actingAs($user)->test('pages::dashboard')
+        ->assertSee('No pending invoices')
+        ->assertSee(route('invoices.create'), false)
+        ->assertSee(route('galleries', ['create' => 1]), false)
+        ->assertSee(route('photoshoots', ['create' => 1]), false);
 });

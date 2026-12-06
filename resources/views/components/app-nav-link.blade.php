@@ -10,8 +10,9 @@
     href="{{ $href }}"
     @if ($target) target="{{ $target }}" @endif
     @if ($current) aria-current="page" @endif
+    title="{{ trim(strip_tags((string) $slot)) }}"
     {{ $attributes->class([
-        'my-px flex h-10 items-center gap-3 rounded-lg px-3 py-0 text-sm font-medium transition lg:h-8',
+        'app-nav-link my-px flex h-10 items-center gap-3 rounded-lg px-3 py-0 text-sm font-medium transition lg:h-8',
         'bg-brand-green text-brand-cream' => ! $quiet && $current,
         'text-brand-ink dark:text-brand-cream hover:bg-brand-sage-soft/80 dark:hover:bg-white/7' => ! $quiet && ! $current,
         'bg-zinc-100 text-zinc-800 dark:bg-white/10 dark:text-white' => $quiet && $current,
@@ -31,5 +32,5 @@
         />
     @endif
 
-    <span class="truncate">{{ $slot }}</span>
+    <span class="app-rail-label truncate">{{ $slot }}</span>
 </a>

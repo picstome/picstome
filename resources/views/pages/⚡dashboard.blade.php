@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\BookingSetting;
+use App\Models\Gallery;
 use App\Services\FinanceOverviewService;
 use App\Services\RevenueService;
 use App\Traits\FormatsMoney;
@@ -100,6 +101,7 @@ new class extends Component
     {
         return [
             [
+                'short' => __('Configure'),
                 'key' => 'branding',
                 'label' => __('Configure branding settings'),
                 'desc' => __('Upload your studio logos and visual identity.'),
@@ -109,6 +111,7 @@ new class extends Component
                 'complete' => $this->isBrandingConfigured(),
             ],
             [
+                'short' => __('Configure'),
                 'key' => 'watermark',
                 'label' => __('Configure watermark settings'),
                 'desc' => __('Protect your photos with custom watermarks.'),
@@ -118,6 +121,7 @@ new class extends Component
                 'complete' => $this->isWatermarkConfigured(),
             ],
             [
+                'short' => __('Set up'),
                 'key' => 'portfolio',
                 'label' => __('Set up your portfolio'),
                 'desc' => __('Showcase your best work to attract clients.'),
@@ -127,6 +131,7 @@ new class extends Component
                 'complete' => $this->isPortfolioComplete(),
             ],
             [
+                'short' => __('Create'),
                 'key' => 'biolink',
                 'label' => __('Create your BioLink'),
                 'desc' => __('Share a single link to all your socials and portfolio.'),
@@ -136,6 +141,7 @@ new class extends Component
                 'complete' => $this->isBiolinkCreated(),
             ],
             [
+                'short' => __('Configure'),
                 'key' => 'payments',
                 'label' => __('Configure payment settings'),
                 'desc' => __('Enable payments to get paid for your work.'),
@@ -414,40 +420,70 @@ new class extends Component
     {
         return ! empty($this->team->brand_logo_path);
     }
+
+    /**
+     * The latest galleries with their cover and photo count, for the home.
+     */
+    #[Computed]
+    public function latestGalleries()
+    {
+        return $this->team->galleries()
+            ->with(['coverPhoto', 'firstImagePhoto'])
+            ->withCount(['photos' => fn ($query) => $query->notArchived()])
+            ->latest()
+            ->limit(2)
+            ->get();
+    }
+
+    /**
+     * The most recently updated shared gallery, the one whose client activity
+     * the home shows.
+     */
+    #[Computed]
+    public function clientActivity(): ?Gallery
+    {
+        return $this->team->galleries()
+            ->with('firstImagePhoto')
+            ->where('is_shared', true)
+            ->latest('updated_at')
+            ->first();
+    }
+
+    /**
+     * Pending and overdue money in the team currency, so the home can show a
+     * task instead of a table of zeros.
+     *
+     * @return array{currency: string, pending: string, overdue: string, has_pending: bool, has_overdue: bool}
+     */
+    #[Computed]
+    public function moneySummary(): array
+    {
+        $currency = strtoupper($this->team->stripe_currency ?: 'EUR');
+        $invoices = $this->unpaidInvoices->filter(
+            fn ($invoice) => strtoupper((string) $invoice->currency) === $currency,
+        );
+        $pending = (float) $invoices->sum(fn ($invoice) => $invoice->pendingAmount());
+        $overdue = (float) $invoices
+            ->filter(fn ($invoice) => $invoice->due_date?->isBefore(today()))
+            ->sum(fn ($invoice) => $invoice->pendingAmount());
+
+        return [
+            'currency' => $currency,
+            'pending' => Cashier::formatAmount((int) round($pending * 100), $currency),
+            'overdue' => Cashier::formatAmount((int) round($overdue * 100), $currency),
+            'has_pending' => $pending > 0,
+            'has_overdue' => $overdue > 0,
+        ];
+    }
 } ?>
 
 <div>
     <livewire:storage-alert-banner />
 
-    <div class="flex items-center gap-3">
-        <span class="bg-brand-coral h-10 w-1 rounded-full"></span>
-
-        <div>
-            <x-ts-heading size="xl" level="1" class="text-brand-ink dark:text-brand-cream font-semibold">
-                {{ __('Welcome back, :name', ['name' => $this->user->name]) }}
-            </x-ts-heading>
-            <x-ts-text class="text-brand-ink/75 dark:text-brand-sage/85 mt-0.5 font-medium">
-                {{ __('A quick look at your studio.') }}
-            </x-ts-text>
-        </div>
-    </div>
-
-    <x-ts-spacer class="my-6" />
-
-    <x-ts-modal-trigger name="search" shortcut="cmd.k">
-        <x-ts-input as="button" :placeholder="__('Search...')" icon="magnifying-glass" kbd="⌘K" />
-    </x-ts-modal-trigger>
-
-    <x-ts-spacer class="my-6" />
-
     @if (! $this->team->subscribed())
         <section
             class="border-brand-green/15 bg-brand-sage/20 dark:bg-brand-sage/5 relative overflow-hidden rounded-2xl border px-6 py-6 sm:px-8 dark:border-white/10"
         >
-            <div
-                class="bg-brand-sage/40 dark:bg-brand-green/20 pointer-events-none absolute -top-16 -right-12 size-48 rounded-full blur-3xl"
-            ></div>
-
             <div class="relative flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
                 <div class="flex items-start gap-4">
                     <div
@@ -471,393 +507,464 @@ new class extends Component
                 </x-ts-button>
             </div>
         </section>
-    @endif
-
-    <x-ts-spacer class="my-6" />
-
-    @if ($this->incompleteSteps->count())
-        <section>
-            <div
-                class="border-brand-green/10 overflow-hidden rounded-2xl border bg-white shadow-xs dark:border-white/10 dark:bg-white/5"
-            >
-                <div class="border-brand-green/10 border-b px-5 py-4 dark:border-white/10">
-                    <div class="flex flex-wrap items-center justify-between gap-3">
-                        <x-ts-heading size="lg" class="text-brand-green dark:text-brand-cream font-semibold">
-                            {{ __('Complete Your Account Setup') }}
-                        </x-ts-heading>
-
-                        <span
-                            class="bg-brand-sage/30 text-brand-green dark:bg-brand-sage/10 dark:text-brand-sage inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium tabular-nums"
-                        >
-                            {{ $this->setupProgress['completed'] }}/{{ $this->setupProgress['total'] }}
-                        </span>
-                    </div>
-
-                    <div class="bg-brand-sage/30 mt-3 h-1.5 w-full overflow-hidden rounded-full dark:bg-white/10">
-                        <div
-                            class="bg-brand-green dark:bg-brand-sage h-full rounded-full transition-all duration-300"
-                            style="width: {{ $this->setupProgress['percent'] }}%"
-                        ></div>
-                    </div>
-                </div>
-
-                <div class="divide-brand-green/10 divide-y dark:divide-white/10">
-                    @foreach ($this->incompleteSteps as $step)
-                        <div
-                            class="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center"
-                            wire:key="setup-{{ $step['key'] }}"
-                        >
-                            <div
-                                class="bg-brand-sage/30 text-brand-green dark:bg-brand-sage/10 dark:text-brand-sage flex size-10 shrink-0 items-center justify-center rounded-xl"
-                            >
-                                <x-ts-icon :icon="$step['icon']" class="size-5" />
-                            </div>
-
-                            <div class="min-w-0 flex-1">
-                                <x-ts-text variant="strong" class="font-medium">{{ $step['label'] }}</x-ts-text>
-                                <x-ts-text class="text-brand-ink/75 dark:text-brand-sage/80 mt-0.5 text-xs font-medium">
-                                    {{ $step['desc'] }}
-                                </x-ts-text>
-                            </div>
-
-                            <div class="flex items-center gap-2">
-                                <x-ts-button
-                                    size="sm"
-                                    :href="$step['route']"
-                                    variant="ghost"
-                                    icon:trailing="arrow-right"
-                                    class="text-brand-green! hover:bg-brand-green/5! dark:text-brand-sage! dark:hover:bg-white/10!"
-                                >
-                                    {{ $step['action'] }}
-                                </x-ts-button>
-
-                                <x-ts-button
-                                    icon="x-mark"
-                                    variant="subtle"
-                                    size="sm"
-                                    wire:click="dismissStep('{{ $step['key'] }}')"
-                                    :aria-label="__('Dismiss')"
-                                />
-                            </div>
-                        </div>
-                    @endforeach
-                </div>
-            </div>
-        </section>
 
         <x-ts-spacer class="my-6" />
     @endif
 
-    <section>
-        <div class="space-y-4">
-            <x-ts-heading size="lg" class="text-brand-green dark:text-brand-cream font-semibold">
-                {{ __('Account Overview') }}
+    <header class="flex flex-wrap items-end justify-between gap-4">
+        <div class="min-w-0">
+            <p class="text-brand-ink/60 dark:text-brand-sage/70 mb-1 text-[11.5px] font-medium">
+                {{ now()->translatedFormat('l, j F') }}
+            </p>
+            <x-ts-heading size="xl" level="1" class="text-brand-ink dark:text-brand-cream font-semibold">
+                {{ __('Welcome back, :name', ['name' => $this->user->name]) }}
             </x-ts-heading>
-
-            <div class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-                @foreach ([
-                              [
-                                  'label' => __('Customers'),
-                                  'value' => $this->customersCount,
-                                  'icon' => 'user-group',
-                                  'route' => route('customers'),
-                                  'tone' => 'bg-brand-sage/35 text-brand-green dark:bg-brand-sage/10 dark:text-brand-sage',
-                              ],
-                              [
-                                  'label' => __('Galleries'),
-                                  'value' => $this->galleriesCount,
-                                  'icon' => 'photo',
-                                  'route' => route('galleries'),
-                                  'tone' => 'bg-brand-coral/15 text-brand-coral-deep dark:bg-brand-coral/10 dark:text-brand-coral',
-                              ],
-                              [
-                                  'label' => __('Revenue (30d)'),
-                                  'value' => $this->revenue30Days,
-                                  'icon' => 'banknotes',
-                                  'route' => route('finance'),
-                                  'tone' => 'bg-brand-ink text-brand-cream',
-                              ],
-                          ] as $card)
-                    <a
-                        href="{{ $card['route'] }}"
-                        wire:navigate
-                        class="group border-brand-green/10 hover:border-brand-green/25 relative flex flex-col rounded-xl border bg-white p-5 shadow-xs transition duration-200 hover:-translate-y-0.5 hover:shadow-md motion-reduce:transition-none motion-reduce:hover:translate-y-0 dark:border-white/10 dark:bg-white/5 dark:hover:border-white/20 dark:hover:bg-white/10"
-                    >
-                        <div class="flex items-start justify-between gap-4">
-                            <span class="{{ $card['tone'] }} flex size-10 items-center justify-center rounded-xl">
-                                <x-ts-icon :icon="$card['icon']" class="size-5" />
-                            </span>
-
-                            <x-icon name="arrow-up-right"
-                                class="text-brand-green/40 group-hover:text-brand-green dark:text-brand-sage/50 dark:group-hover:text-brand-sage size-4 transition"
-                            />
-                        </div>
-
-                        <div class="mt-5">
-                            <x-ts-text
-                                class="text-brand-green-deep dark:text-brand-sage text-xs font-semibold tracking-wide uppercase"
-                            >
-                                {{ $card['label'] }}
-                            </x-ts-text>
-                            <x-ts-heading size="xl" class="mt-1 tabular-nums">
-                                {{ $card['value'] }}
-                            </x-ts-heading>
-                        </div>
-                    </a>
-                @endforeach
-
-                <div
-                    class="border-brand-green/10 flex flex-col rounded-xl border bg-white p-5 shadow-xs dark:border-white/10 dark:bg-white/5"
-                >
-                    <div class="flex items-start justify-between gap-4">
-                        <span
-                            class="bg-brand-green text-brand-cream flex size-10 items-center justify-center rounded-xl"
-                        >
-                            <x-icon name="server" class="size-5" />
-                        </span>
-
-                        @if ($this->team->hasUnlimitedStorage)
-                            <span
-                                class="bg-brand-sage/30 text-brand-green dark:bg-brand-sage/10 dark:text-brand-sage rounded-full px-2 py-1 text-[11px] font-medium"
-                            >
-                                {{ __('Unlimited') }}
-                            </span>
-                        @endif
-                    </div>
-
-                    <div class="mt-5">
-                        <x-ts-text
-                            class="text-brand-green-deep dark:text-brand-sage text-xs font-semibold tracking-wide uppercase"
-                        >
-                            {{ __('Storage Used') }}
-                        </x-ts-text>
-                        <x-ts-heading size="xl" class="mt-1 tabular-nums">{{ $this->usedGb }}</x-ts-heading>
-                    </div>
-
-                    <div class="mt-auto pt-4">
-                        @if (! $this->team->hasUnlimitedStorage)
-                            @php
-                                $storageTone = $this->usagePercent > 90 ? 'bg-brand-coral' : ($this->usagePercent > 75 ? 'bg-amber-400' : 'bg-brand-green dark:bg-brand-sage');
-                            @endphp
-
-                            <div class="bg-brand-sage/30 h-1.5 w-full overflow-hidden rounded-full dark:bg-white/10">
-                                <div
-                                    class="{{ $storageTone }} h-full rounded-full transition-all duration-300"
-                                    style="width: {{ min($this->usagePercent, 100) }}%"
-                                ></div>
-                            </div>
-                            <x-ts-text class="text-brand-ink/70 dark:text-brand-sage/80 mt-2 text-[11px] font-medium">
-                                {{ __(':used of :total used', ['used' => $this->usedGb, 'total' => $this->totalGb]) }}
-                            </x-ts-text>
-                        @else
-                            <x-ts-text class="text-brand-ink/70 dark:text-brand-sage/80 text-[11px] font-medium">
-                                {{ __(':used used (Unlimited)', ['used' => $this->usedGb]) }}
-                            </x-ts-text>
-                        @endif
-                    </div>
-                </div>
-            </div>
         </div>
-    </section>
 
-    @if ($this->canSeeBookings && $this->pendingBookings->isNotEmpty())
-        <section class="mt-8">
-            <div class="flex flex-wrap items-end justify-between gap-3">
-                <div>
-                    <x-ts-heading size="lg" class="text-brand-green dark:text-brand-cream font-semibold">
-                        {{ __('Pending payments') }}
-                    </x-ts-heading>
-                    <x-ts-text class="text-brand-ink/70 dark:text-brand-sage/80 mt-0.5 text-sm font-medium">
-                        {{ __('Unpaid bookings that need a follow-up. Confirmed sessions already appear as photoshoots.') }}
-                    </x-ts-text>
-                </div>
+        <x-ts-button :href="route('galleries', ['create' => 1])" variant="primary" wire:navigate>
+            {{ __('New gallery') }}
+        </x-ts-button>
+    </header>
 
-                <x-ts-button :href="route('bookings', ['view' => 'agenda'])" variant="secondary" size="sm" icon="calendar-days">
-                    {{ __('Open agenda') }}
-                </x-ts-button>
-            </div>
+    <div class="mt-8 grid gap-8 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start">
+        <div class="min-w-0 space-y-8">
+            @if ($this->hasUpcomingEventsOrReminders())
+                @php
+                    $events = $this->getUpcomingEventsAndReminders();
 
-            <div
-                class="border-brand-green/10 divide-brand-green/10 mt-4 divide-y overflow-hidden rounded-2xl border bg-white shadow-xs dark:divide-white/10 dark:border-white/10 dark:bg-white/5"
-            >
-                @foreach ($this->pendingBookings as $booking)
-                    <a
-                        href="{{ route('bookings', ['view' => 'agenda']) }}"
-                        wire:navigate
-                        class="hover:bg-brand-sage-soft/50 flex flex-wrap items-center gap-3 px-4 py-3 transition dark:hover:bg-white/5"
-                    >
-                        <span class="w-20 shrink-0 text-sm font-semibold">
-                            {{ $booking->starts_at->setTimezone($this->bookingTimezone)->translatedFormat('d M') }}
+                    $eventTypeLabels = [
+                        'birthday' => __('Birthday'),
+                        'photoshoot' => __('Photoshoot'),
+                        'invoice' => __('Invoice'),
+                        'gallery' => __('Gallery'),
+                        'contract' => __('Contract'),
+                    ];
+                @endphp
+
+                <section aria-labelledby="upcoming-events">
+                    <div class="mb-5 flex items-center gap-3">
+                        <h2 id="upcoming-events" class="text-brand-ink dark:text-brand-cream text-sm font-semibold">
+                            {{ __('Upcoming Events & Reminders') }}
+                        </h2>
+                        <span class="bg-brand-green/10 dark:bg-white/10 h-px flex-1"></span>
+                        <span class="text-brand-ink/50 dark:text-brand-sage/60 text-xs tabular-nums">
+                            {{ trans_choice(':count reminder|:count reminders', $events->count()) }}
                         </span>
-                        <span class="w-12 shrink-0 text-sm tabular-nums">
-                            {{ $booking->starts_at->setTimezone($this->bookingTimezone)->format('H:i') }}
-                        </span>
-                        <span class="min-w-0 flex-1">
-                            <span class="text-brand-ink block truncate text-sm font-medium dark:text-white">
-                                {{ $booking->product_name }}
-                            </span>
-                            <span class="block truncate text-xs text-zinc-500 dark:text-zinc-400">
-                                {{ $booking->customer_name }}
-                            </span>
-                        </span>
-                        <span class="shrink-0 text-sm font-semibold tabular-nums">
-                            {{ \Laravel\Cashier\Cashier::formatAmount(
-                                $booking->payment_kind === \App\Enums\PaymentKind::Deposit
-                                    ? $booking->deposit_amount
-                                    : $booking->total_amount,
-                                $booking->currency,
-                            ) }}
-                        </span>
-                        <x-ts-badge :color="$booking->status->color()" size="sm">
-                            {{ $booking->status->label() }}
-                        </x-ts-badge>
-                    </a>
-                @endforeach
-            </div>
-        </section>
-    @endif
+                    </div>
 
-    @if ($this->hasUpcomingEventsOrReminders())
-        @php
-            $events = $this->getUpcomingEventsAndReminders();
-        @endphp
-
-        <section class="mt-8 mb-8">
-            <div class="flex flex-wrap items-end justify-between gap-3">
-                <div>
-                    <x-ts-heading size="lg" class="text-brand-green dark:text-brand-cream font-semibold">
-                        {{ __('Upcoming Events & Reminders') }}
-                    </x-ts-heading>
-                    <x-ts-text class="text-brand-ink/70 dark:text-brand-sage/80 mt-0.5 text-sm font-medium">
-                        {{ __('Birthdays, shoots, invoices and galleries that need your attention.') }}
-                    </x-ts-text>
-                </div>
-
-                <span
-                    class="bg-brand-sage/30 text-brand-green dark:bg-brand-sage/10 dark:text-brand-sage inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium tabular-nums"
-                >
-                    {{ trans_choice(':count reminder|:count reminders', $events->count()) }}
-                </span>
-            </div>
-
-            <div
-                class="border-brand-green/10 mt-4 overflow-hidden rounded-2xl border bg-white shadow-xs [&_table]:table-auto [&_td:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:first-child]:pl-4 [&_th:last-child]:pr-4 dark:border-white/10 dark:bg-white/5"
-            >
-                <x-data-table>
-                    <x-data-table.columns
-                        class="border-brand-green/10 bg-brand-sage/15 border-b dark:border-white/10 dark:bg-white/5"
-                    >
-                        <x-data-table.column class="w-full">{{ __('Event') }}</x-data-table.column>
-                        <x-data-table.column class="hidden md:table-cell">{{ __('Status') }}</x-data-table.column>
-                        <x-data-table.column class="group/right-align">{{ __('Date') }}</x-data-table.column>
-                    </x-data-table.columns>
-
-                    <x-data-table.rows>
+                    <ol>
                         @foreach ($events as $event)
                             @php
                                 $isToday = ! empty($event['is_today']);
                                 $isOverdue = ! empty($event['is_overdue']);
-
-                                $iconTone = match ($event['type']) {
-                                    'birthday' => 'bg-brand-coral/15 text-brand-coral-deep dark:bg-brand-coral/10 dark:text-brand-coral',
-                                    'photoshoot' => 'bg-brand-sage/35 text-brand-green dark:bg-brand-sage/10 dark:text-brand-sage',
-                                    'invoice' => 'bg-brand-ink text-brand-cream',
-                                    'gallery' => 'bg-amber-100 text-amber-700 dark:bg-amber-400/10 dark:text-amber-300',
-                                    default => 'bg-brand-green/10 text-brand-green dark:bg-brand-sage/10 dark:text-brand-sage',
-                                };
+                                $showStatus = in_array($event['type'], ['invoice', 'contract', 'birthday'], true) || $isToday;
+                                $needsAttention = $isOverdue || $event['type'] === 'contract';
                             @endphp
 
-                            <x-data-table.row
-                                :class="implode(' ', array_filter([
-                                    'group relative transition hover:bg-brand-sage/10 dark:hover:bg-white/5',
-                                    $isToday ? 'bg-brand-sage/20 dark:bg-brand-sage/10' : null,
-                                    $isOverdue ? 'bg-brand-coral/5 dark:bg-brand-coral/5' : null,
-                                ]))"
+                            <li
+                                @class([
+                                    'border-brand-green/10 dark:border-white/10 border-t first:border-t-0',
+                                    'bg-brand-coral/5' => $needsAttention,
+                                ])
                             >
-                                <x-data-table.cell variant="strong" class="relative">
-                                    <a
-                                        href="{{ $event['link'] }}"
-                                        wire:navigate
-                                        class="absolute inset-0 focus:outline-hidden"
-                                    ></a>
+                                <a
+                                    href="{{ $event['link'] }}"
+                                    wire:navigate
+                                    class="hover:bg-brand-sage/10 dark:hover:bg-white/5 -mx-3 grid grid-cols-[44px_minmax(0,1fr)] items-start gap-3 rounded-lg py-3 pr-8 pl-3 transition sm:grid-cols-[56px_minmax(0,1fr)_auto]"
+                                >
+                                    <span class="leading-none tabular-nums">
+                                        <span class="text-brand-ink dark:text-brand-cream block text-[19px] font-semibold">
+                                            {{ $event['date']?->format('j') }}
+                                        </span>
+                                        <span class="text-brand-ink/60 dark:text-brand-sage/70 mt-1 block text-[11px]">
+                                            {{ $event['date']?->translatedFormat('M') }}
+                                        </span>
+                                        @if ($event['date'] && $event['date']->year !== now()->year)
+                                            <span class="text-brand-ink/45 dark:text-brand-sage/50 block text-[10px]">
+                                                {{ $event['date']->year }}
+                                            </span>
+                                        @endif
+                                    </span>
 
-                                    <div class="flex items-center gap-3">
+                                    <span class="min-w-0">
+                                        <span class="text-brand-ink dark:text-brand-cream block truncate text-sm font-medium">
+                                            {{ $event['label'] }}
+                                        </span>
+                                        <span class="text-brand-ink/60 dark:text-brand-sage/70 mt-0.5 block truncate text-xs">
+                                            {{ $eventTypeLabels[$event['type']] ?? '' }}@if (filled($event['detail'])) · {{ $event['detail'] }}@endif
+                                        </span>
+                                    </span>
+
+                                    @if ($showStatus)
                                         <span
-                                            class="{{ $iconTone }} flex size-9 shrink-0 items-center justify-center rounded-xl"
+                                            @class([
+                                                'col-start-2 mt-1 text-[11.5px] font-medium sm:col-start-3 sm:mt-0 sm:whitespace-nowrap',
+                                                'text-brand-coral-deep dark:text-brand-coral' => $needsAttention,
+                                                'text-brand-ink/60 dark:text-brand-sage/70' => ! $needsAttention,
+                                            ])
                                         >
-                                            <x-icon :name="$event['icon']" class="size-4" />
+                                            {{ $event['badge'] }}
                                         </span>
-
-                                        <div class="min-w-0">
-                                            <div class="flex flex-wrap items-center gap-2">
-                                                <span class="truncate">{{ $event['label'] }}</span>
-
-                                                <span class="md:hidden">
-                                                    <x-ts-badge
-                                                        :color="$event['badge_color']"
-                                                        :icon="$event['badge_icon']"
-                                                        inset="top bottom"
-                                                        size="sm"
-                                                    >
-                                                        {{ $event['badge'] }}
-                                                    </x-ts-badge>
-                                                </span>
-                                            </div>
-
-                                            @if (filled($event['detail']))
-                                                <x-ts-text class="mt-0.5 truncate text-xs font-medium">
-                                                    {{ $event['detail'] }}
-                                                </x-ts-text>
-                                            @endif
-                                        </div>
-                                    </div>
-                                </x-data-table.cell>
-
-                                <x-data-table.cell class="relative hidden md:table-cell">
-                                    <a
-                                        href="{{ $event['link'] }}"
-                                        wire:navigate
-                                        class="absolute inset-0 focus:outline-hidden"
-                                    ></a>
-
-                                    <x-ts-badge
-                                        :color="$event['badge_color']"
-                                        :icon="$event['badge_icon']"
-                                        inset="top bottom"
-                                        size="sm"
-                                    >
-                                        {{ $event['badge'] }}
-                                    </x-ts-badge>
-                                </x-data-table.cell>
-
-                                <x-data-table.cell class="relative text-end" variant="muted">
-                                    <a
-                                        href="{{ $event['link'] }}"
-                                        wire:navigate
-                                        class="absolute inset-0 focus:outline-hidden"
-                                    ></a>
-
-                                    @if ($isToday)
-                                        <x-ts-badge
-                                            :color="$event['today_color']"
-                                            size="sm"
-                                            inset="top bottom"
-                                        >
-                                            {{ __('Today') }}
-                                        </x-ts-badge>
-                                    @elseif ($event['date'] !== null)
-                                        <span class="whitespace-nowrap tabular-nums">
-                                            {{ $this->formatEventDate($event['date']) }}
-                                        </span>
-                                    @else
-                                        <span class="text-brand-ink/30 dark:text-brand-sage/40">—</span>
                                     @endif
-                                </x-data-table.cell>
-                            </x-data-table.row>
+                                </a>
+                            </li>
                         @endforeach
-                    </x-data-table.rows>
-                </x-data-table>
-            </div>
-        </section>
-    @endif
+                    </ol>
+                </section>
+            @endif
+
+            @if ($this->canSeeBookings && $this->pendingBookings->isNotEmpty())
+                <section>
+                    <div class="flex flex-wrap items-end justify-between gap-3">
+                        <div>
+                            <h2 class="text-brand-ink dark:text-brand-cream text-sm font-semibold">
+                                {{ __('Pending payments') }}
+                            </h2>
+                            <p class="text-brand-ink/60 dark:text-brand-sage/70 mt-0.5 text-xs">
+                                {{ __('Unpaid bookings that need a follow-up. Confirmed sessions already appear as photoshoots.') }}
+                            </p>
+                        </div>
+
+                        <x-ts-button :href="route('bookings', ['view' => 'agenda'])" variant="secondary" size="sm" icon="calendar-days">
+                            {{ __('Open agenda') }}
+                        </x-ts-button>
+                    </div>
+
+                    <div
+                        class="border-brand-green/10 divide-brand-green/10 mt-4 divide-y overflow-hidden rounded-2xl border bg-white shadow-xs dark:divide-white/10 dark:border-white/10 dark:bg-white/5"
+                    >
+                        @foreach ($this->pendingBookings as $booking)
+                            <a
+                                href="{{ route('bookings', ['view' => 'agenda']) }}"
+                                wire:navigate
+                                class="hover:bg-brand-sage-soft/50 flex flex-wrap items-center gap-3 px-4 py-3 transition dark:hover:bg-white/5"
+                            >
+                                <span class="w-20 shrink-0 text-sm font-semibold">
+                                    {{ $booking->starts_at->setTimezone($this->bookingTimezone)->translatedFormat('d M') }}
+                                </span>
+                                <span class="w-12 shrink-0 text-sm tabular-nums">
+                                    {{ $booking->starts_at->setTimezone($this->bookingTimezone)->format('H:i') }}
+                                </span>
+                                <span class="min-w-0 flex-1">
+                                    <span class="text-brand-ink block truncate text-sm font-medium dark:text-white">
+                                        {{ $booking->product_name }}
+                                    </span>
+                                    <span class="block truncate text-xs text-zinc-500 dark:text-zinc-400">
+                                        {{ $booking->customer_name }}
+                                    </span>
+                                </span>
+                                <span class="shrink-0 text-sm font-semibold tabular-nums">
+                                    {{ \Laravel\Cashier\Cashier::formatAmount(
+                                        $booking->payment_kind === \App\Enums\PaymentKind::Deposit
+                                            ? $booking->deposit_amount
+                                            : $booking->total_amount,
+                                        $booking->currency,
+                                    ) }}
+                                </span>
+                                <x-ts-badge :color="$booking->status->color()" size="sm">
+                                    {{ $booking->status->label() }}
+                                </x-ts-badge>
+                            </a>
+                        @endforeach
+                    </div>
+                </section>
+            @endif
+
+            <section aria-labelledby="your-galleries">
+                <div class="flex items-center gap-3">
+                    <h2 id="your-galleries" class="text-brand-ink dark:text-brand-cream text-sm font-semibold">
+                        {{ __('Your galleries') }}
+                    </h2>
+                    <span class="bg-brand-green/10 dark:bg-white/10 h-px flex-1"></span>
+                    <span class="text-brand-ink/50 dark:text-brand-sage/60 text-xs tabular-nums">
+                        {{ $this->galleriesCount }}
+                    </span>
+                </div>
+
+                @php
+                    $galleries = $this->latestGalleries;
+                @endphp
+
+                @if ($galleries->isEmpty())
+                    <div class="border-brand-green/10 dark:border-white/10 mt-3 rounded-2xl border bg-white p-5 shadow-xs dark:bg-white/5">
+                        <p class="text-brand-ink dark:text-brand-cream text-sm font-medium">
+                            {{ __('No galleries yet') }}
+                        </p>
+                        <p class="text-brand-ink/60 dark:text-brand-sage/70 mt-1 text-xs">
+                            {{ __('Create your first gallery and share it with your client.') }}
+                        </p>
+                        <x-ts-button :href="route('galleries', ['create' => 1])" variant="primary" size="sm" class="mt-4" wire:navigate>
+                            {{ __('New gallery') }}
+                        </x-ts-button>
+                    </div>
+                @else
+                    <div class="mt-3 space-y-3">
+                        @foreach ($galleries as $gallery)
+                            @php
+                                $cover = $gallery->coverPhoto?->cover_image_url ?? $gallery->firstImagePhoto?->cover_image_url;
+                            @endphp
+
+                            <a
+                                href="{{ route('galleries.show', ['gallery' => $gallery]) }}"
+                                wire:navigate
+                                class="border-brand-green/10 hover:border-brand-green/25 dark:border-white/10 dark:hover:border-white/20 grid grid-cols-[112px_minmax(0,1fr)] gap-4 rounded-2xl border bg-white p-3 shadow-xs transition dark:bg-white/5"
+                            >
+                                <span class="bg-brand-sage/20 block h-[84px] overflow-hidden rounded-lg">
+                                    @if ($cover)
+                                        <img src="{{ $cover }}" alt="" class="size-full object-cover" />
+                                    @endif
+                                </span>
+
+                                <span class="min-w-0 self-center">
+                                    <span class="flex items-center justify-between gap-2">
+                                        <span class="text-brand-ink dark:text-brand-cream truncate text-[13.5px] font-medium">
+                                            {{ $gallery->name }}
+                                        </span>
+                                        <span class="bg-brand-sage/30 text-brand-green dark:bg-brand-sage/10 dark:text-brand-sage shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-medium">
+                                            {{ $gallery->is_shared ? __('Shared') : __('Draft') }}
+                                        </span>
+                                    </span>
+                                    <span class="text-brand-ink/60 dark:text-brand-sage/70 mt-1 block text-xs">
+                                        {{ __(':count photos', ['count' => $gallery->photos_count]) }}
+                                    </span>
+                                    <span class="text-brand-green dark:text-brand-sage mt-2 block text-xs font-medium">
+                                        {{ __('Open gallery') }}
+                                    </span>
+                                </span>
+                            </a>
+                        @endforeach
+                    </div>
+                @endif
+            </section>
+        </div>
+
+        <aside class="space-y-5">
+            @if ($this->incompleteSteps->count())
+                <section class="border-brand-green/10 dark:border-white/10 dark:bg-white/5 rounded-2xl border bg-white p-5 shadow-xs">
+                    <div class="flex items-center gap-3">
+                        <h2 class="text-brand-ink dark:text-brand-cream text-sm font-semibold">
+                            {{ __('Complete Your Account Setup') }}
+                        </h2>
+                        <span class="bg-brand-green/10 dark:bg-white/10 h-px flex-1"></span>
+                        <span class="text-brand-ink/50 dark:text-brand-sage/60 text-xs tabular-nums">
+                            {{ $this->setupProgress['completed'] }}/{{ $this->setupProgress['total'] }}
+                        </span>
+                    </div>
+
+                    <div class="mt-3 grid grid-cols-5 gap-1">
+                        @for ($i = 0; $i < $this->setupProgress['total']; $i++)
+                            <span
+                                @class([
+                                    'h-[3px] rounded-full',
+                                    'bg-brand-green dark:bg-brand-sage' => $i < $this->setupProgress['completed'],
+                                    'bg-brand-sage/30 dark:bg-white/10' => $i >= $this->setupProgress['completed'],
+                                ])
+                            ></span>
+                        @endfor
+                    </div>
+
+                    <ul class="divide-brand-green/10 dark:divide-white/10 mt-2 divide-y">
+                        @foreach ($this->incompleteSteps as $step)
+                            <li class="py-3 first:pt-2 last:pb-0" wire:key="setup-{{ $step['key'] }}">
+                                <div class="flex items-start justify-between gap-2">
+                                    <div class="min-w-0">
+                                        <p class="text-brand-ink dark:text-brand-cream text-[13px] font-medium">
+                                            {{ $step['label'] }}
+                                        </p>
+                                        <p class="text-brand-ink/60 dark:text-brand-sage/70 mt-0.5 text-xs">
+                                            {{ $step['desc'] }}
+                                        </p>
+                                    </div>
+
+                                    <div class="flex shrink-0 items-start gap-1">
+                                        <x-ts-button
+                                            size="sm"
+                                            variant="ghost"
+                                            :href="$step['route']"
+                                            :title="$step['action']"
+                                            class="text-brand-green! dark:text-brand-sage!"
+                                        >
+                                            {{ $step['short'] }}
+                                        </x-ts-button>
+
+                                        <x-ts-button
+                                            icon="x-mark"
+                                            variant="subtle"
+                                            size="sm"
+                                            wire:click="dismissStep('{{ $step['key'] }}')"
+                                            :aria-label="__('Dismiss')"
+                                        />
+                                    </div>
+                                </div>
+                            </li>
+                        @endforeach
+                    </ul>
+                </section>
+            @endif
+
+            @php
+                $money = $this->moneySummary;
+            @endphp
+
+            <section class="bg-brand-night dark:border dark:border-white/10 dark:bg-white/5 rounded-2xl px-5 py-5 text-brand-cream">
+                <p class="text-brand-sage/80 text-[11.5px] font-medium">{{ __('Money') }}</p>
+
+                @if ($money['has_pending'])
+                    <p class="text-brand-sage/70 mt-2 text-[11.5px]">{{ __('Pending') }}</p>
+                    <p class="mt-0.5 text-3xl leading-none font-semibold tracking-tight tabular-nums">
+                        {{ $money['pending'] }}
+                    </p>
+
+                    @if ($money['has_overdue'])
+                        <p class="text-brand-coral mt-1 text-xs font-medium">
+                            {{ __('Overdue') }} {{ $money['overdue'] }}
+                        </p>
+                    @endif
+
+                    <div class="mt-4 flex items-center justify-between gap-2 border-t border-white/10 pt-3">
+                        <a href="{{ route('finance') }}" wire:navigate class="text-brand-sage hover:text-brand-cream text-[11px] font-medium">
+                            {{ __('Collected, last 30 days') }}: {{ $this->revenue30Days }}
+                        </a>
+                        <a href="{{ route('invoices') }}" wire:navigate class="text-brand-sage hover:text-brand-cream text-xs font-medium">
+                            {{ __('Invoices') }}
+                        </a>
+                    </div>
+                @elseif ($this->pendingBookings->isNotEmpty())
+                    <p class="mt-2 text-base font-semibold">
+                        {{ trans_choice(':count booking awaiting payment|:count bookings awaiting payment', $this->pendingBookings->count()) }}
+                    </p>
+                    <div class="mt-4 flex items-center justify-between gap-2 border-t border-white/10 pt-3">
+                        <a href="{{ route('finance') }}" wire:navigate class="text-brand-sage hover:text-brand-cream text-[11px] font-medium">
+                            {{ __('Collected, last 30 days') }}: {{ $this->revenue30Days }}
+                        </a>
+                        <a href="{{ route('bookings', ['view' => 'agenda']) }}" wire:navigate class="text-brand-sage hover:text-brand-cream text-xs font-medium">
+                            {{ __('Open agenda') }}
+                        </a>
+                    </div>
+                @else
+                    <p class="mt-2 text-base font-semibold">{{ __('No pending invoices') }}</p>
+                    <p class="text-brand-sage/70 mt-1 text-xs leading-relaxed">
+                        {{ __('When you issue an invoice, the pending balance appears here.') }}
+                    </p>
+                    <a
+                        href="{{ route('invoices.create') }}"
+                        wire:navigate
+                        class="mt-4 grid h-8 place-items-center rounded-lg border border-white/15 text-xs font-medium text-brand-cream transition hover:bg-white/10"
+                    >
+                        {{ __('Create invoice') }}
+                    </a>
+                    <a href="{{ route('finance') }}" wire:navigate class="text-brand-sage/70 hover:text-brand-cream mt-3 block text-[11px] font-medium">
+                        {{ __('Collected, last 30 days') }}: {{ $this->revenue30Days }}
+                    </a>
+                @endif
+            </section>
+
+            @php
+                $activity = $this->clientActivity;
+                $activityFavorites = $activity ? $activity->favoritePhotoIds()->count() : 0;
+                $activityComments = $activity ? $activity->commentsCount() : 0;
+                $activityCover = $activity?->coverPhoto?->cover_image_url ?? $activity?->firstImagePhoto?->cover_image_url;
+            @endphp
+
+            <section class="border-brand-green/10 dark:border-white/10 dark:bg-white/5 rounded-2xl border bg-white p-5 shadow-xs">
+                <div class="flex items-center gap-3">
+                    <h2 class="text-brand-ink dark:text-brand-cream text-sm font-semibold">
+                        {{ __('Client activity') }}
+                    </h2>
+                    <span class="bg-brand-green/10 dark:bg-white/10 h-px flex-1"></span>
+                </div>
+
+                @if ($activity && ($activityFavorites > 0 || $activityComments > 0))
+                    <div class="mt-3 flex items-center gap-3">
+                        <span class="bg-brand-sage/20 size-10 shrink-0 overflow-hidden rounded-lg">
+                            @if ($activityCover)
+                                <img src="{{ $activityCover }}" alt="" class="size-full object-cover" />
+                            @endif
+                        </span>
+                        <div class="min-w-0">
+                            <p class="text-brand-ink dark:text-brand-cream truncate text-[13px] font-medium">
+                                {{ $activity->name }}
+                            </p>
+                            <p class="text-brand-ink/60 dark:text-brand-sage/70 text-[11.5px]">
+                                {{ trans_choice(':count favorite|:count favorites', $activityFavorites) }}
+                                · {{ trans_choice(':count comment|:count comments', $activityComments) }}
+                            </p>
+                        </div>
+                    </div>
+
+                    <a
+                        href="{{ route('galleries.show', ['gallery' => $activity]) }}"
+                        wire:navigate
+                        class="text-brand-green dark:text-brand-sage mt-3 inline-block text-xs font-medium"
+                    >
+                        {{ __('Open gallery') }}
+                    </a>
+                @else
+                    <p class="text-brand-ink/60 dark:text-brand-sage/70 mt-2 text-xs">
+                        {{ __('No favorites or comments yet. Share a gallery to start collecting them.') }}
+                    </p>
+                    <a href="{{ route('galleries') }}" wire:navigate class="text-brand-green dark:text-brand-sage mt-2 inline-block text-xs font-medium">
+                        {{ __('Share a gallery') }}
+                    </a>
+                @endif
+            </section>
+
+            <section class="border-brand-green/10 dark:border-white/10 dark:bg-white/5 rounded-2xl border bg-white p-5 shadow-xs">
+                <div class="flex items-center gap-3">
+                    <h2 class="text-brand-ink dark:text-brand-cream text-sm font-semibold">
+                        {{ __('Quick actions') }}
+                    </h2>
+                    <span class="bg-brand-green/10 dark:bg-white/10 h-px flex-1"></span>
+                </div>
+
+                <div class="mt-3">
+                    <a href="{{ route('galleries', ['create' => 1]) }}" wire:navigate class="text-brand-ink dark:text-brand-cream border-brand-green/10 dark:border-white/10 flex items-center justify-between gap-2 border-t py-2 text-xs font-medium first:border-t-0">
+                        {{ __('New gallery') }} <span class="text-brand-green dark:text-brand-sage">+</span>
+                    </a>
+                    <a href="{{ route('photoshoots', ['create' => 1]) }}" wire:navigate class="text-brand-ink dark:text-brand-cream border-brand-green/10 dark:border-white/10 flex items-center justify-between gap-2 border-t py-2 text-xs font-medium">
+                        {{ __('Schedule a shoot') }} <span class="text-brand-green dark:text-brand-sage">+</span>
+                    </a>
+                    <a href="{{ route('invoices.create') }}" wire:navigate class="text-brand-ink dark:text-brand-cream border-brand-green/10 dark:border-white/10 flex items-center justify-between gap-2 border-t py-2 text-xs font-medium">
+                        {{ __('Create invoice') }} <span class="text-brand-green dark:text-brand-sage">+</span>
+                    </a>
+                    <a href="{{ route('public-profile') }}" wire:navigate class="text-brand-ink dark:text-brand-cream border-brand-green/10 dark:border-white/10 flex items-center justify-between gap-2 border-t py-2 text-xs font-medium">
+                        {{ __('Share your portfolio') }} <span class="text-brand-green dark:text-brand-sage">+</span>
+                    </a>
+                </div>
+            </section>
+
+            <section class="border-brand-green/10 dark:border-white/10 dark:bg-white/5 rounded-2xl border bg-white p-5 shadow-xs">
+                <div class="flex items-center gap-3">
+                    <h2 class="text-brand-ink dark:text-brand-cream text-sm font-semibold">
+                        {{ __('Studio') }}
+                    </h2>
+                    <span class="bg-brand-green/10 dark:bg-white/10 h-px flex-1"></span>
+                </div>
+
+                @if (filled($this->team->handle))
+                    <div class="mt-3 flex items-baseline justify-between gap-2">
+                        <span class="text-brand-ink/50 dark:text-brand-sage/60 text-[11.5px]">{{ __('Public profile') }}</span>
+                        <span class="text-brand-ink dark:text-brand-cream text-[13px] font-medium tabular-nums">
+                            {{ '@'.$this->team->handle }}
+                        </span>
+                    </div>
+                    <a
+                        href="{{ route('handle.show', ['handle' => $this->team->handle]) }}"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="text-brand-green dark:text-brand-sage mt-2 inline-block text-xs font-medium"
+                    >
+                        {{ __('View profile') }}
+                    </a>
+                @else
+                    <p class="text-brand-ink/60 dark:text-brand-sage/70 mt-2 text-xs">
+                        {{ __('Set up your public profile to share your work.') }}
+                    </p>
+                    <a href="{{ route('public-profile') }}" wire:navigate class="text-brand-green dark:text-brand-sage mt-2 inline-block text-xs font-medium">
+                        {{ __('Set up your public profile') }}
+                    </a>
+                @endif
+            </section>
+        </aside>
+    </div>
 </div>

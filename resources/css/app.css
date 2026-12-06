@@ -187,3 +187,100 @@ html {
         animation: none;
     }
 }
+
+/*
+ * Compact rail. On desktop the sidebar is 76px of icons and expands to 248px
+ * with its labels; below 1024px it stays the off-canvas drawer it always was.
+ * Labels stay in the DOM so screen readers and the navigation tests read them;
+ * only their paint is hidden while the rail is collapsed.
+ */
+.app-rail-collapsed {
+    display: none;
+}
+
+html.app-rail-ready .app-rail {
+    transition: transform 200ms ease;
+}
+
+.app-rail nav {
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
+}
+
+.dark .app-rail .app-nav-link svg {
+    color: var(--color-brand-sage);
+}
+
+.dark .app-rail .app-nav-link[aria-current='page'] {
+    background-color: var(--color-brand-sage);
+    color: var(--color-brand-night);
+}
+
+.dark .app-rail .app-nav-link[aria-current='page'] svg {
+    color: var(--color-brand-night);
+}
+
+.app-shell-content {
+    padding-left: 0;
+}
+
+@media (min-width: 1024px) {
+    .app-rail {
+        width: 76px;
+    }
+
+    .app-shell-content {
+        padding-left: 76px;
+    }
+
+    html.app-rail-open .app-rail {
+        width: 248px;
+    }
+
+    html.app-rail-open .app-shell-content {
+        padding-left: 248px;
+    }
+
+    html.app-rail-open .app-rail-collapse-toggle {
+        display: none;
+    }
+
+    html:not(.app-rail-open) .app-rail .app-rail-label,
+    html:not(.app-rail-open) .app-rail .app-rail-expanded,
+    html:not(.app-rail-open) .app-rail .app-rail-hide {
+        display: none;
+    }
+
+    html:not(.app-rail-open) .app-rail .app-rail-collapsed {
+        display: flex;
+    }
+
+    html:not(.app-rail-open) .app-rail nav {
+        padding-left: 8px;
+        padding-right: 8px;
+    }
+
+    html:not(.app-rail-open) .app-rail .app-nav-link {
+        height: 40px;
+        justify-content: center;
+        padding-right: 0;
+        padding-left: 0;
+    }
+
+    html:not(.app-rail-open) .app-rail .app-rail-group {
+        height: 1px;
+        margin: 8px 12px;
+        padding: 0;
+        overflow: hidden;
+        border-top: 1px solid color-mix(in oklab, var(--color-brand-sage) 18%, transparent);
+        color: transparent;
+    }
+
+    html:not(.app-rail-open) .app-rail-footer {
+        padding-right: 0;
+        padding-left: 0;
+    }
+
+    html:not(.app-rail-open) .app-rail-footer-row {
+        justify-content: center;
+    }
+}
