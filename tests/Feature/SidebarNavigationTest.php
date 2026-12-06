@@ -121,3 +121,18 @@ it('shows the admin navigation only to admins', function () {
         ->assertSee('Statistics')
         ->assertSee('System info');
 });
+
+it('shows the expanded rail by default and respects the collapsed cookie', function () {
+    $user = User::factory()->withPersonalTeam()->create();
+
+    actingAs($user)
+        ->get('/dashboard')
+        ->assertOk()
+        ->assertSee('<html lang="en" class="antialiased app-rail-open">', false);
+
+    actingAs($user)
+        ->withUnencryptedCookie('app-rail-open', '0')
+        ->get('/dashboard')
+        ->assertOk()
+        ->assertSee('<html lang="en" class="antialiased ">', false);
+});

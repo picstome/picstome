@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" class="antialiased {{ request()->cookie('app-rail-open') === '1' ? 'app-rail-open' : '' }}">
+<html lang="en" class="antialiased {{ request()->cookie('app-rail-open') === '0' ? '' : 'app-rail-open' }}">
     <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -75,7 +75,11 @@
         {{-- Apply the saved rail state before the first paint, so a reload never flashes the collapsed rail. --}}
         <script>
             try {
-                if (window.localStorage.getItem('app-rail-open') === '1') {
+                const storedRail = window.localStorage.getItem('app-rail-open');
+
+                if (storedRail === '0') {
+                    document.documentElement.classList.remove('app-rail-open');
+                } else if (storedRail === '1') {
                     document.documentElement.classList.add('app-rail-open');
                 }
             } catch (error) {}
