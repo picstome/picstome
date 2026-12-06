@@ -83,9 +83,9 @@ class SubscriptionPlanService
         $this->expirePrivateGalleries($team);
 
         if ($notify && ! $alreadyDowngraded) {
-            $team->owner?->notify(
+            $team->owner->notify(
                 (new SubscriptionDowngraded)
-                    ->locale($team->owner?->language ?? config('app.locale'))
+                    ->locale($team->owner->language ?? config('app.locale'))
             );
         }
     }

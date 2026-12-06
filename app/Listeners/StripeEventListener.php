@@ -274,8 +274,6 @@ class StripeEventListener
     /**
      * Store the deletion deadline once, so the cleanup command can warn and
      * delete on a reliable schedule even if a webhook is redelivered.
-     *
-     * @param  array<string, mixed>  $data
      */
     protected function scheduleDeletion(Team $team, ?Carbon $endsAt): void
     {
@@ -313,7 +311,7 @@ class StripeEventListener
         // `customer.subscription.updated` can arrive seconds before the
         // invoice event for the same failure. One email per incident.
         if ($team->payment_failed_notified_at !== null
-            && $team->payment_failed_notified_at->gt(now()->subHours(6))) {
+            && Carbon::parse($team->payment_failed_notified_at)->gt(now()->subHours(6))) {
             return;
         }
 
@@ -321,9 +319,9 @@ class StripeEventListener
             ? Carbon::createFromTimestamp($invoice['next_payment_attempt'])
             : null;
 
-        $team->owner?->notify(
+        $team->owner->notify(
             (new SubscriptionPaymentFailed($nextAttempt))
-                ->locale($team->owner?->language ?? config('app.locale'))
+                ->locale($team->owner->language ?? config('app.locale'))
         );
 
         $team->forceFill(['payment_failed_notified_at' => now()])->saveQuietly();

@@ -7,6 +7,7 @@ use App\Notifications\SubscriptionExpiredWarning;
 use App\Notifications\SubscriptionExpiringSoon;
 use App\Services\SubscriptionPlanService;
 use Illuminate\Console\Command;
+use Illuminate\Support\Carbon;
 
 class SubscriptionsCleanupCommand extends Command
 {
@@ -54,15 +55,16 @@ class SubscriptionsCleanupCommand extends Command
             }
 
             // The command can be run by hand on the same day as the scheduler.
-            if ($team->subscription_expiring_notified_on?->isSameDay(now())) {
+            if ($team->subscription_expiring_notified_on !== null
+                && Carbon::parse($team->subscription_expiring_notified_on)->isSameDay(now())) {
                 return;
             }
 
             foreach ($warningDays as $days) {
                 if ($subscription->ends_at->isSameDay(now()->addDays($days))) {
-                    $team->owner?->notify(
+                    $team->owner->notify(
                         (new SubscriptionExpiringSoon($days))
-                            ->locale($team->owner?->language ?? config('app.locale'))
+                            ->locale($team->owner->language ?? config('app.locale'))
                     );
 
                     $team->forceFill(['subscription_expiring_notified_on' => now()])->saveQuietly();
@@ -101,7 +103,7 @@ class SubscriptionsCleanupCommand extends Command
                 $anchor = now();
             } elseif ($subscription->stripe_status === 'past_due'
                 && $team->payment_failed_at !== null
-                && $team->payment_failed_at->lt(now()->subDays($maxFailureDays))) {
+                && Carbon::parse($team->payment_failed_at)->lt(now()->subDays($maxFailureDays))) {
                 // Safety net for a subscription whose final webhook never
                 // arrived. The first failed charge is long past.
                 $anchor = now();
@@ -121,9 +123,9 @@ class SubscriptionsCleanupCommand extends Command
 
             $daysLeft = max(1, (int) ceil(now()->diffInDays($dueAt, false)));
 
-            $team->owner?->notify(
+            $team->owner->notify(
                 (new SubscriptionExpiredWarning($daysLeft))
-                    ->locale($team->owner?->language ?? config('app.locale'))
+                    ->locale($team->owner->language ?? config('app.locale'))
             );
 
             $team->forceFill([
@@ -160,7 +162,7 @@ class SubscriptionsCleanupCommand extends Command
             $isUnpaid = $subscription->stripe_status === 'unpaid';
             $isStalePastDue = $subscription->stripe_status === 'past_due'
                 && $team->payment_failed_at !== null
-                && $team->payment_failed_at->lt(now()->subDays($maxFailureDays));
+                && Carbon::parse($team->payment_failed_at)->lt(now()->subDays($maxFailureDays));
             $isEndedCancellation = $subscription->stripe_status === 'canceled'
                 && $subscription->ends_at?->isPast();
 
@@ -193,13 +195,13 @@ class SubscriptionsCleanupCommand extends Command
                 || $team->lifetime_at !== null
                 || $team->deletion_warning_sent_at === null
                 || $team->deletion_due_at === null
-                || $team->deletion_due_at->isFuture()) {
+                || Carbon::parse($team->deletion_due_at)->isFuture()) {
                 return;
             }
 
             // Never delete less than a day after the warning, even when a
             // manual run lands on the deadline.
-            if ($team->deletion_warning_sent_at->gt(now()->subDay())) {
+            if (Carbon::parse($team->deletion_warning_sent_at)->gt(now()->subDay())) {
                 return;
             }
 
