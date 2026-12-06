@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Models\Team;
 use App\Notifications\SubscriptionExpiredWarning;
 use App\Notifications\SubscriptionExpiringSoon;
+use App\Notifications\SubscriptionPaymentFailed;
 use App\Services\SubscriptionPlanService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
@@ -136,20 +137,19 @@ class SubscriptionsCleanupCommand extends Command
     }
 
     /**
-     * Move teams whose renewal definitely failed to the free plan.
+     * Move teams whose renewal failed to the free plan.
      *
-     * `past_due` is left alone while Stripe retries. Only `unpaid` (Stripe
-     * gave up), an expired `canceled` subscription without the deleted
-     * webhook, or a `past_due` older than the safety cap are downgraded.
-     * Nothing is deleted here: the free-plan retention takes over.
+     * Stripe may have put a subscription in `past_due` before this code was
+     * deployed, so the cleanup also backfills those teams: it starts their
+     * failure clock and sends the payment email once. Every later retry is
+     * deduped by `payment_failed_invoice_id` / `payment_failed_notified_at`.
      */
     private function downgradeOverdueTeams(): void
     {
-        $maxFailureDays = (int) config('picstome.subscription_payment_failure_max_days', 30);
         $plan = app(SubscriptionPlanService::class);
 
-        Team::has('subscriptions')->cursor()->each(function (Team $team) use ($maxFailureDays, $plan) {
-            if ($team->plan_downgraded_at !== null || $team->lifetime_at !== null) {
+        Team::has('subscriptions')->cursor()->each(function (Team $team) use ($plan) {
+            if ($team->lifetime_at !== null) {
                 return;
             }
 
@@ -159,23 +159,35 @@ class SubscriptionsCleanupCommand extends Command
                 return;
             }
 
-            $isUnpaid = $subscription->stripe_status === 'unpaid';
-            $isStalePastDue = $subscription->stripe_status === 'past_due'
-                && $team->payment_failed_at !== null
-                && Carbon::parse($team->payment_failed_at)->lt(now()->subDays($maxFailureDays));
-            $isEndedCancellation = $subscription->stripe_status === 'canceled'
-                && $subscription->ends_at?->isPast();
+            $status = $subscription->stripe_status;
+            $isPastDue = $status === 'past_due';
+            $isUnpaid = $status === 'unpaid';
+            $isEndedCancellation = $status === 'canceled' && $subscription->ends_at?->isPast();
 
-            if (! $isUnpaid && ! $isStalePastDue && ! $isEndedCancellation) {
+            if (! $isPastDue && ! $isUnpaid && ! $isEndedCancellation) {
                 return;
             }
 
-            // The payment-failed email already announced the downgrade; this
-            // one is the fallback for a missed failure webhook.
-            $plan->downgradeToFree(
-                $team,
-                notify: ! $isEndedCancellation && $team->payment_failed_notified_at === null
-            );
+            // Backfill for a failure that happened before the dunning flow
+            // existed, or whose invoice webhook was missed.
+            if (($isPastDue || $isUnpaid) && $team->payment_failed_notified_at === null) {
+                if ($team->payment_failed_at === null) {
+                    $team->forceFill(['payment_failed_at' => now()])->saveQuietly();
+                }
+
+                $team->owner->notify(
+                    (new SubscriptionPaymentFailed)
+                        ->locale($team->owner->language ?? config('app.locale'))
+                );
+
+                $team->forceFill(['payment_failed_notified_at' => now()])->saveQuietly();
+            }
+
+            if ($team->plan_downgraded_at !== null) {
+                return;
+            }
+
+            $plan->downgradeToFree($team);
         });
     }
 

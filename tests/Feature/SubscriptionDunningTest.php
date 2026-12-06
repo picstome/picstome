@@ -4,7 +4,6 @@ use App\Listeners\StripeEventListener;
 use App\Models\Gallery;
 use App\Models\Team;
 use App\Models\User;
-use App\Notifications\SubscriptionDowngraded;
 use App\Notifications\SubscriptionExpiredWarning;
 use App\Notifications\SubscriptionPaymentFailed;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -206,7 +205,6 @@ it('downgrades to the free plan when Stripe gives up with an unpaid subscription
     expect($private->fresh()->expiration_set_by_billing)->toBeTrue();
     expect($public->fresh()->expiration_date)->toBeNull();
 
-    Notification::assertSentTo($this->user, SubscriptionDowngraded::class);
 });
 
 it('downgrades a stale past due subscription after the safety cap', function () {
@@ -230,7 +228,38 @@ it('downgrades a stale past due subscription after the safety cap', function () 
 
     expect($this->team->fresh()->plan_downgraded_at)->not->toBeNull();
     expect($gallery->fresh()->expiration_date)->not->toBeNull();
-    Notification::assertSentTo($this->user, SubscriptionDowngraded::class);
+    Notification::assertSentTo($this->user, SubscriptionPaymentFailed::class);
+});
+
+it('backfills a past due subscription that predates the dunning flow', function () {
+    $this->team->subscriptions()->create([
+        'type' => 'default',
+        'stripe_id' => 'sub_test',
+        'stripe_status' => 'past_due',
+        'stripe_price' => 'price_250gb',
+    ]);
+
+    $gallery = Gallery::factory()->for($this->team)->create([
+        'created_at' => now()->subMonths(2),
+        'expiration_date' => null,
+    ]);
+
+    artisan('subscriptions:cleanup --force')->assertExitCode(0);
+
+    $team = $this->team->fresh();
+
+    expect($team->payment_failed_at)->not->toBeNull();
+    expect($team->payment_failed_notified_at)->not->toBeNull();
+    expect($team->plan_downgraded_at)->not->toBeNull();
+    expect($team->custom_storage_limit)->toBe(config('picstome.personal_team_storage_limit'));
+    expect($gallery->fresh()->expiration_date)->not->toBeNull();
+
+    Notification::assertSentToTimes($this->user, SubscriptionPaymentFailed::class, 1);
+
+    // A second run must not email the same customer again.
+    artisan('subscriptions:cleanup --force')->assertExitCode(0);
+
+    Notification::assertSentToTimes($this->user, SubscriptionPaymentFailed::class, 1);
 });
 
 it('restores the plan and the retention dates when the invoice is paid', function () {

@@ -94,10 +94,7 @@ class StripeEventListener
         }
 
         if ($status === 'unpaid') {
-            app(SubscriptionPlanService::class)->downgradeToFree(
-                $team,
-                notify: $team->payment_failed_notified_at === null
-            );
+            app(SubscriptionPlanService::class)->downgradeToFree($team);
 
             $this->scheduleDeletion($team, now());
 

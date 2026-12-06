@@ -26,7 +26,6 @@ use App\Notifications\ManualPaymentPending;
 use App\Notifications\ManualPaymentPendingForPhotographer;
 use App\Notifications\SelectionLimitReached;
 use App\Notifications\StorageAlmostFull;
-use App\Notifications\SubscriptionDowngraded;
 use App\Notifications\SubscriptionExpiredWarning;
 use App\Notifications\SubscriptionExpiringSoon;
 use App\Notifications\SubscriptionPaymentFailed;
@@ -827,36 +826,6 @@ return [
             ['key' => 'Stripe will try again on :date.', 'label' => 'Body', 'type' => 'text'],
             ['key' => 'Update payment method', 'label' => 'Button', 'type' => 'text'],
             ['key' => 'If the payment is not recovered, your galleries will be deleted after the grace period.', 'label' => 'Body', 'type' => 'textarea'],
-        ],
-    ],
-
-    'subscription_downgraded' => [
-        'notification' => SubscriptionDowngraded::class,
-        'label' => [
-            'en' => 'Subscription downgraded',
-            'es' => 'Suscripción degradada',
-        ],
-        'description' => [
-            'en' => 'Tells the owner that Stripe stopped retrying the payment and the team is back on the free plan.',
-            'es' => 'Avisa al dueño de que Stripe dejó de reintentar el cobro y el equipo vuelve al plan gratuito.',
-        ],
-        'trigger' => [
-            'en' => 'The subscription becomes `unpaid`, a stale `past_due` passes the safety cap, or a cancelled one is still not downgraded.',
-            'es' => 'La suscripción pasa a `unpaid`, un `past_due` antiguo supera el límite de seguridad, o una cancelada sigue sin degradar.',
-        ],
-        'when' => [
-            'en' => 'Daily cleanup with --force after Stripe gives up',
-            'es' => 'Limpieza diaria con --force cuando Stripe se rinde',
-        ],
-        'recipients' => [
-            'en' => 'Team owner',
-            'es' => 'Dueño del equipo',
-        ],
-        'fields' => [
-            ['key' => 'Your subscription is now inactive', 'label' => 'Subject', 'type' => 'text'],
-            ['key' => 'We could not charge your subscription, so your team is back on the free plan: 1 GB of storage and 1 invoice, contract and payment per month.', 'label' => 'Body', 'type' => 'textarea'],
-            ['key' => 'Private galleries without an expiry date now expire one year after they were created. Public portfolio galleries keep their permanent link.', 'label' => 'Body', 'type' => 'textarea'],
-            ['key' => 'Reactivate subscription', 'label' => 'Button', 'type' => 'text'],
         ],
     ],
 

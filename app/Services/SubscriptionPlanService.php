@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\Gallery;
 use App\Models\Team;
-use App\Notifications\SubscriptionDowngraded;
 use Laravel\Cashier\Subscription;
 
 /**
@@ -61,15 +60,13 @@ class SubscriptionPlanService
      * the normal `galleries:delete-expired` command, so a payment that arrives
      * late can still recover them.
      */
-    public function downgradeToFree(Team $team, bool $notify = false): void
+    public function downgradeToFree(Team $team): void
     {
         // A lifetime purchase never expires: a stale subscription row must not
         // downgrade it or schedule its galleries for deletion.
         if ($team->lifetime_at !== null) {
             return;
         }
-
-        $alreadyDowngraded = $team->plan_downgraded_at !== null;
 
         $team->update([
             'custom_storage_limit' => config('picstome.personal_team_storage_limit'),
@@ -81,13 +78,6 @@ class SubscriptionPlanService
         $team->forceFill(['plan_downgraded_at' => now()])->saveQuietly();
 
         $this->expirePrivateGalleries($team);
-
-        if ($notify && ! $alreadyDowngraded) {
-            $team->owner->notify(
-                (new SubscriptionDowngraded)
-                    ->locale($team->owner->language ?? config('app.locale'))
-            );
-        }
     }
 
     public function storageLimitForPrice(?string $priceId): int

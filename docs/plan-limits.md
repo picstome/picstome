@@ -121,12 +121,14 @@ later successful charge restores the paid plan automatically.
   the expiration dates the downgrade had introduced. Galleries carry
   `expiration_set_by_billing`, so a date the photographer chose is never
   touched.
-- `SubscriptionDowngraded` is only the fallback for an `unpaid` subscription
-  whose failure webhook was missed.
 - The deletion clock does **not** start on the first failure. It starts when
   Stripe gives up (`unpaid`) or cancels, because a retry can still succeed.
   A `past_due` older than `subscription_payment_failure_max_days` (30) is the
   safety net for a missing final webhook.
+- `subscriptions:cleanup` backfills teams that were already `past_due` before
+  this flow existed: it starts their failure clock, sends the payment email
+  once and drops them to the free plan. Nobody is left on Pro because the
+  webhook arrived during a deploy.
 
 Cancelling or a definitive failure keeps a grace period before deleting:
 emails 15, 7 and 1 days before `ends_at` for a scheduled cancellation, one
