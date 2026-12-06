@@ -793,7 +793,7 @@ return [
             ['key' => 'Your subscription has expired', 'label' => 'Subject', 'type' => 'text'],
             ['key' => 'Your subscription has expired.', 'label' => 'Body', 'type' => 'textarea'],
             ['key' => 'Renew Subscription', 'label' => 'Button', 'type' => 'text'],
-            ['key' => 'Your private galleries will be deleted in :days days if not renewed.', 'label' => 'Body', 'type' => 'textarea'],
+            ['key' => 'Your galleries will be deleted in :days days if not renewed.', 'label' => 'Body', 'type' => 'textarea'],
         ],
     ],
 
