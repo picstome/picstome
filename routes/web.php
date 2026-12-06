@@ -302,7 +302,12 @@ Route::livewire('/verify-email', 'pages::verify-email')->name('verification.noti
 
 Route::get('/billing-portal', function (Request $request) {
     $team = $request->user()->currentTeam;
-    if (! $team->subscribed()) {
+
+    // A failed renewal is `past_due`, which Cashier does not consider a valid
+    // subscription. The portal is exactly where the card is fixed, so it must
+    // stay reachable for any team that already has a Stripe customer with a
+    // subscription, not only for active ones.
+    if (! $team->stripe_id || ! $team->subscriptions()->exists()) {
         return redirect()->route('subscribe');
     }
 

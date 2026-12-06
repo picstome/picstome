@@ -145,12 +145,6 @@ parameters:
 			path: app/Console/Commands/ResendVerifyEmailCommand.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\Team\:\:\$galleries\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Console/Commands/SubscriptionsCleanupCommand.php
-
-		-
 			message: '#^Cannot call method equalTo\(\) on string\.$#'
 			identifier: method.nonObject
 			count: 1

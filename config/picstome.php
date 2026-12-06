@@ -216,6 +216,11 @@ return [
     // Grace period in days after expiration before deleting data
     'subscription_grace_period_days' => 7,
 
+    // Safety net for a `past_due` subscription whose final webhook never
+    // arrives. Stripe retries for weeks, so the plan is kept while it retries
+    // and only downgraded after this many days without a successful payment.
+    'subscription_payment_failure_max_days' => 30,
+
     'stripe_commission_percent' => env('STRIPE_COMMISSION_PERCENT', 1),
 
     // The base URL for short links (e.g., payment links)

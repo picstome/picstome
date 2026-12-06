@@ -28,6 +28,7 @@ use App\Notifications\SelectionLimitReached;
 use App\Notifications\StorageAlmostFull;
 use App\Notifications\SubscriptionExpiredWarning;
 use App\Notifications\SubscriptionExpiringSoon;
+use App\Notifications\SubscriptionPaymentFailed;
 use App\Notifications\VerifyEmail;
 
 /**
@@ -792,7 +793,39 @@ return [
             ['key' => 'Your subscription has expired', 'label' => 'Subject', 'type' => 'text'],
             ['key' => 'Your subscription has expired.', 'label' => 'Body', 'type' => 'textarea'],
             ['key' => 'Renew Subscription', 'label' => 'Button', 'type' => 'text'],
-            ['key' => 'Your data will be deleted in :days days if not renewed.', 'label' => 'Body', 'type' => 'textarea'],
+            ['key' => 'Your private galleries will be deleted in :days days if not renewed.', 'label' => 'Body', 'type' => 'textarea'],
+        ],
+    ],
+
+    'subscription_payment_failed' => [
+        'notification' => SubscriptionPaymentFailed::class,
+        'label' => [
+            'en' => 'Subscription payment failed',
+            'es' => 'Pago de suscripción fallido',
+        ],
+        'description' => [
+            'en' => 'Tells the owner that Stripe could not charge the renewal and where to update the card.',
+            'es' => 'Avisa al dueño de que Stripe no pudo cobrar la renovación y dónde actualizar la tarjeta.',
+        ],
+        'trigger' => [
+            'en' => 'Stripe reports a failed renewal (`invoice.payment_failed`) or a payment that needs authentication (`invoice.payment_action_required`).',
+            'es' => 'Stripe notifica un fallo de renovación (`invoice.payment_failed`) o un pago que necesita autenticación (`invoice.payment_action_required`).',
+        ],
+        'when' => [
+            'en' => 'When the payment fails, once per invoice',
+            'es' => 'Cuando falla el pago, una vez por factura',
+        ],
+        'recipients' => [
+            'en' => 'Team owner',
+            'es' => 'Dueño del equipo',
+        ],
+        'fields' => [
+            ['key' => 'We could not charge your subscription', 'label' => 'Subject', 'type' => 'text'],
+            ['key' => 'The payment for your subscription failed, so your team is now on the free plan.', 'label' => 'Body', 'type' => 'textarea'],
+            ['key' => 'Update your payment method to restore your plan and your galleries.', 'label' => 'Body', 'type' => 'textarea'],
+            ['key' => 'Stripe will try again on :date.', 'label' => 'Body', 'type' => 'text'],
+            ['key' => 'Update payment method', 'label' => 'Button', 'type' => 'text'],
+            ['key' => 'If the payment is not recovered, your galleries will be deleted after the grace period.', 'label' => 'Body', 'type' => 'textarea'],
         ],
     ],
 

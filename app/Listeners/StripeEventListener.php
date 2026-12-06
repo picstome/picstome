@@ -4,7 +4,10 @@ namespace App\Listeners;
 
 use App\Jobs\SendGa4Purchase;
 use App\Models\Team;
+use App\Notifications\SubscriptionPaymentFailed;
 use App\Services\StripeAttributionMetadata;
+use App\Services\SubscriptionPlanService;
+use Illuminate\Support\Carbon;
 use Laravel\Cashier\Events\WebhookReceived;
 use Throwable;
 
@@ -18,6 +21,7 @@ class StripeEventListener
         match ($event->payload['type']) {
             'checkout.session.completed' => $this->handleCheckoutSessionCompleted($event),
             'invoice.paid' => $this->handleInvoicePaid($event),
+            'invoice.payment_failed', 'invoice.payment_action_required' => $this->handleInvoicePaymentFailed($event),
             'customer.subscription.created' => $this->handleSubscriptionCreated($event),
             'customer.subscription.updated' => $this->handleSubscriptionUpdated($event),
             'customer.subscription.deleted' => $this->handleSubscriptionDeleted($event),
@@ -39,23 +43,76 @@ class StripeEventListener
                 'monthly_invoice_limit' => null, // Back to the plan default
                 'monthly_payment_limit' => null, // Unlimited payments
             ]);
+
+            app(SubscriptionPlanService::class)->resumePaidPlan($team);
         }
     }
 
     /**
-     * Handle subscription updates (plan changes).
+     * Handle subscription updates (plan changes, failed renewals).
+     *
+     * The payload is used instead of the local row because Cashier persists
+     * its own copy after this listener runs.
      */
     protected function handleSubscriptionUpdated(WebhookReceived $event): void
     {
-        $team = $this->findTeamByStripeCustomer($event->payload['data']['object']['customer']);
+        $data = $event->payload['data']['object'];
+        $team = $this->findTeamByStripeCustomer($data['customer'] ?? '');
 
-        if ($team) {
+        if (! $team) {
+            return;
+        }
+
+        $status = $data['status'] ?? null;
+
+        if ($status === null || in_array($status, ['active', 'trialing'], true)) {
             $team->update([
                 'custom_storage_limit' => $this->storageLimitFromPayload($event->payload),
                 'monthly_contract_limit' => null, // Unlimited contracts
                 'monthly_invoice_limit' => null, // Back to the plan default
                 'monthly_payment_limit' => null, // Unlimited payments
             ]);
+
+            app(SubscriptionPlanService::class)->resumePaidPlan($team);
+
+            return;
+        }
+
+        if ($status === 'past_due') {
+            // The renewal failed: cut the paid plan now, keep the data and let
+            // the owner fix the card from the billing portal. A later
+            // successful invoice restores the plan automatically.
+            if ($team->payment_failed_at === null) {
+                $team->forceFill(['payment_failed_at' => now()])->saveQuietly();
+            }
+
+            app(SubscriptionPlanService::class)->downgradeToFree($team);
+
+            $this->notifyPaymentFailedOnce($team, []);
+
+            return;
+        }
+
+        if ($status === 'unpaid') {
+            app(SubscriptionPlanService::class)->downgradeToFree($team);
+
+            $this->scheduleDeletion($team, now());
+
+            return;
+        }
+
+        if ($status === 'canceled') {
+            $endsAt = $this->subscriptionEndsAtFromPayload($data);
+
+            // A cancellation scheduled for the end of the period keeps the
+            // plan until that date.
+            if ($endsAt !== null && $endsAt->isFuture()) {
+                return;
+            }
+
+            app(SubscriptionPlanService::class)->downgradeToFree($team);
+
+            $this->scheduleDeletion($team, $endsAt);
         }
     }
 
@@ -69,35 +126,57 @@ class StripeEventListener
      */
     protected function handleSubscriptionDeleted(WebhookReceived $event): void
     {
-        $team = $this->findTeamByStripeCustomer($event->payload['data']['object']['customer']);
+        $data = $event->payload['data']['object'];
+        $team = $this->findTeamByStripeCustomer($data['customer'] ?? '');
 
         if (! $team) {
             return;
         }
 
-        $team->update([
-            'custom_storage_limit' => config('picstome.personal_team_storage_limit'),
-            'monthly_contract_limit' => config('picstome.personal_team_monthly_contract_limit'),
-            'monthly_invoice_limit' => config('picstome.personal_team_monthly_invoice_limit'),
-            'monthly_payment_limit' => config('picstome.personal_team_monthly_payment_limit'),
-        ]);
+        app(SubscriptionPlanService::class)->downgradeToFree($team);
 
-        $team->galleries()
-            ->whereNull('expiration_date')
-            ->where('is_public', false)
-            ->chunkById(100, function ($galleries): void {
-                foreach ($galleries as $gallery) {
-                    $cap = $gallery->created_at->copy()->addYear();
-
-                    $gallery->update([
-                        'expiration_date' => $cap->isPast() ? now()->addMonth() : $cap,
-                    ]);
-                }
-            });
+        $this->scheduleDeletion($team, $this->subscriptionEndsAtFromPayload($data));
     }
 
     /**
-     * Stamp the attribution metadata on every subscription payment.
+     * A renewal could not be charged.
+     *
+     * Stripe retries the same invoice several times. The email is sent once
+     * per invoice: the id is stored so retries stay silent, while a new
+     * invoice after a recovered payment is notified again.
+     */
+    protected function handleInvoicePaymentFailed(WebhookReceived $event): void
+    {
+        $invoice = $event->payload['data']['object'];
+        $team = $this->findTeamByStripeCustomer($invoice['customer'] ?? '');
+
+        if (! $team) {
+            return;
+        }
+
+        $invoiceId = isset($invoice['id']) && is_string($invoice['id']) && $invoice['id'] !== ''
+            ? $invoice['id']
+            : null;
+
+        if ($invoiceId !== null && $team->payment_failed_invoice_id === $invoiceId) {
+            return;
+        }
+
+        $team->forceFill(array_filter([
+            'payment_failed_at' => $team->payment_failed_at ?? now(),
+            'payment_failed_invoice_id' => $invoiceId,
+        ], fn ($value) => $value !== null))->saveQuietly();
+
+        // Immediate cut: the free plan applies from the first failed charge.
+        // The plan is restored by `invoice.paid` if Stripe recovers the money.
+        app(SubscriptionPlanService::class)->downgradeToFree($team);
+
+        $this->notifyPaymentFailedOnce($team, $invoice);
+    }
+
+    /**
+     * Stamp the attribution metadata on every subscription payment and undo
+     * a local downgrade when Stripe confirms the plan is paid again.
      *
      * Checkout only allows payment_intent_data in one-time mode, so the first
      * invoice and every renewal are stamped here instead. The subscription
@@ -112,6 +191,8 @@ class StripeEventListener
             return;
         }
 
+        $this->restorePlanAfterPayment($team, $invoice);
+
         $paymentIntentId = $invoice['payment_intent'] ?? null;
 
         if (! is_string($paymentIntentId) || $paymentIntentId === '') {
@@ -125,6 +206,122 @@ class StripeEventListener
         }
 
         $this->stampPaymentIntentMetadata($team, $paymentIntentId, $metadata);
+    }
+
+    /**
+     * A successful invoice clears a previous failure and restores the plan
+     * that a downgrade had taken away. Stripe is asked for the subscription
+     * status because a late retry can pay an invoice for a plan that is
+     * already cancelled.
+     *
+     * @param  array<string, mixed>  $invoice
+     */
+    protected function restorePlanAfterPayment(Team $team, array $invoice): void
+    {
+        if ($team->payment_failed_at === null && $team->plan_downgraded_at === null) {
+            return;
+        }
+
+        // A lifetime purchase wins over any stale subscription invoice.
+        if ($team->lifetime_at !== null) {
+            $team->forceFill([
+                'payment_failed_at' => null,
+                'payment_failed_invoice_id' => null,
+                'payment_failed_notified_at' => null,
+                'plan_downgraded_at' => null,
+                'deletion_warning_sent_at' => null,
+                'deletion_due_at' => null,
+            ])->saveQuietly();
+
+            return;
+        }
+
+        $subscriptionId = $invoice['subscription'] ?? null;
+
+        if (! is_string($subscriptionId) || $subscriptionId === '') {
+            return;
+        }
+
+        try {
+            $stripeSubscription = $team->stripe()->subscriptions->retrieve($subscriptionId);
+
+            // A paid invoice for a subscription that Stripe still shows as
+            // `past_due`/`unpaid` will become active on the next webhook; the
+            // money is in, so restore now. Only a cancelled subscription's
+            // final invoice must not bring the plan back.
+            if (in_array($stripeSubscription->status, ['canceled', 'incomplete_expired'], true)) {
+                return;
+            }
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return;
+        }
+
+        $localSubscription = $team->subscription('default');
+        $plan = app(SubscriptionPlanService::class);
+
+        if ($localSubscription !== null) {
+            $plan->applyPaidPlan($team, $localSubscription);
+        } else {
+            $plan->resumePaidPlan($team);
+        }
+    }
+
+    /**
+     * Store the deletion deadline once, so the cleanup command can warn and
+     * delete on a reliable schedule even if a webhook is redelivered.
+     */
+    protected function scheduleDeletion(Team $team, ?Carbon $endsAt): void
+    {
+        if ($team->deletion_warning_sent_at !== null) {
+            return;
+        }
+
+        $endsAt ??= now();
+
+        $team->forceFill([
+            'deletion_due_at' => $endsAt->copy()->addDays((int) config('picstome.subscription_grace_period_days', 7)),
+            'deletion_warning_sent_at' => null,
+        ])->saveQuietly();
+    }
+
+    /**
+     * @param  array<string, mixed>  $subscription
+     */
+    protected function subscriptionEndsAtFromPayload(array $subscription): ?Carbon
+    {
+        foreach (['cancel_at', 'canceled_at', 'ended_at', 'current_period_end'] as $key) {
+            if (! empty($subscription[$key])) {
+                return Carbon::createFromTimestamp($subscription[$key]);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $invoice
+     */
+    protected function notifyPaymentFailedOnce(Team $team, array $invoice): void
+    {
+        // `customer.subscription.updated` can arrive seconds before the
+        // invoice event for the same failure. One email per incident.
+        if ($team->payment_failed_notified_at !== null
+            && Carbon::parse($team->payment_failed_notified_at)->gt(now()->subHours(6))) {
+            return;
+        }
+
+        $nextAttempt = ! empty($invoice['next_payment_attempt'])
+            ? Carbon::createFromTimestamp($invoice['next_payment_attempt'])
+            : null;
+
+        $team->owner->notify(
+            (new SubscriptionPaymentFailed($nextAttempt))
+                ->locale($team->owner->language ?? config('app.locale'))
+        );
+
+        $team->forceFill(['payment_failed_notified_at' => now()])->saveQuietly();
     }
 
     /**
@@ -196,6 +393,17 @@ class StripeEventListener
             'lifetime_at' => now(),
             'custom_storage_limit' => $this->storageLimitForPrice($priceId),
         ]);
+
+        // A lifetime purchase cancels any pending deletion from a previous
+        // subscription. The one-year retention dates stay as they are.
+        $team->forceFill([
+            'payment_failed_at' => null,
+            'payment_failed_invoice_id' => null,
+            'payment_failed_notified_at' => null,
+            'plan_downgraded_at' => null,
+            'deletion_warning_sent_at' => null,
+            'deletion_due_at' => null,
+        ])->saveQuietly();
     }
 
     /**
@@ -272,11 +480,7 @@ class StripeEventListener
      */
     protected function storageLimitForPrice(?string $priceId): int
     {
-        if ($priceId && isset(config('picstome.storage_limits_by_price')[$priceId])) {
-            return config('picstome.storage_limits_by_price')[$priceId];
-        }
-
-        return config('picstome.subscription_storage_limit');
+        return app(SubscriptionPlanService::class)->storageLimitForPrice($priceId);
     }
 
     /**

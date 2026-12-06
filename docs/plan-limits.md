@@ -97,9 +97,47 @@ The user-facing contract lives in the documentation site
   never again.
 - `galleries:delete-expired` runs daily at 00:00 and deletes galleries whose
   date is more than one day in the past.
-- `subscriptions:cleanup` runs daily at 00:10: it emails teams whose
-  subscription ends soon or has ended, and deletes the galleries of canceled
-  subscriptions past the grace period.
+- `subscriptions:cleanup` runs daily at 00:10. It emails teams whose
+  subscription ends soon or has ended, downgrades teams Stripe has stopped
+  collecting from, and deletes the private galleries of canceled subscriptions
+  once the warning and grace period are over.
+
+## Failed payments
+
+Stripe keeps retrying a failed renewal on its own schedule (Smart Retries), but
+the plan is cut immediately: the team drops to the free plan on the first
+failure. They can still sign in, see their data and update the card, and a
+later successful charge restores the paid plan automatically.
+
+- `invoice.payment_failed` and `invoice.payment_action_required` send
+  `SubscriptionPaymentFailed` with a link to the Stripe billing portal.
+- The email is sent **once per invoice**: `teams.payment_failed_invoice_id`
+  dedupes Stripe's retries. The `customer.subscription.updated` fallback is
+  rate-limited to one email every six hours.
+- The downgrade is local and non-destructive: limits go back to 1 GB / 1
+  invoice / 1 contract / 1 payment, and private galleries without a date get
+  the free retention (a year from creation, or a month from now if older).
+- `invoice.paid` clears the failure state, restores the paid limits and removes
+  the expiration dates the downgrade had introduced. Galleries carry
+  `expiration_set_by_billing`, so a date the photographer chose is never
+  touched.
+- The deletion clock does **not** start on the first failure. It starts when
+  Stripe gives up (`unpaid`) or cancels, because a retry can still succeed.
+  A `past_due` older than `subscription_payment_failure_max_days` (30) is the
+  safety net for a missing final webhook.
+- `subscriptions:cleanup` backfills teams that were already `past_due` before
+  this flow existed: it starts their failure clock, sends the payment email
+  once and drops them to the free plan. Nobody is left on Pro because the
+  webhook arrived during a deploy.
+
+Cancelling or a definitive failure keeps a grace period before deleting:
+emails 15, 7 and 1 days before `ends_at` for a scheduled cancellation, one
+warning once the subscription has ended for good, and the real deletion
+`subscription_grace_period_days` (7) later. The deletion is skipped when no
+warning was stored in `deletion_warning_sent_at`. **All galleries are deleted,
+including public portfolio galleries**: they also occupy storage and the owner
+was warned after Stripe stopped retrying. The gallery rows and their photos,
+versions and files are removed.
 
 Both commands are destructive, so they refuse to delete without an explicit
 flag. The scheduler (`App\Console\ScheduledTasks`) already passes `--force`;
@@ -108,7 +146,7 @@ any cron entry or manual run outside it must pass it too:
 | Command | No flag | `--dry-run` | `--force` |
 | --- | --- | --- | --- |
 | `galleries:delete-expired` | Refuses (exit 1), deletes nothing | Counts the expired galleries | Deletes them |
-| `subscriptions:cleanup` | Sends the emails, deletes nothing | Reports only: no emails, no deletion | Sends the emails and deletes expired data |
+| `subscriptions:cleanup` | Sends the expiration emails, changes and deletes nothing | Reports only: no emails, no plan changes, no deletion | Sends the emails, downgrades overdue teams and deletes expired data |
 
 ## Payments
 

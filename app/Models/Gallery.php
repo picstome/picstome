@@ -56,6 +56,7 @@ class Gallery extends Model
             'share_selection_limit' => 'integer',
             'share_description' => 'string',
             'expiration_date' => 'date',
+            'expiration_set_by_billing' => 'boolean',
             'selection_limit_notification_sent_at' => 'datetime',
             'portfolio_order' => 'integer',
             'are_comments_enabled' => 'boolean',
@@ -81,6 +82,14 @@ class Gallery extends Model
         static::creating(function (Gallery $gallery) {
             if (empty($gallery->ulid)) {
                 $gallery->ulid = Str::ulid();
+            }
+        });
+
+        // The owner editing the date takes ownership of it again: a later
+        // successful payment must not clear a date they chose by hand.
+        static::saving(function (Gallery $gallery) {
+            if ($gallery->isDirty('expiration_date') && ! $gallery->isDirty('expiration_set_by_billing')) {
+                $gallery->expiration_set_by_billing = false;
             }
         });
 
