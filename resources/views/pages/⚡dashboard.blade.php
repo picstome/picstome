@@ -559,12 +559,18 @@ new class extends Component
                                 $isOverdue = ! empty($event['is_overdue']);
                                 $showStatus = in_array($event['type'], ['invoice', 'contract', 'birthday'], true) || $isToday;
                                 $needsAttention = $isOverdue || $event['type'] === 'contract';
+                                $statusTone = match (true) {
+                                    $needsAttention => 'text-brand-coral-deep dark:text-brand-coral',
+                                    $isToday => 'text-brand-green dark:text-brand-sage',
+                                    default => 'text-brand-ink/60 dark:text-brand-sage/70',
+                                };
                             @endphp
 
                             <li
                                 @class([
                                     'border-brand-green/10 dark:border-white/10 border-t first:border-t-0',
                                     'bg-brand-coral/5' => $needsAttention,
+                                    'bg-brand-sage/15 dark:bg-brand-sage/10' => $isToday && ! $needsAttention,
                                 ])
                             >
                                 <a
@@ -573,7 +579,13 @@ new class extends Component
                                     class="hover:bg-brand-sage/10 dark:hover:bg-white/5 -mx-3 grid grid-cols-[44px_minmax(0,1fr)] items-start gap-3 rounded-lg py-3 pr-8 pl-3 transition sm:grid-cols-[56px_minmax(0,1fr)_auto]"
                                 >
                                     <span class="leading-none tabular-nums">
-                                        <span class="text-brand-ink dark:text-brand-cream block text-[19px] font-semibold">
+                                        <span
+                                            @class([
+                                                'block text-[19px] font-semibold',
+                                                'text-brand-green dark:text-brand-sage' => $isToday,
+                                                'text-brand-ink dark:text-brand-cream' => ! $isToday,
+                                            ])
+                                        >
                                             {{ $event['date']?->format('j') }}
                                         </span>
                                         <span class="text-brand-ink/60 dark:text-brand-sage/70 mt-1 block text-[11px]">
@@ -599,8 +611,7 @@ new class extends Component
                                         <span
                                             @class([
                                                 'col-start-2 mt-1 text-[11.5px] font-medium sm:col-start-3 sm:mt-0 sm:whitespace-nowrap',
-                                                'text-brand-coral-deep dark:text-brand-coral' => $needsAttention,
-                                                'text-brand-ink/60 dark:text-brand-sage/70' => ! $needsAttention,
+                                                $statusTone,
                                             ])
                                         >
                                             {{ $event['badge'] }}
