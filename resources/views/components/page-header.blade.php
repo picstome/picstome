@@ -4,6 +4,7 @@
     'kicker' => null,
     'meta' => null,
     'accent' => 'coral',
+    'back' => null,
 ])
 
 @php
@@ -18,15 +19,30 @@
         <span class="{{ $barClasses }} h-10 w-1 shrink-0 rounded-full" aria-hidden="true"></span>
 
         <div class="min-w-0">
+            @if ($back)
+                <a
+                    href="{{ $back['href'] }}"
+                    wire:navigate
+                    class="text-brand-ink/55 hover:text-brand-ink dark:text-brand-sage/60 dark:hover:text-brand-cream mb-2 inline-flex items-center gap-1 text-xs font-medium transition"
+                >
+                    <x-icon name="chevron-left" class="size-3.5" />
+                    {{ $back['label'] }}
+                </a>
+            @endif
+
             @if ($kicker)
                 <p class="text-brand-ink/60 dark:text-brand-sage/70 mb-1 text-[11.5px] font-medium">
                     {{ $kicker }}
                 </p>
             @endif
 
-            <x-ts-heading level="1" size="xl" class="min-w-0 break-words">
-                {{ $title }}
-            </x-ts-heading>
+            <div class="flex flex-wrap items-center gap-2">
+                <x-ts-heading level="1" size="xl" class="min-w-0 break-words">
+                    {{ $title }}
+                </x-ts-heading>
+
+                {{ $badges ?? '' }}
+            </div>
 
             @if ($subtitle)
                 <x-ts-subheading>{{ $subtitle }}</x-ts-subheading>

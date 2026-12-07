@@ -272,30 +272,24 @@ new class extends Component
         </x-ts-callout>
     @endif
 
-    <div class="flex flex-wrap items-start justify-between gap-4">
-        <div>
-            <x-ts-heading level="1" size="xl">
-                {{ $this->invoice->full_number ?? __('Draft') }}
-            </x-ts-heading>
-            <x-ts-subheading>
-                {{ $this->invoice->isRectificative() ? __('Corrective invoice') : __('Invoice') }}
-                @if ($this->invoice->issue_date)
-                    · {{ $this->invoice->issue_date->format('Y-m-d') }}
-                @endif
-            </x-ts-subheading>
+    <x-page-header
+        :back="['href' => route('invoices'), 'label' => __('Invoices')]"
+        :title="$this->invoice->full_number ?? __('Draft')"
+        :subtitle="($this->invoice->isRectificative() ? __('Corrective invoice') : __('Invoice')).($this->invoice->issue_date ? ' · '.$this->invoice->issue_date->format('Y-m-d') : '')"
+        :meta="$this->invoice->customer?->name"
+        class="mt-4 lg:mt-8"
+    >
+        <x-slot:badges>
+            <x-ts-badge :color="$this->invoice->isIssued() ? 'green' : ($this->invoice->isRectified() ? 'orange' : 'zinc')" inset>
+                {{ $this->invoice->status_label }}
+            </x-ts-badge>
 
-            <div class="mt-3 flex flex-wrap items-center gap-2">
-                <x-ts-badge :color="$this->invoice->isIssued() ? 'green' : ($this->invoice->isRectified() ? 'orange' : 'zinc')" inset>
-                    {{ $this->invoice->status_label }}
+            @if (($this->invoice->isIssued() || $this->invoice->isRectified() || $this->isPaid) && ! $this->invoice->isRectificative() && $this->invoice->totalInForce() > 0)
+                <x-ts-badge :color="$this->isPaid ? 'lime' : 'yellow'" inset>
+                    {{ $this->isPaid ? __('Paid invoice') : __('Payment pending') }}
                 </x-ts-badge>
-
-                @if (($this->invoice->isIssued() || $this->invoice->isRectified() || $this->isPaid) && ! $this->invoice->isRectificative() && $this->invoice->totalInForce() > 0)
-                    <x-ts-badge :color="$this->isPaid ? 'lime' : 'yellow'" inset>
-                        {{ $this->isPaid ? __('Paid invoice') : __('Payment pending') }}
-                    </x-ts-badge>
-                @endif
-            </div>
-        </div>
+            @endif
+        </x-slot>
 
         @if (! $this->invoice->isDraft() && ! $this->invoice->isRectificative() && $this->invoice->totalInForce() > 0)
             <div class="ms-auto flex items-center">
@@ -319,7 +313,7 @@ new class extends Component
                 @endif
             </div>
         @endif
-    </div>
+    </x-page-header>
 
     @if ($this->invoice->isRectificative() && $this->invoice->rectifiesInvoice)
         <x-ts-callout icon="information-circle" variant="outline" class="mt-6">

@@ -69,52 +69,48 @@ new class extends Component
     }
 }; ?>
 
-<div class="mx-auto max-w-lg">
-    <div class="mb-4 flex w-full flex-wrap items-end justify-between gap-4">
-        <div class="max-sm:w-full sm:flex-1">
-            <div class="flex items-center gap-2">
-                <x-ts-heading size="xl" level="1">{{ __('Portfolio') }}</x-ts-heading>
-                @if ($this->team->portfolio_public_disabled)
-                    <x-ts-badge size="sm">{{ __('Public portfolio is disabled') }}</x-ts-badge>
-                @endif
-            </div>
-            <x-ts-subheading size="lg">
-                {{ __('Manage your public portfolio galleries.') }}
-            </x-ts-subheading>
-        </div>
-        <div class="flex flex-wrap items-center gap-2">
+<div class="w-full">
+    <x-page-header
+        :title="__('Portfolio')"
+        :subtitle="__('Manage your public portfolio galleries.')"
+        class="mb-4"
+    >
+        <x-slot:badges>
             @if ($this->team->portfolio_public_disabled)
-                <x-ts-button
-                    icon="lock-open"
-                    :tooltip="__('Enable Public Portfolio')"
-                    wire:click="enablePortfolioPage"
-                    variant="primary"
-                >
-                    {{ __('Enable') }}
-                </x-ts-button>
-            @else
-                <x-ts-button
-                    :href="route('portfolio.index', ['handle' => $this->team->handle])"
-                    target="_blank"
-                    icon:trailing="arrow-top-right-on-square"
-                    variant="primary"
-                >
-                    {{ __('View Portfolio') }}
-                </x-ts-button>
-
-                <x-ts-button
-                    icon="lock-closed"
-                    :tooltip="__('Disable Public Portfolio')"
-                    wire:click="disablePortfolioPage"
-                    variant="primary"
-                    class="btn-ink"
-                >
-                    {{ __('Disable') }}
-                </x-ts-button>
+                <x-ts-badge size="sm">{{ __('Public portfolio is disabled') }}</x-ts-badge>
             @endif
-        </div>
-        <x-ts-separator variant="subtle" class="mt-6" />
-    </div>
+        </x-slot>
+
+        @if ($this->team->portfolio_public_disabled)
+            <x-ts-button
+                icon="lock-open"
+                :tooltip="__('Enable Public Portfolio')"
+                wire:click="enablePortfolioPage"
+                variant="primary"
+            >
+                {{ __('Enable') }}
+            </x-ts-button>
+        @else
+            <x-ts-button
+                :href="route('portfolio.index', ['handle' => $this->team->handle])"
+                target="_blank"
+                icon:trailing="arrow-top-right-on-square"
+                variant="primary"
+            >
+                {{ __('View Portfolio') }}
+            </x-ts-button>
+
+            <x-ts-button
+                icon="lock-closed"
+                :tooltip="__('Disable Public Portfolio')"
+                wire:click="disablePortfolioPage"
+                variant="primary"
+                class="btn-ink"
+            >
+                {{ __('Disable') }}
+            </x-ts-button>
+        @endif
+    </x-page-header>
 
     <div class="space-y-4">
         @if ($this->portfolioGalleries?->isNotEmpty())

@@ -44,39 +44,32 @@ new class extends Component
 }; ?>
 
 <div>
-    <div class="max-lg:hidden">
-        <x-ts-button :href="route('contract-templates')" icon="chevron-left" variant="subtle" inset>
-            {{ __('Templates') }}
-        </x-ts-button>
-    </div>
+    <x-page-header
+        :back="['href' => route('contract-templates'), 'label' => __('Templates')]"
+        :title="$contractTemplate->title"
+        class="mt-4 lg:mt-8"
+    >
+        <x-slot:badges>
+            @if ($contractTemplate->isPublic())
+                <x-ts-badge size="sm">Picstome</x-ts-badge>
+                <x-ts-badge size="sm">{{ strtoupper($contractTemplate->locale ?? '') }}</x-ts-badge>
+            @endif
+        </x-slot>
 
-    <div class="mt-4 flex flex-wrap items-end justify-between gap-4 lg:mt-8">
-        <div class="max-sm:w-full sm:flex-1">
-            <div class="flex items-center gap-4">
-                <x-ts-heading level="1" size="xl">{{ $contractTemplate->title }}</x-ts-heading>
+        @can('delete', $contractTemplate)
+            <x-ts-modal-trigger name="delete-contract-template">
+                <x-ts-button variant="subtle">
+                    {{ __('Delete') }}
+                </x-ts-button>
+            </x-ts-modal-trigger>
+        @endcan
 
-                @if ($contractTemplate->isPublic())
-                    <x-ts-badge size="sm">Picstome</x-ts-badge>
-                    <x-ts-badge size="sm">{{ strtoupper($contractTemplate->locale ?? '') }}</x-ts-badge>
-                @endif
-            </div>
-        </div>
-        <div class="flex gap-4">
-            @can('delete', $contractTemplate)
-                <x-ts-modal-trigger name="delete-contract-template">
-                    <x-ts-button variant="subtle">
-                        {{ __('Delete') }}
-                    </x-ts-button>
-                </x-ts-modal-trigger>
-            @endcan
-
-            @can('update', $contractTemplate)
-                <x-ts-modal-trigger name="edit">
-                    <x-ts-button>{{ __('Edit') }}</x-ts-button>
-                </x-ts-modal-trigger>
-            @endcan
-        </div>
-    </div>
+        @can('update', $contractTemplate)
+            <x-ts-modal-trigger name="edit">
+                <x-ts-button>{{ __('Edit') }}</x-ts-button>
+            </x-ts-modal-trigger>
+        @endcan
+    </x-page-header>
 
     <x-ts-separator class="mt-6 mb-10" />
 

@@ -152,35 +152,28 @@ new class extends Component
 }; ?>
 
 <div>
-    <div class="max-lg:hidden">
-        <x-ts-button :href="route('customers')" icon="chevron-left" variant="subtle" inset wire:navigate>
-            {{ __('Customers') }}
-        </x-ts-button>
-    </div>
+    <x-page-header
+        :back="['href' => route('customers'), 'label' => __('Customers')]"
+        :title="$customer->name"
+        :meta="collect([$customer->email, $customer->phone])->filter()->implode(' · ')"
+        class="mt-4 lg:mt-8"
+    >
+        @if ($this->sharedGalleriesCount > 0)
+            <x-ts-modal-trigger name="client-link">
+                <x-ts-button icon="link" variant="primary">{{ __('Client link') }}</x-ts-button>
+            </x-ts-modal-trigger>
+        @endif
+        <x-ts-modal-trigger name="delete-customer">
+            <x-ts-button variant="primary" class="btn-coral">{{ __('Delete') }}</x-ts-button>
+        </x-ts-modal-trigger>
+        <x-ts-modal-trigger name="edit">
+            <x-ts-button variant="primary" class="btn-ink">{{ __('Edit') }}</x-ts-button>
+        </x-ts-modal-trigger>
+    </x-page-header>
 
-    <div class="mt-4 flex flex-wrap items-end justify-between gap-4 lg:mt-8">
-        <div class="max-sm:w-full sm:flex-1">
-            <x-ts-heading level="1" size="xl">{{ $customer->name }}</x-ts-heading>
-            @if ($this->sharedGalleriesCount === 0)
-                <x-ts-text class="mt-1">{{ __('This client has no shared galleries.') }}</x-ts-text>
-            @endif
-        </div>
-        <div class="flex gap-4">
-            @if ($this->sharedGalleriesCount > 0)
-                <x-ts-modal-trigger name="client-link">
-                    <x-ts-button icon="link" variant="primary">{{ __('Client link') }}</x-ts-button>
-                </x-ts-modal-trigger>
-            @endif
-            <x-ts-modal-trigger name="delete-customer">
-                <x-ts-button variant="primary" class="btn-coral">
-                    {{ __('Delete') }}
-                </x-ts-button>
-            </x-ts-modal-trigger>
-            <x-ts-modal-trigger name="edit">
-                <x-ts-button variant="primary" class="btn-ink">{{ __('Edit') }}</x-ts-button>
-            </x-ts-modal-trigger>
-        </div>
-    </div>
+    @if ($this->sharedGalleriesCount === 0)
+        <x-ts-text class="mt-2">{{ __('This client has no shared galleries.') }}</x-ts-text>
+    @endif
 
     <div class="mt-6 mb-6 grid grid-cols-2 gap-4 md:grid-cols-4">
         @foreach ($this->stats as $stat)

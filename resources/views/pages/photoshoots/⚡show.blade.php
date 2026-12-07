@@ -179,16 +179,12 @@ new class extends Component
 }; ?>
 
 <div>
-    <div class="max-lg:hidden">
-        <x-ts-button :href="route('photoshoots')" icon="chevron-left" variant="subtle" inset>
-            {{ __('Photoshoots') }}
-        </x-ts-button>
-    </div>
-
-    <div class="mt-4 flex flex-wrap items-end justify-between gap-4 lg:mt-8">
-        <div class="max-sm:w-full sm:flex-1">
-            <x-ts-heading level="1" size="xl">{{ $photoshoot->name }}</x-ts-heading>
-        </div>
+    <x-page-header
+        :back="['href' => route('photoshoots'), 'label' => __('Photoshoots')]"
+        :title="$photoshoot->name"
+        :meta="collect([$photoshoot->date?->translatedFormat('l, j F'), $photoshoot->customer?->name ?? $photoshoot->customer_name])->filter()->implode(' · ')"
+        class="mt-4 lg:mt-8"
+    >
         <div class="flex gap-4">
             <x-dropdown position="bottom-end">
                 <x-slot:action>
@@ -231,7 +227,7 @@ new class extends Component
                 </x-dropdown>
             </x-ts-button-group>
         </div>
-    </div>
+    </x-page-header>
 
     <div class="mt-12">
         <x-ts-heading level="2">{{ __('Summary') }}</x-ts-heading>
