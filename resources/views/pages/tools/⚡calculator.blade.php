@@ -303,16 +303,13 @@ new class extends Component
 @endphp
 
 <div class="mx-auto max-w-6xl">
-    <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <div class="max-sm:w-full sm:flex-1">
-            <x-ts-heading size="xl" level="1">{{ __('Session price calculator') }}</x-ts-heading>
-            <x-ts-subheading size="lg">
-                {{ __('Price your sessions with your costs, time and taxes.') }}
-            </x-ts-subheading>
-        </div>
-
+    <x-page-header
+        :title="__('Session price calculator')"
+        :subtitle="__('Price your sessions with your costs, time and taxes.')"
+        class="mb-6"
+    >
         <x-ts-badge icon="banknotes" color="zinc">{{ __('Currency') }}: {{ $this->currency }}</x-ts-badge>
-    </div>
+    </x-page-header>
 
     @if (! $this->guideDismissed)
         <div

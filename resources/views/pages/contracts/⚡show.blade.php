@@ -115,42 +115,20 @@ new class extends Component
 }; ?>
 
 <div @focus.window="$wire.$refresh()">
-    <div class="max-lg:hidden">
-        <x-ts-button :href="route('contracts')" icon="chevron-left" variant="subtle" inset>
-            {{ __('Contracts') }}
-        </x-ts-button>
-    </div>
-
-    <div class="mt-4 lg:mt-8">
-        <div class="flex items-center gap-4">
-            <x-ts-heading level="1" size="xl">{{ $contract->title }}</x-ts-heading>
+    <x-page-header
+        :back="['href' => route('contracts'), 'label' => __('Contracts')]"
+        :title="$contract->title"
+        :subtitle="$contract->description"
+        :meta="$this->signatureCounts['signed'].'/'.$this->signatureCounts['total'].' '.__('signatures').' · '.$contract->formatted_shooting_date"
+        class="mt-4 lg:mt-8"
+    >
+        <x-slot:badges>
             @if ($contract->isExecuted())
                 <x-ts-badge color="lime" size="sm">{{ __('Executed') }}</x-ts-badge>
             @endif
-        </div>
-        <x-ts-subheading class="mt-2">{{ $contract->description }}</x-ts-subheading>
-        <div class="isolate mt-2.5 flex flex-wrap justify-between gap-x-6 gap-y-4">
-            <div class="flex flex-wrap gap-x-10 gap-y-4 py-1.5">
-                <span class="flex items-center gap-3 text-sm text-zinc-800 dark:text-white">
-                    <x-icon name="pencil-square"
-                        variant="solid"
-                        class="size-4 shrink-0 fill-zinc-400 dark:fill-zinc-500"
-                    />
-                    <span>
-                        {{ $this->signatureCounts['signed'] }}/{{ $this->signatureCounts['total'] }}
-                        {{ __('signatures') }}
-                    </span>
-                </span>
+        </x-slot>
 
-                <span class="flex items-center gap-3 text-sm text-zinc-800 dark:text-white">
-                    <x-icon name="calendar"
-                        variant="solid"
-                        class="size-4 shrink-0 fill-zinc-400 dark:fill-zinc-500"
-                    />
-                    <span>{{ $contract->formatted_shooting_date }}</span>
-                </span>
-            </div>
-            <div class="flex gap-4">
+        <div class="flex gap-4">
                 <x-dropdown position="bottom-end">
                     <x-slot:action>
                         <x-ts-button icon="ellipsis-horizontal" variant="ghost" square x-on:click="show = ! show" />
@@ -178,9 +156,8 @@ new class extends Component
                 @if (! $contract->isExecuted() && $contract->signaturesRemaining() === 0)
                     <x-ts-button wire:click="execute" variant="primary">{{ __('Execute') }}</x-ts-button>
                 @endif
-            </div>
         </div>
-    </div>
+    </x-page-header>
 
     <div class="mt-12">
         <x-ts-heading level="2">{{ __('Summary') }}</x-ts-heading>

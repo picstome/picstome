@@ -200,27 +200,13 @@ new class extends Component
 }; ?>
 
 <div>
-    <div class="flex flex-wrap items-end justify-between gap-4">
-        <div>
-            <x-ts-heading size="xl" class="text-brand-green dark:text-brand-cream font-semibold">
-                {{ __('System info') }}
-            </x-ts-heading>
-            <x-ts-text class="text-brand-ink/70 dark:text-brand-sage/80 mt-1">
-                {{ __('Deployed code, application versions and server health.') }}
-            </x-ts-text>
-        </div>
+    <x-page-header
+        accent="green"
+        :title="__('System info')"
+        :subtitle="__('Deployed code, application versions and server health.')"
+    >
 
-        <x-ts-button
-            wire:click="refresh"
-            icon="arrow-path"
-            variant="primary"
-            wire:loading.attr="disabled"
-            class="btn-ink"
-            data-test="refresh-system-info"
-        >
-            {{ __('Refresh') }}
-        </x-ts-button>
-    </div>
+    </x-page-header>
 
     <section class="mt-8" aria-labelledby="deployment-heading">
         <div class="mb-4 flex items-center gap-2">

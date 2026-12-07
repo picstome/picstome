@@ -119,39 +119,36 @@ new class extends Component
     }
 }; ?>
 
-<section class="mx-auto max-w-lg">
-    <div class="relative mb-6 w-full">
-        <x-ts-heading size="xl" level="1">{{ __('Public Profile') }}</x-ts-heading>
-        <x-ts-subheading size="lg">
-            {{ __('Configure your public profile information.') }}
-        </x-ts-subheading>
-        <div class="mt-4 flex flex-wrap items-center gap-2">
-            <x-ts-button
-                :href="route('handle.show', ['handle' => $team->handle])"
-                target="_blank"
-                icon:trailing="arrow-top-right-on-square"
-                variant="primary"
-                class="btn-ink"
-                size="sm"
-            >
-                {{ __('View Profile') }}
-            </x-ts-button>
+<section class="w-full">
+    <x-page-header
+        :title="__('Public Profile')"
+        :subtitle="__('Configure your public profile information.')"
+        class="mb-6"
+    >
+        <x-ts-button
+            :href="route('handle.show', ['handle' => $team->handle])"
+            target="_blank"
+            icon:trailing="arrow-top-right-on-square"
+            variant="primary"
+            class="btn-ink"
+            size="sm"
+        >
+            {{ __('View Profile') }}
+        </x-ts-button>
 
-            <x-ts-button
-                :href="route('branding.styling')"
-                icon="paint-brush"
-                variant="primary"
-                class="btn-ink"
-                size="sm"
-                wire:navigate
-            >
-                {{ __('Styling') }}
-            </x-ts-button>
-        </div>
-        <x-ts-separator variant="subtle" class="mt-6" />
-    </div>
+        <x-ts-button
+            :href="route('branding.styling')"
+            icon="paint-brush"
+            variant="primary"
+            class="btn-ink"
+            size="sm"
+            wire:navigate
+        >
+            {{ __('Styling') }}
+        </x-ts-button>
+    </x-page-header>
 
-    <div class="mt-5 space-y-12">
+    <div class="mt-5 grid items-start gap-10 xl:grid-cols-2">
         <!-- Handle Section -->
         <form wire:submit="save" class="space-y-4">
             <x-ts-field>

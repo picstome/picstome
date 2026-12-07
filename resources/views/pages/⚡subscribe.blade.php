@@ -4,7 +4,7 @@ use App\Livewire\Concerns\HandlesPricingPage;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 
-new #[Layout('layouts.guest')] class extends Component
+new #[Layout('layouts.subscribe')] class extends Component
 {
     use HandlesPricingPage;
 
@@ -14,4 +14,8 @@ new #[Layout('layouts.guest')] class extends Component
     }
 }; ?>
 
-@include('partials.pricing-page', ['public' => true])
+@auth
+    @include('partials.pricing-page', ['public' => false])
+@else
+    @include('partials.pricing-page', ['public' => true])
+@endauth

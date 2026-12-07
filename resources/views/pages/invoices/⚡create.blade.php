@@ -539,22 +539,12 @@ new class extends Component
 }; ?>
 
 <div>
-    <div class="mb-6 flex items-center gap-2">
-        <x-ts-button
-            variant="ghost"
-            icon="chevron-left"
-            :href="$this->form->invoice ? route('invoices.show', $this->form->invoice) : route('invoices')"
-            wire:navigate
-            class="-ml-2"
-        >
-            {{ __('Invoices') }}
-        </x-ts-button>
-    </div>
-
-    <x-ts-heading level="1" size="xl">
-        {{ $this->form->invoice?->isRectificative() ? __('Corrective invoice') : ($this->form->invoice ? __('Edit invoice') : __('New invoice')) }}
-    </x-ts-heading>
-    <x-ts-subheading>{{ __('Step :step of 3', ['step' => $this->step]) }}</x-ts-subheading>
+    <x-page-header
+        :back="['href' => $this->form->invoice ? route('invoices.show', $this->form->invoice) : route('invoices'), 'label' => __('Invoices')]"
+        :title="$this->form->invoice?->isRectificative() ? __('Corrective invoice') : ($this->form->invoice ? __('Edit invoice') : __('New invoice'))"
+        :subtitle="__('Step :step of 3', ['step' => $this->step])"
+        class="mt-4 lg:mt-8"
+    />
 
     @if ($this->form->invoice && ! $this->form->invoice->isRectificative())
         <x-ts-callout icon="information-circle" variant="outline" class="mt-6">

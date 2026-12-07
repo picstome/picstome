@@ -197,12 +197,6 @@ new class extends Component
         :key="'live-watcher-'.$gallery->id"
     />
 
-    <div class="max-lg:hidden">
-        <x-ts-button :href="route('galleries')" icon="chevron-left" variant="subtle" inset>
-            {{ __('Galleries') }}
-        </x-ts-button>
-    </div>
-
     @if ($this->remainingStorageBytes !== null && $this->remainingStorageBytes <= 0)
         <x-ts-callout icon="bolt" variant="warning" class="mt-4">
             <x-ts-callout-heading>{{ __('Camera uploads are paused: no storage left') }}</x-ts-callout-heading>
@@ -217,45 +211,36 @@ new class extends Component
         </x-ts-callout>
     @endif
 
-    <div class="mt-4 flex flex-wrap items-end justify-between gap-4 lg:mt-8">
-        <div class="max-sm:w-full min-w-0 sm:flex-1">
-            <div class="flex flex-wrap items-center gap-4">
-                <x-ts-heading level="1" size="xl" class="min-w-0 break-words">{{ $gallery->name }}</x-ts-heading>
-                <div class="flex flex-wrap items-center gap-2">
-                    @if ($gallery->is_shared)
-                        <x-ts-badge color="lime" size="sm">{{ __('Sharing') }}</x-ts-badge>
-                    @endif
+    <x-page-header
+        :back="['href' => route('galleries'), 'label' => __('Galleries')]"
+        :title="$gallery->name"
+        :subtitle="__('View, upload, and manage your gallery media.')"
+        :meta="collect([
+            $this->totalPhotos.' '.($this->totalPhotos === 1 ? __('photo') : __('photos')),
+            $this->totalRated > 0 ? $this->totalRated.' '.__('rated') : null,
+            $gallery->getFormattedStorageSize().' '.__('total storage'),
+            $gallery->expiration_date ? __('Expires on').' '.$gallery->expiration_date->isoFormat('l') : null,
+        ])->filter()->implode(' · ')"
+        class="mt-4 lg:mt-8"
+    >
+        <x-slot:badges>
+            @if ($gallery->is_shared)
+                <x-ts-badge color="lime" size="sm">{{ __('Sharing') }}</x-ts-badge>
+            @endif
 
-                    @if ($gallery->is_public)
-                        <div class="flex items-center gap-1">
-                            <x-ts-badge color="blue" size="sm">{{ __('Public') }}</x-ts-badge>
-                            <x-tooltip
-                                :text="__('This gallery is public and visible in your portfolio section.')"
-                                icon="information-circle"
-                                color="zinc"
-                                xs
-                            />
-                        </div>
-                    @endif
-                </div>
-            </div>
-            <x-ts-subheading class="mt-2">
-                {{ __('View, upload, and manage your gallery media.') }}
-                @if ($gallery->expiration_date)
-                        &bull; {{ __('Expires on') }} {{ $gallery->expiration_date->isoFormat('l') }}
-                @endif
-            </x-ts-subheading>
-            @if ($this->totalPhotos > 0)
-                <div class="mt-2 text-sm text-zinc-500 dark:text-white/70">
-                    {{ $this->totalPhotos }}
-                    {{ $this->totalPhotos === 1 ? __('photo') : __('photos') }} •
-                    @if ($this->totalRated > 0)
-                        {{ $this->totalRated }} {{ __('rated') }} •
-                    @endif
-                    {{ $gallery->getFormattedStorageSize() }} {{ __('total storage') }}
+            @if ($gallery->is_public)
+                <div class="flex items-center gap-1">
+                    <x-ts-badge color="blue" size="sm">{{ __('Public') }}</x-ts-badge>
+                    <x-tooltip
+                        :text="__('This gallery is public and visible in your portfolio section.')"
+                        icon="information-circle"
+                        color="zinc"
+                        xs
+                    />
                 </div>
             @endif
-        </div>
+        </x-slot>
+
         <div class="flex flex-wrap justify-end gap-4 max-sm:justify-start">
             <x-dropdown position="bottom-end">
                 <x-slot:action>
@@ -355,7 +340,7 @@ new class extends Component
                 <x-ts-button variant="primary">{{ __('Add media') }}</x-ts-button>
             </x-ts-modal-trigger>
         </div>
-    </div>
+    </x-page-header>
 
     @include('pages.galleries.partials.photo-wall')
 

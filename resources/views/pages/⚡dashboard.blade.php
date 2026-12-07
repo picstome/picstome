@@ -513,7 +513,7 @@ new class extends Component
 
     <x-page-header
         :title="__('Welcome back, :name', ['name' => $this->user->name])"
-        :kicker="now()->translatedFormat('l, j F')"
+        :subtitle="now()->translatedFormat('l, j F')"
     >
         <x-ts-button :href="route('galleries', ['create' => 1])" variant="primary" wire:navigate>
             {{ __('New gallery') }}

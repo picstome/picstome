@@ -88,7 +88,7 @@ it('shows the Black Friday offer to a free team', function () {
         ->assertSee('1,00', false)
         ->assertSee('5,00', false)
         ->assertSee('IVA incluido')
-        ->assertSee('Volver al panel')
+        ->assertSee('Panel')
         ->assertDontSee('Gestionar suscripción')
         ->assertSeeInOrder(['Elige tu plan', 'Qué cambia con Pro'], false)
         ->assertDontSee('stripe-pricing-table');
@@ -313,7 +313,7 @@ it('keeps the query parameters when a guest starts a checkout', function () {
         ], absolute: false));
 });
 
-it('shows a single manage subscription button and a panel link', function () {
+it('shows a single manage subscription button inside the app shell', function () {
     $user = pricingPageUser();
     $user->update(['language' => 'es']);
     pricingPageSubscription($user);
@@ -321,7 +321,7 @@ it('shows a single manage subscription button and a panel link', function () {
     $response = actingAs($user->fresh())->get('/subscribe');
 
     $response->assertOk()
-        ->assertSee('Volver al panel')
+        ->assertSee('Panel')
         ->assertSee('Gestionar suscripción');
 
     expect(substr_count($response->getContent(), 'Gestionar suscripción'))->toBe(1);
