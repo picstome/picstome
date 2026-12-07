@@ -129,28 +129,22 @@ new class extends Component
 }; ?>
 
 <div>
-    <div class="flex flex-wrap items-end justify-between gap-4">
-        <div class="max-sm:w-full sm:flex-1">
-            <x-ts-heading level="1" size="xl">{{ __('Galleries') }}</x-ts-heading>
-            <x-ts-subheading>{{ __('View, create, and manage your galleries.') }}</x-ts-subheading>
-        </div>
-        <div class="flex gap-4">
-            <x-ts-button
-                icon="camera"
-                wire:click="startLiveShoot"
-                wire:loading.attr="disabled"
-                wire:target="startLiveShoot"
-                variant="primary"
-                class="btn-ink"
-            >
-                {{ __('Connect camera') }}
-            </x-ts-button>
+    <x-page-header :title="__('Galleries')" :subtitle="__('View, create, and manage your galleries.')">
+        <x-ts-button
+            icon="camera"
+            wire:click="startLiveShoot"
+            wire:loading.attr="disabled"
+            wire:target="startLiveShoot"
+            variant="primary"
+            class="btn-ink"
+        >
+            {{ __('Connect camera') }}
+        </x-ts-button>
 
-            <x-ts-modal-trigger :name="auth()->check() ? 'create-gallery' : 'login'">
-                <x-ts-button variant="primary">{{ __('Create gallery') }}</x-ts-button>
-            </x-ts-modal-trigger>
-        </div>
-    </div>
+        <x-ts-modal-trigger :name="auth()->check() ? 'create-gallery' : 'login'">
+            <x-ts-button variant="primary">{{ __('Create gallery') }}</x-ts-button>
+        </x-ts-modal-trigger>
+    </x-page-header>
 
     @if ($this->galleries?->isNotEmpty())
         <div class="mt-12">

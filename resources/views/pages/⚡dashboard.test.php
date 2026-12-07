@@ -6,6 +6,7 @@ use App\Models\InvoiceSetting;
 use App\Models\Payment;
 use App\Models\Photo;
 use App\Models\PhotoComment;
+use App\Models\Photoshoot;
 use App\Models\User;
 use App\Services\InvoiceIssuanceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -183,4 +184,19 @@ it('offers the create actions when nothing is pending', function () {
         ->assertSee(route('invoices.create'), false)
         ->assertSee(route('galleries', ['create' => 1]), false)
         ->assertSee(route('photoshoots', ['create' => 1]), false);
+});
+
+it('highlights the events that happen today', function () {
+    $user = User::factory()->withPersonalTeam()->create();
+    $team = $user->currentTeam;
+
+    Photoshoot::factory()->for($team)->create([
+        'name' => 'Shoot today',
+        'date' => today(),
+    ]);
+
+    Livewire::actingAs($user)->test('pages::dashboard')
+        ->assertSee('Shoot today')
+        ->assertSee('Scheduled today')
+        ->assertSee('bg-brand-sage/15', false);
 });

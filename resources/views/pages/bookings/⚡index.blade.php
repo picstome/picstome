@@ -953,23 +953,17 @@ new class extends Component
 }; ?>
 
 <div class="space-y-6">
-    <div class="flex flex-wrap items-end justify-between gap-4">
-        <div class="max-sm:w-full sm:flex-1">
-            <x-ts-heading level="1" size="xl">{{ __('Bookings') }}</x-ts-heading>
-            <x-ts-subheading>{{ __('Your agenda, your availability and the sessions already sold.') }}</x-ts-subheading>
-        </div>
-        <div class="flex flex-wrap gap-2">
-            <x-ts-button :href="route('bookings.settings')" variant="secondary" icon="cog-6-tooth">
-                {{ __('Settings') }}
-            </x-ts-button>
-            <x-ts-button type="button" variant="secondary" icon="no-symbol" wire:click="openBlockModal">
-                {{ __('Block') }}
-            </x-ts-button>
-            <x-ts-button type="button" variant="primary" icon="plus" wire:click="openManualModal">
-                {{ __('New booking') }}
-            </x-ts-button>
-        </div>
-    </div>
+    <x-page-header :title="__('Bookings')" :subtitle="__('Your agenda, your availability and the sessions already sold.')">
+        <x-ts-button :href="route('bookings.settings')" variant="secondary" icon="cog-6-tooth">
+            {{ __('Settings') }}
+        </x-ts-button>
+        <x-ts-button type="button" variant="secondary" icon="no-symbol" wire:click="openBlockModal">
+            {{ __('Block') }}
+        </x-ts-button>
+        <x-ts-button type="button" variant="primary" icon="plus" wire:click="openManualModal">
+            {{ __('New booking') }}
+        </x-ts-button>
+    </x-page-header>
 
     <div class="flex flex-wrap items-center gap-2">
         @foreach (['month' => __('Month'), 'agenda' => __('Agenda'), 'products' => __('Products')] as $key => $label)

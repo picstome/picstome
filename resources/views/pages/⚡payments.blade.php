@@ -257,22 +257,16 @@ new class extends Component
         </x-ts-callout>
     @endif
 
-    <div class="flex flex-wrap items-end justify-between gap-4">
-        <div class="max-sm:w-full sm:flex-1">
-            <x-ts-heading level="1" size="xl">{{ __('Payments') }}</x-ts-heading>
-            <x-ts-subheading>{{ __('Generate payment links and manage payments.') }}</x-ts-subheading>
-        </div>
-        <div class="flex gap-2">
-            <x-ts-button :href="route('branding.payments')" variant="primary" class="btn-ink">
-                {{ __('Settings') }}
-            </x-ts-button>
-            @if ($this->canGeneratePaymentLinks)
-                <x-ts-modal-trigger :name="auth()->check() ? 'generate-payment-link' : 'login'">
-                    <x-ts-button variant="primary">{{ __('Generate Payment Link') }}</x-ts-button>
-                </x-ts-modal-trigger>
-            @endif
-        </div>
-    </div>
+    <x-page-header :title="__('Payments')" :subtitle="__('Generate payment links and manage payments.')">
+        <x-ts-button :href="route('branding.payments')" variant="primary" class="btn-ink">
+            {{ __('Settings') }}
+        </x-ts-button>
+        @if ($this->canGeneratePaymentLinks)
+            <x-ts-modal-trigger :name="auth()->check() ? 'generate-payment-link' : 'login'">
+                <x-ts-button variant="primary">{{ __('Generate Payment Link') }}</x-ts-button>
+            </x-ts-modal-trigger>
+        @endif
+    </x-page-header>
 
     @if ($this->pendingManualPayments->isNotEmpty())
         <section class="mt-8">

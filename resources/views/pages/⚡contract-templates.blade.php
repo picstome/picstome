@@ -89,17 +89,11 @@ new class extends Component
 }; ?>
 
 <div>
-    <div class="flex flex-wrap items-end justify-between gap-4">
-        <div class="max-sm:w-full sm:flex-1">
-            <x-ts-heading level="1" size="xl">{{ __('Contract templates') }}</x-ts-heading>
-            <x-ts-subheading>{{ __('View, create, and manage your templates.') }}</x-ts-subheading>
-        </div>
-        <div>
-            <x-ts-modal-trigger :name="auth()->check() ? 'create-template' : 'login'">
-                <x-ts-button variant="primary">{{ __('Create template') }}</x-ts-button>
-            </x-ts-modal-trigger>
-        </div>
-    </div>
+    <x-page-header :title="__('Contract templates')" :subtitle="__('View, create, and manage your templates.')">
+        <x-ts-modal-trigger :name="auth()->check() ? 'create-template' : 'login'">
+            <x-ts-button variant="primary">{{ __('Create template') }}</x-ts-button>
+        </x-ts-modal-trigger>
+    </x-page-header>
 
     @if ($this->templates?->isNotEmpty())
         <x-data-table id="table" class="mt-8">

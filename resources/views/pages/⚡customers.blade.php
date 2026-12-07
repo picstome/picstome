@@ -55,17 +55,11 @@ new class extends Component
 }; ?>
 
 <div>
-    <div class="flex flex-wrap items-end justify-between gap-4">
-        <div class="max-sm:w-full sm:flex-1">
-            <x-ts-heading level="1" size="xl">{{ __('Customers') }}</x-ts-heading>
-            <x-ts-subheading>{{ __('View, create, and manage your customers.') }}</x-ts-subheading>
-        </div>
-        <div>
-            <x-ts-modal-trigger :name="auth()->check() ? 'create-customer' : 'login'">
-                <x-ts-button variant="primary">{{ __('Add customer') }}</x-ts-button>
-            </x-ts-modal-trigger>
-        </div>
-    </div>
+    <x-page-header :title="__('Customers')" :subtitle="__('View, create, and manage your customers.')">
+        <x-ts-modal-trigger :name="auth()->check() ? 'create-customer' : 'login'">
+            <x-ts-button variant="primary">{{ __('Add customer') }}</x-ts-button>
+        </x-ts-modal-trigger>
+    </x-page-header>
 
     @if ($this->birthdaySoonCustomers?->isNotEmpty())
         <div class="mt-8 mb-8">

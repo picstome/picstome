@@ -69,26 +69,20 @@ new class extends Component
 }; ?>
 
 <div>
-    <div class="flex flex-wrap items-end justify-between gap-4">
-        <div class="max-sm:w-full sm:flex-1">
-            <x-ts-heading level="1" size="xl">{{ __('Contracts') }}</x-ts-heading>
-            <x-ts-subheading>{{ __('View, create, and manage your contracts.') }}</x-ts-subheading>
-        </div>
-        <div class="flex flex-wrap gap-2">
-            <x-ts-button
-                :href="route('contract-templates')"
-                icon="clipboard-document-list"
-                wire:navigate
-                variant="primary"
-                class="btn-ink"
-            >
-                {{ __('Templates') }}
-            </x-ts-button>
-            <x-ts-modal-trigger :name="auth()->check() ? 'create-contract' : 'login'">
-                <x-ts-button variant="primary">{{ __('Create contract') }}</x-ts-button>
-            </x-ts-modal-trigger>
-        </div>
-    </div>
+    <x-page-header :title="__('Contracts')" :subtitle="__('View, create, and manage your contracts.')">
+        <x-ts-button
+            :href="route('contract-templates')"
+            icon="clipboard-document-list"
+            wire:navigate
+            variant="primary"
+            class="btn-ink"
+        >
+            {{ __('Templates') }}
+        </x-ts-button>
+        <x-ts-modal-trigger :name="auth()->check() ? 'create-contract' : 'login'">
+            <x-ts-button variant="primary">{{ __('Create contract') }}</x-ts-button>
+        </x-ts-modal-trigger>
+    </x-page-header>
 
     @if ($this->contracts?->isNotEmpty())
         <x-data-table id="table" class="mt-8">
