@@ -128,7 +128,7 @@ new class extends Component
             @endif
         </x-slot>
 
-        <div class="flex gap-4">
+        <div class="flex flex-wrap gap-4">
                 <x-dropdown position="bottom-end">
                     <x-slot:action>
                         <x-ts-button icon="ellipsis-horizontal" variant="ghost" square x-on:click="show = ! show" />

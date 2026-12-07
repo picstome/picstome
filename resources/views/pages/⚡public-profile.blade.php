@@ -148,9 +148,9 @@ new class extends Component
         </x-ts-button>
     </x-page-header>
 
-    <div class="mt-5 grid items-start gap-10 xl:grid-cols-2">
+    <div class="mt-5 grid grid-cols-1 items-start gap-10 xl:grid-cols-2">
         <!-- Handle Section -->
-        <form wire:submit="save" class="space-y-4">
+        <form wire:submit="save" class="min-w-0 space-y-4">
             <x-ts-field>
                 <x-ts-label>{{ __('Username') }}</x-ts-label>
                 <x-ts-input wire:model="form.handle" :placeholder="__('e.g. mystudio')" />
@@ -185,7 +185,7 @@ new class extends Component
         </form>
 
         <!-- Bio Links Section -->
-        <div>
+        <div class="min-w-0">
             <div class="space-y-4">
                 <div>
                     <x-ts-heading size="sm">{{ __('Bio Links') }}</x-ts-heading>

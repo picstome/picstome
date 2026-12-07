@@ -334,7 +334,7 @@ new class extends Component
         </x-ts-callout>
     @endif
 
-    <div class="mt-8 grid gap-8 lg:grid-cols-2">
+    <div class="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-2 [&>*]:min-w-0">
         <div class="space-y-6">
             <div class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs dark:border-white/10 dark:bg-white/5">
                 <x-ts-heading level="3" size="sm">{{ __('Issuer') }}</x-ts-heading>

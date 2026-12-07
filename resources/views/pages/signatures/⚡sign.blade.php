@@ -150,7 +150,7 @@ new #[Layout('layouts.guest')] class extends Component
             </div>
             <x-ts-subheading class="mt-2">{{ $signature->contract->description }}</x-ts-subheading>
         </div>
-        <div class="flex gap-4">
+        <div class="flex flex-wrap gap-4">
             @unless ($signature->isSigned())
                 <x-ts-modal-trigger name="sign">
                     <x-ts-button variant="primary">

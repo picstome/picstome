@@ -182,7 +182,7 @@ new class extends Component
         </a>
     </div>
 
-    <div class="mt-8 grid gap-6 xl:grid-cols-3">
+    <div class="mt-8 grid grid-cols-1 gap-6 xl:grid-cols-3 [&>*]:min-w-0">
         <section class="xl:col-span-2">
             <x-ts-card :heading="__('Recent payments')">
                 @if ($this->recentPayments->isEmpty())
