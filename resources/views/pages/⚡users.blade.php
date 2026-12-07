@@ -367,7 +367,11 @@ new class extends Component
 }; ?>
 
 <div>
-    <x-ts-heading size="xl">{{ __('Users') }}</x-ts-heading>
+    <x-page-header
+        accent="green"
+        :title="__('Users')"
+        :subtitle="__('All accounts, plans and verification states.')"
+    />
 
     <div class="mt-4 flex flex-wrap items-end gap-4">
         <div class="flex-1">
