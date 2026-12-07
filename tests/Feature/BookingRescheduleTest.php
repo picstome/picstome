@@ -126,6 +126,7 @@ it('notifies both sides with the previous and the new time', function () {
 
 it('moves the photoshoot and clears the already sent reminders', function () {
     $photoshoot = Photoshoot::factory()->for($this->team)->create([
+        'date' => '2026-06-01',
         'starts_at' => CarbonImmutable::parse('2026-06-01 09:00', 'Europe/Madrid'),
         'ends_at' => CarbonImmutable::parse('2026-06-01 10:00', 'Europe/Madrid'),
     ]);
@@ -135,12 +136,13 @@ it('moves the photoshoot and clears the already sent reminders', function () {
 
     app(BookingService::class)->reschedule(
         $this->booking,
-        CarbonImmutable::parse('2026-06-01 11:00', 'Europe/Madrid'),
+        CarbonImmutable::parse('2026-06-08 11:00', 'Europe/Madrid'),
     );
 
     $photoshoot->refresh();
 
-    expect($photoshoot->starts_at->setTimezone('Europe/Madrid')->format('H:i'))->toBe('11:00')
+    expect($photoshoot->date->toDateString())->toBe('2026-06-08')
+        ->and($photoshoot->starts_at->setTimezone('Europe/Madrid')->format('H:i'))->toBe('11:00')
         ->and($photoshoot->ends_at->setTimezone('Europe/Madrid')->format('H:i'))->toBe('12:00')
         ->and($this->booking->fresh()->reminders()->count())->toBe(0);
 });
