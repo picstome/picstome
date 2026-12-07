@@ -76,14 +76,11 @@ new class extends Component
 }; ?>
 
 <div>
-    <div>
-        <x-ts-heading size="xl" class="text-brand-green dark:text-brand-cream font-semibold">
-            {{ __('Emails') }}
-        </x-ts-heading>
-        <x-ts-text class="text-brand-ink/70 dark:text-brand-sage/80 mt-1">
-            {{ __('Transactional emails') }}
-        </x-ts-text>
-    </div>
+    <x-page-header
+        accent="green"
+        :title="__('Emails')"
+        :subtitle="__('Transactional emails')"
+    />
 
     <x-ts-callout icon="information-circle" variant="secondary" class="mt-6">
         <x-ts-callout-text>

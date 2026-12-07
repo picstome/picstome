@@ -221,25 +221,16 @@ new class extends Component
 }; ?>
 
 <div>
-    <div class="flex flex-wrap items-end justify-between gap-4">
-        <div>
-            <x-ts-heading size="xl" class="text-brand-green dark:text-brand-cream font-semibold">
-                {{ __('Translations') }}
-            </x-ts-heading>
-            <x-ts-text class="text-brand-ink/70 dark:text-brand-sage/80 mt-1">
-                {{ __('Edit app and email texts in English and Spanish.') }}
-            </x-ts-text>
-        </div>
-
-        @if ($this->keys !== [])
-            <div class="flex items-center gap-2">
-                <x-ts-badge color="blue">{{ __('Filtered by email') }}</x-ts-badge>
-                <x-ts-button size="sm" variant="subtle" wire:click="clearFilters">
-                    {{ __('Show all') }}
-                </x-ts-button>
-            </div>
-        @endif
-    </div>
+    <x-page-header
+        accent="green"
+        :title="__('Translations')"
+        :subtitle="__('Edit app and email texts in English and Spanish.')"
+    >
+        <x-ts-badge color="blue">{{ __('Filtered by email') }}</x-ts-badge>
+        <x-ts-button size="sm" variant="subtle" wire:click="clearFilters">
+            {{ __('Show all') }}
+        </x-ts-button>
+    </x-page-header>
 
     <x-ts-callout icon="information-circle" variant="secondary" class="mt-6">
         <x-ts-callout-text>
