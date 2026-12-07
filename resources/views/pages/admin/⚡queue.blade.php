@@ -55,38 +55,29 @@ new class extends Component
 
 <div>
     <div @if ($autoRefresh) wire:poll.{{ $pollSeconds }}s.visible @endif>
-        <div class="flex flex-wrap items-end justify-between gap-4">
-            <div>
-                <x-ts-heading size="xl" class="text-brand-green dark:text-brand-cream font-semibold">
-                    {{ __('Queue manager') }}
-                </x-ts-heading>
-                <x-ts-text class="text-brand-ink/70 dark:text-brand-sage/80 mt-1">
-                    {{ __('Monitor queue jobs, worker health and scheduled tasks in real time.') }}
-                </x-ts-text>
-                <x-ts-text class="text-brand-ink/55 dark:text-brand-sage/70 mt-2 text-xs">
-                    {{ __('Auto-refresh updates the data every :seconds seconds. Refresh now reloads immediately.', ['seconds' => $pollSeconds]) }}
-                </x-ts-text>
-            </div>
+        <x-page-header
+        accent="green"
+        :title="__('Queue manager')"
+        :subtitle="__('Monitor queue jobs, worker health and scheduled tasks in real time.')"
+        :meta="__('Auto-refresh updates the data every :seconds seconds. Refresh now reloads immediately.', ['seconds' => $pollSeconds])"
+    >
+        <x-ts-switch
+            wire:model.live="autoRefresh"
+            :label="__('Auto-refresh (:seconds s)', ['seconds' => $pollSeconds])"
+            data-test="auto-refresh-toggle"
+        />
 
-            <div class="flex flex-wrap items-end gap-3">
-                <x-ts-switch
-                    wire:model.live="autoRefresh"
-                    :label="__('Auto-refresh (:seconds s)', ['seconds' => $pollSeconds])"
-                    data-test="auto-refresh-toggle"
-                />
-
-                <x-ts-button
-                    wire:click="refresh"
-                    icon="arrow-path"
-                    variant="primary"
-                    wire:loading.attr="disabled"
-                    class="btn-ink"
-                    :title="__('Refresh now')"
-                >
-                    {{ __('Refresh now') }}
-                </x-ts-button>
-            </div>
-        </div>
+        <x-ts-button
+            wire:click="refresh"
+            icon="arrow-path"
+            variant="primary"
+            wire:loading.attr="disabled"
+            class="btn-ink"
+            :title="__('Refresh now')"
+        >
+            {{ __('Refresh now') }}
+        </x-ts-button>
+    </x-page-header>
 
         @include('pages.admin.queue.partials.status-overview')
 

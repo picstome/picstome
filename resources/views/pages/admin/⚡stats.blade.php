@@ -314,46 +314,35 @@ new class extends Component
 }; ?>
 
 <div x-data="{ chart: null, titles: @js($this->chartTitles) }">
-    <div class="flex flex-wrap items-end justify-between gap-4">
-        <div>
-            <x-ts-heading size="xl" class="text-brand-green dark:text-brand-cream font-semibold">
-                {{ __('Usage stats') }}
-            </x-ts-heading>
-            <x-ts-text class="text-brand-ink/70 dark:text-brand-sage/80 mt-1">
-                {{ __('Content, users and revenue across Picstome.') }}
-            </x-ts-text>
+    <x-page-header
+        accent="green"
+        :title="__('Usage stats')"
+        :subtitle="__('Content, users and revenue across Picstome.')"
+        :meta="__('Updated :time', ['time' => $this->updatedLabel])"
+    >
+        <x-ts-select wire:model.live="preset" :label="__('Period')" class="w-full sm:w-52">
+            <x-ts-select-option value="current_month">{{ __('Current month') }}</x-ts-select-option>
+            <x-ts-select-option value="last_30_days">{{ __('Last 30 days') }}</x-ts-select-option>
+            <x-ts-select-option value="last_90_days">{{ __('Last 90 days') }}</x-ts-select-option>
+            <x-ts-select-option value="last_year">{{ __('Last year') }}</x-ts-select-option>
+            <x-ts-select-option value="always">{{ __('Always') }}</x-ts-select-option>
+            <x-ts-select-option value="custom">{{ __('Custom range') }}</x-ts-select-option>
+        </x-ts-select>
 
-            <div class="text-brand-ink/70 dark:text-brand-sage/80 mt-1 flex items-center gap-2 text-sm font-medium">
-                <x-icon name="clock" class="size-4" />
-                <span>{{ __('Updated :time', ['time' => $this->updatedLabel]) }}</span>
-            </div>
-        </div>
+        @if ($preset === 'custom')
+            <x-date range wire:model.live="customRange" :label="__('Date range')" class="w-full sm:w-64" />
+        @endif
 
-        <div class="flex flex-wrap items-end gap-3">
-            <x-ts-select wire:model.live="preset" :label="__('Period')" class="w-full sm:w-52">
-                <x-ts-select-option value="current_month">{{ __('Current month') }}</x-ts-select-option>
-                <x-ts-select-option value="last_30_days">{{ __('Last 30 days') }}</x-ts-select-option>
-                <x-ts-select-option value="last_90_days">{{ __('Last 90 days') }}</x-ts-select-option>
-                <x-ts-select-option value="last_year">{{ __('Last year') }}</x-ts-select-option>
-                <x-ts-select-option value="always">{{ __('Always') }}</x-ts-select-option>
-                <x-ts-select-option value="custom">{{ __('Custom range') }}</x-ts-select-option>
-            </x-ts-select>
-
-            @if ($preset === 'custom')
-                <x-date range wire:model.live="customRange" :label="__('Date range')" class="w-full sm:w-64" />
-            @endif
-
-            <x-ts-button
-                wire:click="refreshStats"
-                icon="arrow-path"
-                variant="primary"
-                wire:loading.attr="disabled"
-                class="btn-ink"
-            >
-                {{ __('Refresh') }}
-            </x-ts-button>
-        </div>
-    </div>
+        <x-ts-button
+            wire:click="refreshStats"
+            icon="arrow-path"
+            variant="primary"
+            wire:loading.attr="disabled"
+            class="btn-ink"
+        >
+            {{ __('Refresh') }}
+        </x-ts-button>
+    </x-page-header>
 
     <section class="mt-8" aria-labelledby="summary-heading">
         <div class="flex flex-wrap items-end justify-between gap-3">
