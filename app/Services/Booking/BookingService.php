@@ -463,7 +463,12 @@ class BookingService
         // stop the new date from ever receiving its 72 h and 24 h emails.
         $booking->reminders()->delete();
 
+        // The photoshoot mirrors the booking in three columns: the range and
+        // the plain date used by the sessions list, the dashboard and the
+        // customer page. The date is the local one, not the UTC one, so a
+        // session after midnight keeps the day the photographer sees.
         $booking->photoshoot?->update([
+            'date' => $startsAt->setTimezone($booking->timezone)->toDateString(),
             'starts_at' => $startsAt,
             'ends_at' => $endsAt,
         ]);

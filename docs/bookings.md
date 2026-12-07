@@ -118,7 +118,9 @@ moved so its own range does not block the new time.
 
 A reschedule keeps the same booking row: customer, amounts, payments and
 invoice are untouched. Only `starts_at`/`ends_at` change, `rescheduled_at` is
-recorded and the linked photoshoot is moved with it. Sent reminders are deleted
+recorded and the linked photoshoot is moved with it: its `starts_at`/`ends_at`
+and its plain `date` (the local day, shown in the sessions list, the dashboard
+and the customer page) follow the new range. Sent reminders are deleted
 so the 72 h and 24 h emails are recalculated for the new date. The booking
 freezes its duration, so rescheduling still works when the product has been
 deleted.
