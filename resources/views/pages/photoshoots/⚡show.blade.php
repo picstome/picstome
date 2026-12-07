@@ -185,7 +185,7 @@ new class extends Component
         :meta="collect([$photoshoot->date?->translatedFormat('l, j F'), $photoshoot->customer?->name ?? $photoshoot->customer_name])->filter()->implode(' · ')"
         class="mt-4 lg:mt-8"
     >
-        <div class="flex gap-4">
+        <div class="flex flex-wrap gap-4">
             <x-dropdown position="bottom-end">
                 <x-slot:action>
                     <x-ts-button icon-trailing="chevron-down" variant="subtle" x-on:click="show = ! show">{{ __('Delete') }}</x-ts-button>

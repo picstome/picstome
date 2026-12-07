@@ -284,3 +284,26 @@ html.app-rail-ready .app-rail {
         justify-content: center;
     }
 }
+
+/*
+ * Trix's toolbar is a fixed row of buttons; on narrow screens it must scroll
+ * inside its own box instead of widening the page. The editor itself also
+ * breaks long words so a pasted URL cannot create a horizontal scroll.
+ */
+trix-toolbar {
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+trix-toolbar .trix-button-row {
+    flex-wrap: wrap;
+}
+
+trix-editor {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+
+.trix-content {
+    overflow-wrap: anywhere;
+}

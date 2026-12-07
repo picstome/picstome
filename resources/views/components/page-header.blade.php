@@ -55,6 +55,6 @@
     </div>
 
     @if (! $slot->isEmpty())
-        <div class="flex flex-wrap items-end gap-2">{{ $slot }}</div>
+        <div class="flex w-full flex-wrap items-end gap-2 sm:w-auto sm:justify-end">{{ $slot }}</div>
     @endif
 </header>
