@@ -46,6 +46,35 @@
         </div>
     </div>
 
+    @php
+        $team = auth()->user()?->currentTeam;
+    @endphp
+
+    @if ($team)
+        <div class="border-brand-green/10 dark:border-white/10 mt-4 border-t pt-4" data-test="plan-usage">
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+                <p class="text-brand-ink/60 dark:text-brand-sage/65 text-xs font-medium">
+                    {{ __('Storage used') }}
+                </p>
+                <p class="text-brand-ink dark:text-brand-cream text-xs font-medium tabular-nums">
+                    {{ $team->storage_used_gb }} / {{ $team->hasUnlimitedStorage ? __('Unlimited') : $team->storage_limit_gb }}
+                    @unless ($team->hasUnlimitedStorage)
+                        <span class="text-brand-ink/50 dark:text-brand-sage/60">· {{ $team->storage_used_percent }}%</span>
+                    @endunless
+                </p>
+            </div>
+
+            @unless ($team->hasUnlimitedStorage)
+                <div class="bg-brand-sage/30 dark:bg-white/10 mt-2 h-1.5 w-full overflow-hidden rounded-full">
+                    <div
+                        class="bg-brand-green dark:bg-brand-sage h-full rounded-full"
+                        style="width: {{ min((float) $team->storage_used_percent, 100) }}%"
+                    ></div>
+                </div>
+            @endunless
+        </div>
+    @endif
+
     @if ($scheduled)
         <div
             class="border-brand-green/15 bg-brand-sage/15 dark:border-brand-sage/20 dark:bg-brand-sage/10 mt-4 rounded-2xl border p-4"

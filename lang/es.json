@@ -2373,5 +2373,6 @@
     "Set up your public profile": "Configurar perfil público",
     "No pending invoices": "No hay facturas pendientes",
     "When you issue an invoice, the pending balance appears here.": "Cuando emitas una factura, aquí verás el saldo pendiente.",
-    "Manage your plan, billing and payment methods.": "Gestiona tu plan, la facturación y los métodos de pago."
+    "Manage your plan, billing and payment methods.": "Gestiona tu plan, la facturación y los métodos de pago.",
+    "Storage used": "Almacenamiento usado"
 }

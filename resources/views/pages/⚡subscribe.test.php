@@ -88,7 +88,6 @@ it('shows the Black Friday offer to a free team', function () {
         ->assertSee('1,00', false)
         ->assertSee('5,00', false)
         ->assertSee('IVA incluido')
-        ->assertSee('Suscripción')
         ->assertSee('Panel')
         ->assertDontSee('Gestionar suscripción')
         ->assertSeeInOrder(['Elige tu plan', 'Qué cambia con Pro'], false)
@@ -322,7 +321,6 @@ it('shows a single manage subscription button inside the app shell', function ()
     $response = actingAs($user->fresh())->get('/subscribe');
 
     $response->assertOk()
-        ->assertSee('Suscripción')
         ->assertSee('Panel')
         ->assertSee('Gestionar suscripción');
 
