@@ -511,20 +511,14 @@ new class extends Component
         <x-ts-spacer class="my-6" />
     @endif
 
-    <header class="flex flex-wrap items-end justify-between gap-4">
-        <div class="min-w-0">
-            <p class="text-brand-ink/60 dark:text-brand-sage/70 mb-1 text-[11.5px] font-medium">
-                {{ now()->translatedFormat('l, j F') }}
-            </p>
-            <x-ts-heading size="xl" level="1" class="text-brand-ink dark:text-brand-cream font-semibold">
-                {{ __('Welcome back, :name', ['name' => $this->user->name]) }}
-            </x-ts-heading>
-        </div>
-
+    <x-page-header
+        :title="__('Welcome back, :name', ['name' => $this->user->name])"
+        :kicker="now()->translatedFormat('l, j F')"
+    >
         <x-ts-button :href="route('galleries', ['create' => 1])" variant="primary" wire:navigate>
             {{ __('New gallery') }}
         </x-ts-button>
-    </header>
+    </x-page-header>
 
     <div class="mt-8 grid gap-8 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start">
         <div class="min-w-0 space-y-8">

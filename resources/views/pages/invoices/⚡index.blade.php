@@ -182,21 +182,15 @@ new class extends Component
 }; ?>
 
 <div>
-    <div class="flex flex-wrap items-end justify-between gap-4">
-        <div class="max-sm:w-full sm:flex-1">
-            <x-ts-heading level="1" size="xl">{{ __('Invoices') }}</x-ts-heading>
-            <x-ts-subheading>{{ __('Create invoices and share them with your clients.') }}</x-ts-subheading>
-        </div>
-        <div class="flex items-center gap-2">
-            <x-ts-button variant="primary" class="btn-ink" icon="cog" :href="route('invoices.settings')" wire:navigate>
-                {{ __('Invoice settings') }}
-            </x-ts-button>
+    <x-page-header :title="__('Invoices')" :subtitle="__('Create invoices and share them with your clients.')">
+        <x-ts-button variant="primary" class="btn-ink" icon="cog" :href="route('invoices.settings')" wire:navigate>
+            {{ __('Invoice settings') }}
+        </x-ts-button>
 
-            <x-ts-button variant="primary" :href="route('invoices.create')" wire:navigate>
-                {{ __('New invoice') }}
-            </x-ts-button>
-        </div>
-    </div>
+        <x-ts-button variant="primary" :href="route('invoices.create')" wire:navigate>
+            {{ __('New invoice') }}
+        </x-ts-button>
+    </x-page-header>
 
     @if ($this->needsSetup)
         <x-ts-callout icon="information-circle" variant="outline" class="mt-6">

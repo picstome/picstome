@@ -131,29 +131,17 @@ new class extends Component
 } ?>
 
 <div>
-    <div class="flex flex-wrap items-end justify-between gap-4">
-        <div class="flex items-center gap-3">
-            <span class="bg-brand-coral h-10 w-1 rounded-full"></span>
-
-            <div>
-                <x-ts-heading size="xl" level="1" class="text-brand-ink dark:text-brand-cream font-semibold">
-                    {{ __('Finance') }}
-                </x-ts-heading>
-                <x-ts-text class="text-brand-ink/75 dark:text-brand-sage/85 mt-0.5 font-medium">
-                    {{ __('Revenue, invoices and bookings in one place.') }}
-                </x-ts-text>
-            </div>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2">
-            <x-ts-button :href="route('invoices.create')" wire:navigate icon="document-plus" variant="primary">
-                {{ __('New invoice') }}
-            </x-ts-button>
-            <x-ts-button :href="route('payments')" wire:navigate icon="link" variant="secondary">
-                {{ __('Payment links') }}
-            </x-ts-button>
-        </div>
-    </div>
+    <x-page-header
+        :title="__('Finance')"
+        :subtitle="__('Revenue, invoices and bookings in one place.')"
+    >
+        <x-ts-button :href="route('invoices.create')" wire:navigate icon="document-plus" variant="primary">
+            {{ __('New invoice') }}
+        </x-ts-button>
+        <x-ts-button :href="route('payments')" wire:navigate icon="link" variant="secondary">
+            {{ __('Payment links') }}
+        </x-ts-button>
+    </x-page-header>
 
     <div class="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <a href="{{ route('payments') }}" wire:navigate class="block h-full">
