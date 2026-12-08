@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\MediaType;
 use App\Exceptions\StorageQuotaExceededException;
 use App\Jobs\DeleteFromDisk;
+use App\Jobs\DeletePhotoFiles;
 use App\Jobs\ProcessPhoto;
 use App\Notifications\GalleryExpirationReminder;
 use App\Notifications\SelectionLimitReached;
@@ -28,6 +29,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
@@ -953,11 +955,59 @@ class Gallery extends Model
         });
     }
 
+    /**
+     * Deletes every photo in the gallery in bulk.
+     *
+     * Per-photo model events are replaced by one cache invalidation at the end,
+     * and the files are removed by chunked background jobs instead of one job
+     * per path. The bulk delete bypasses the `Photo` deleted event, so this
+     * method invalidates the gallery caches and the storage total itself;
+     * `Gallery::delete()` still removes the cached archive ZIPs.
+     */
     public function deletePhotos()
     {
-        $this->photos()->with('versions')->cursor()->each(
-            fn (Photo $photo) => $photo->deleteFromDisk()->delete()
-        );
+        $this->photos()->with('versions')->chunkById(100, function (EloquentCollection $photos): void {
+            $pathsByDisk = [];
+
+            /** @var Photo $photo */
+            foreach ($photos as $photo) {
+                $disk = $photo->diskOrDefault();
+
+                foreach ([$photo->path, $photo->raw_path, $photo->thumb_path] as $path) {
+                    if ($path) {
+                        $pathsByDisk[$disk][] = $path;
+                    }
+                }
+
+                // Versions carry their own disk: `PhotoVersion::diskOrDefault()`
+                // defaults to s3 while a photo falls back to public.
+                /** @var EloquentCollection<int, PhotoVersion> $versions */
+                $versions = $photo->getRelation('versions');
+
+                foreach ($versions as $version) {
+                    $versionDisk = $version->diskOrDefault();
+
+                    foreach ([$version->path, $version->raw_path, $version->thumb_path] as $path) {
+                        if ($path) {
+                            $pathsByDisk[$versionDisk][] = $path;
+                        }
+                    }
+                }
+            }
+
+            // Delete the rows before dispatching: with a synchronous queue the
+            // job runs immediately, and a path still referenced by a live row
+            // would be kept. The version and comment rows follow through their
+            // `ON DELETE CASCADE` constraints.
+            Photo::query()->whereKey($photos->modelKeys())->delete();
+
+            foreach ($pathsByDisk as $disk => $paths) {
+                DeletePhotoFiles::dispatch($paths, $disk);
+            }
+        });
+
+        Photo::forgetGalleryCaches((int) $this->id);
+        StorageUsageService::forgetForGallery($this->id);
 
         return $this;
     }

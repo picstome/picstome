@@ -1,6 +1,7 @@
 <?php
 
 use App\Events\PhotoAdded;
+use App\Jobs\DeletePhotoFiles;
 use App\Models\Gallery;
 use App\Models\Photo;
 use App\Models\Photoshoot;
@@ -9,6 +10,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Cashier\Subscription;
 use Livewire\Livewire;
@@ -327,6 +329,57 @@ describe('Photo Deletion', function () {
         $gallery->photos->each(function ($photo) {
             expect(Storage::disk('s3')->exists($photo->path))->toBeFalse();
         });
+    });
+
+    it('queues the photo files in batches when the gallery is deleted', function () {
+        Queue::fake();
+
+        $gallery = Gallery::factory()->for($this->team)->create();
+        $paths = [
+            "galleries/gallery-{$gallery->id}/one.jpg",
+            "galleries/gallery-{$gallery->id}/two.jpg",
+        ];
+
+        collect($paths)->each(
+            fn (string $path) => Photo::factory()->for($gallery)->create(['path' => $path])
+        );
+
+        $gallery->deletePhotos();
+
+        Queue::assertPushed(DeletePhotoFiles::class, function (DeletePhotoFiles $job) use ($paths) {
+            return $job->disk === 'public' && $job->paths === $paths;
+        });
+    });
+
+    it('confirms the deletion while the files are removed in the background', function () {
+        $gallery = Gallery::factory()->for($this->team)->create();
+        Photo::factory()->for($gallery)->create();
+
+        Livewire::actingAs($this->user)->test('pages::galleries.show', ['gallery' => $gallery])
+            ->call('delete')
+            ->assertRedirect('/galleries')
+            ->assertDispatched('ts-ui:toast');
+
+        expect(Gallery::count())->toBe(0)
+            ->and(Photo::count())->toBe(0);
+    });
+
+    it('deletes a large gallery with a bounded number of queries', function () {
+        Storage::fake('s3');
+        Queue::fake();
+
+        $gallery = Gallery::factory()->for($this->team)->create();
+        Photo::factory()->for($gallery)->count(50)->create();
+
+        $queries = 0;
+        DB::listen(function () use (&$queries): void {
+            $queries++;
+        });
+
+        $gallery->deletePhotos();
+
+        expect($queries)->toBeLessThan(40)
+            ->and(Photo::count())->toBe(0);
     });
 });
 

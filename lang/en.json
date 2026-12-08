@@ -1137,6 +1137,8 @@
     "The gallery could not be generated: :name": "The gallery could not be generated: :name",
     "The gallery could not be generated. Please contact the administrator.": "The gallery could not be generated. Please contact the administrator.",
     "Gallery: :name": "Gallery: :name",
+    "Gallery deleted": "Gallery deleted",
+    "Its files are being removed in the background.": "Its files are being removed in the background.",
     "View Gallery": "View Gallery",
     "The authorization code is invalid.": "The authorization code is invalid.",
     "The authorization code has already been used.": "The authorization code has already been used.",

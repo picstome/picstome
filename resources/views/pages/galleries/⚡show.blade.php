@@ -139,6 +139,11 @@ new class extends Component
 
         $this->gallery->deletePhotos()->delete();
 
+        $this->toast()->success(
+            __('Gallery deleted'),
+            __('Its files are being removed in the background.'),
+        )->send();
+
         $this->redirect(route('galleries'));
     }
 
