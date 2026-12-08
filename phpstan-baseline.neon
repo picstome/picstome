@@ -139,12 +139,6 @@ parameters:
 			path: app/Console/Commands/ImportCustomerBirthdays.php
 
 		-
-			message: '#^Parameter \#1 \$value of method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\User\>\:\:limit\(\) expects int, string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Console/Commands/ResendVerifyEmailCommand.php
-
-		-
 			message: '#^Cannot call method equalTo\(\) on string\.$#'
 			identifier: method.nonObject
 			count: 1
@@ -309,12 +303,6 @@ parameters:
 		-
 			message: '#^Cannot call method diffInMilliseconds\(\) on string\.$#'
 			identifier: method.nonObject
-			count: 1
-			path: app/Listeners/ScheduledTaskEventSubscriber.php
-
-		-
-			message: '#^Method App\\Listeners\\ScheduledTaskEventSubscriber\:\:timezone\(\) never returns null so it can be removed from the return type\.$#'
-			identifier: return.unusedType
 			count: 1
 			path: app/Listeners/ScheduledTaskEventSubscriber.php
 
@@ -589,7 +577,7 @@ parameters:
 			path: app/Models/Invoice.php
 
 		-
-			message: '#^Parameter \#1 \$callback of method Illuminate\\Support\\Collection\<int,Illuminate\\Database\\Eloquent\\Model\>\:\:sum\(\) expects \(callable\(Illuminate\\Database\\Eloquent\\Model\)\: \(float\|int\)\)\|string\|null, Closure\(App\\Models\\Payment\)\: \(float\|int\) given\.$#'
+			message: '#^Parameter \#1 \$callback of method Illuminate\\Support\\Collection\<int,Illuminate\\Database\\Eloquent\\Model\>\:\:sum\(\) expects \(callable\(Illuminate\\Database\\Eloquent\\Model, int\)\: \(float\|int\)\)\|string\|null, Closure\(App\\Models\\Payment\)\: \(float\|int\) given\.$#'
 			identifier: argument.type
 			count: 1
 			path: app/Models/Invoice.php

@@ -31,7 +31,7 @@ class ResendVerifyEmailCommand extends Command
         $query = User::whereNull('email_verified_at');
 
         if ($this->option('limit')) {
-            $query->limit($this->option('limit'));
+            $query->limit((int) $this->option('limit'));
         }
 
         $users = $query->get();

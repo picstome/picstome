@@ -34,7 +34,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // read-only for the app, so they must not be encrypted by Laravel.
         $middleware->encryptCookies(except: ['ps_attr', 'ps_consent', 'app-rail-open']);
 
-        $middleware->validateCsrfTokens(except: [
+        $middleware->preventRequestForgery(except: [
             'stripe/webhook',
             'stripe/connect/webhook',
             'webhooks/sftpgo',
