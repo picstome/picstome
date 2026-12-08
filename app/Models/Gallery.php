@@ -969,6 +969,7 @@ class Gallery extends Model
         $this->photos()->with('versions')->chunkById(100, function (EloquentCollection $photos): void {
             $pathsByDisk = [];
 
+            /** @var Photo $photo */
             foreach ($photos as $photo) {
                 $disk = $photo->diskOrDefault();
 
@@ -980,7 +981,10 @@ class Gallery extends Model
 
                 // Versions carry their own disk: `PhotoVersion::diskOrDefault()`
                 // defaults to s3 while a photo falls back to public.
-                foreach ($photo->versions as $version) {
+                /** @var EloquentCollection<int, PhotoVersion> $versions */
+                $versions = $photo->getRelation('versions');
+
+                foreach ($versions as $version) {
                     $versionDisk = $version->diskOrDefault();
 
                     foreach ([$version->path, $version->raw_path, $version->thumb_path] as $path) {
