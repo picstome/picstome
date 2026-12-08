@@ -186,6 +186,7 @@ it('renders the persistent upload dock in the app layout', function () {
         ->assertOk()
         ->assertSee('data-test="upload-dock"', false)
         ->assertSee('data-test="upload-dock-chip"', false)
+        ->assertSee('data-test="upload-dock-retry-all"', false)
         ->assertSee('window.PicstomeUploadsConfig', false)
         ->assertSee('data-gallery-id="'.$gallery->id.'"', false)
         ->assertSee('Drop files to upload')
@@ -197,6 +198,18 @@ it('renders the dock on the dashboard', function () {
         ->get(route('dashboard'))
         ->assertOk()
         ->assertSee('data-test="upload-dock"', false);
+});
+
+it('renders the retry all notice in Spanish', function () {
+    $this->user->update(['language' => 'es']);
+
+    $gallery = Gallery::factory()->for($this->team)->create();
+
+    $this->actingAs($this->user)
+        ->get(route('galleries.show', $gallery))
+        ->assertOk()
+        ->assertSee('Reintentar todos')
+        ->assertSee('Esperando para reintentar...');
 });
 
 it('stores a regular HTTP upload when Livewire uses an S3 temporary disk', function () {

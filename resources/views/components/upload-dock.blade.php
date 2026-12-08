@@ -144,6 +144,25 @@
                     </div>
                 </div>
 
+                {{-- Retry every failed upload in one shot (e.g. after a throttle burst). --}}
+                <div
+                    x-show="$store.uploads.retryableCount > 0"
+                    data-test="upload-dock-failed"
+                    class="border-b border-rose-100 bg-rose-50 px-4 py-2.5 text-xs text-rose-800 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-200"
+                >
+                    <p class="font-medium" x-text="$store.uploads.failedLabel"></p>
+                    <div class="mt-2 flex flex-wrap gap-2">
+                        <button
+                            type="button"
+                            data-test="upload-dock-retry-all"
+                            class="rounded-md bg-rose-900 px-2.5 py-1 font-medium text-rose-50 transition hover:bg-rose-800"
+                            x-on:click="$store.uploads.retryAll()"
+                        >
+                            {{ __('Retry all') }}
+                        </button>
+                    </div>
+                </div>
+
                 <template x-for="entry in $store.uploads.visibleEntries" :key="entry.id">
                     <div class="flex items-start gap-3 border-b border-zinc-100 px-4 pt-0.5 pb-2.5 last:border-0 dark:border-white/5">
                         <div class="mt-0.5 flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-zinc-100 dark:bg-white/10">
@@ -197,7 +216,9 @@
                                 x-text="entry.error"
                             ></p>
 
-                            <div x-show="entry.status === 'failed'" class="mt-1.5">
+                            {{-- A photo that reached the server but failed while
+                                 processing must not be sent again. --}}
+                            <div x-show="entry.status === 'failed' && entry.photoId === null" class="mt-1.5">
                                 <button
                                     type="button"
                                     class="rounded-md bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white transition hover:bg-zinc-700 dark:bg-white dark:text-zinc-900 dark:hover:bg-white/80"

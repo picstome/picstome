@@ -368,6 +368,165 @@ it('asks before closing the dock while files are still pending', function () {
     $page->assertNoJavascriptErrors();
 })->group('browser');
 
+it('retries every failed upload from the dock', function () {
+    Storage::fake('s3');
+
+    expect(config('picstome.upload_extensions'))->toContain('jpg');
+
+    $gallery = Gallery::factory()->for($this->team)->create();
+
+    $this->actingAs($this->user);
+
+    $page = visit('/galleries/'.$gallery->id);
+
+    waitForAlpineRoot($page, '[x-data="galleryDrop"]');
+
+    // Uploading to a gallery that does not exist fails both files, so the dock
+    // can offer a single "Retry all" for the whole batch.
+    $page->script(<<<'JS'
+        const canvas = document.createElement('canvas');
+        canvas.width = 4;
+        canvas.height = 4;
+
+        const context = canvas.getContext('2d');
+        context.fillStyle = '#c00';
+        context.fillRect(0, 0, 4, 4);
+
+        canvas.toBlob((blob) => {
+            window.PicstomeUploads.enqueue(
+                [
+                    new File([blob], 'one.jpg', { type: 'image/jpeg' }),
+                    new File([blob], 'two.jpg', { type: 'image/jpeg' }),
+                ],
+                { galleryId: '999999999', galleryName: 'Missing' },
+            );
+        }, 'image/jpeg');
+    JS);
+
+    $retryable = waitForBrowserValue($page, <<<'JS'
+        return window.PicstomeUploads.retryableCount === 2 ? 1 : null;
+    JS, 15000);
+
+    expect($retryable)->toBe(1);
+
+    $page->assertVisible('@upload-dock-failed')
+        ->assertSee('2 files could not be uploaded.')
+        ->assertSee('Retry all');
+
+    // The Pest Browser HTTP server does not parse multipart bodies
+    // (`LaravelHttpServer` has `@TODO files...`), so a real upload can never
+    // complete from the browser. Stub the network to exercise the retry path.
+    $page->script(<<<'JS'
+        if (! window.__xhrStubbed) {
+            window.__xhrStubbed = true;
+
+            let nextPhotoId = 0;
+
+            window.XMLHttpRequest = class {
+                constructor() {
+                    this.upload = { addEventListener() {} };
+                    this.listeners = {};
+                    this.status = 0;
+                    this.responseText = '';
+                    this.url = '';
+                }
+
+                open(method, url) {
+                    this.url = String(url);
+                }
+
+                setRequestHeader() {}
+
+                getResponseHeader() {
+                    return null;
+                }
+
+                addEventListener(type, callback) {
+                    (this.listeners[type] ||= []).push(callback);
+                }
+
+                abort() {}
+
+                send() {
+                    const sign = this.url.endsWith('/uploads/sign');
+
+                    window.setTimeout(() => {
+                        this.status = 200;
+                        this.responseText = JSON.stringify(
+                            sign ? { direct: false } : { photo_id: ++nextPhotoId, status: 'processed' },
+                        );
+
+                        (this.listeners.load || []).forEach((callback) => callback());
+                    }, 0);
+                }
+            };
+        }
+    JS);
+
+    $page->click('@upload-dock-retry-all');
+
+    $retried = waitForBrowserValue($page, <<<'JS'
+        return window.PicstomeUploads.entries.every((entry) => entry.photoId !== null)
+            && window.PicstomeUploads.retryableCount === 0
+            ? 1
+            : null;
+    JS, 15000);
+
+    expect($retried)->toBe(1);
+
+    $page->assertNoJavascriptErrors();
+})->group('browser');
+
+/**
+ * A photo that already reached the server is only failed in processing. The
+ * dock must not offer to send the same bytes again, or the user ends up with
+ * two copies of every photo after pressing "Retry all".
+ */
+it('does not offer to retry photos that already reached the server', function () {
+    Storage::fake('s3');
+
+    $gallery = Gallery::factory()->for($this->team)->create();
+
+    $this->actingAs($this->user);
+
+    $page = visit('/galleries/'.$gallery->id);
+
+    waitForAlpineRoot($page, '[x-data="galleryDrop"]');
+
+    $page->script(<<<'JS'
+        const store = window.PicstomeUploads;
+        const galleryId = String(document.querySelector('[data-gallery-id]').dataset.galleryId);
+
+        store.entries.push({
+            id: 8101,
+            name: 'stored.jpg',
+            size: 1024,
+            galleryId,
+            progress: 100,
+            status: 'failed',
+            error: 'Processing failed',
+            photoId: 4242,
+            photoStatus: 'failed',
+            conflictAction: null,
+            previewUrl: null,
+            autoRetries: 0,
+        });
+        store.open = true;
+        store.collapsed = false;
+    JS);
+
+    $ready = waitForBrowserValue($page, <<<'JS'
+        return document.body.innerText.includes('Processing failed') ? 1 : null;
+    JS, 10000);
+
+    expect($ready)->toBe(1);
+
+    expect($page->script('window.PicstomeUploads.retryableCount'))->toBe(0);
+
+    $page->assertDontSee('Retry all')
+        ->assertNoJavascriptErrors();
+})->group('browser');
+
 it('shows the uploaded summary with a link to the gallery', function () {
     Storage::fake('s3');
 
