@@ -84,7 +84,13 @@ class Photo extends Model
         ];
     }
 
-    protected static function forgetGalleryCaches(int $galleryId): void
+    /**
+     * Drops every cached gallery listing and summary.
+     *
+     * Exposed so bulk deletes that bypass the model events can invalidate the
+     * gallery once instead of once per deleted row.
+     */
+    public static function forgetGalleryCaches(int $galleryId): void
     {
         foreach (static::galleryCacheKeys($galleryId) as $key) {
             Cache::forget($key);

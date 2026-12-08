@@ -28,6 +28,10 @@ The worker heartbeat is written to the shared cache by:
 store must be shared between the web and worker processes (`CACHE_STORE=database`
 in the example environment).
 
+Deleting a gallery removes its rows in the request and queues the file deletion
+with `App\Jobs\DeletePhotoFiles`, so a running queue worker is required before
+the files disappear from storage.
+
 Worker states:
 
 - **Running**: fresh heartbeat.
