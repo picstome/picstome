@@ -1,7 +1,5 @@
 <?php
 
-use Illuminate\Support\Str;
-
 return [
 
     /*
@@ -125,11 +123,16 @@ return [
     | the framework. Typically, you should not need to change this value
     | since doing so does not grant a meaningful security improvement.
     |
+    | It is pinned instead of generated from APP_NAME on purpose: Laravel 13
+    | changed that generated name (from `picstome_session` to
+    | `picstome-session`), and silently renaming the cookie logs every user
+    | out. Keep it stable across framework upgrades.
+    |
     */
 
     'cookie' => env(
         'SESSION_COOKIE',
-        Str::slug(env('APP_NAME', 'laravel'), '_').'_session'
+        'picstome_session'
     ),
 
     /*
