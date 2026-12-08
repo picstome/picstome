@@ -14,8 +14,15 @@
 const rawFiles = new Map();
 const xhrs = new Map();
 const TERMINAL_PHOTO_STATUSES = ['processed', 'skipped'];
+/**
+ * Photo statuses where polling can stop. `failed` is included on purpose:
+ * the photo will never change again, and a failed processing must not keep
+ * the status endpoint busy every two seconds.
+ */
+const POLL_TERMINAL_PHOTO_STATUSES = [...TERMINAL_PHOTO_STATUSES, 'failed'];
 const RESOLVED_STATUSES = ['processed', 'skipped', 'canceled', 'removed'];
 const PREVIEW_EXTENSIONS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'bmp', 'svg'];
+const MAX_AUTO_RETRIES = 5;
 
 let nextId = 0;
 
@@ -88,7 +95,9 @@ function createUploader() {
         unsupported: [],
         activeUploads: 0,
         maxParallelUploads: 10,
-        maxUploadsPerMinute: 200,
+        // Each file makes two requests (sign + complete) against a shared
+        // `throttle:300,1` per user; 140 leaves room for retries.
+        maxUploadsPerMinute: 140,
         uploadTimestamps: [],
         remainingByGallery: {},
         fileVersionsEnabled: Boolean(config().fileVersionsEnabled),
@@ -100,6 +109,7 @@ function createUploader() {
         pollTimer: null,
         pollInFlight: false,
         queueTimer: null,
+        pausedUntil: 0,
         listenersInstalled: false,
 
         get pendingEntries() {
@@ -237,6 +247,27 @@ function createUploader() {
                 : label('conflictMany', { count: conflicts });
         },
 
+        /**
+         * Only files that never reached the server are retryable. A photo
+         * that was stored and failed while processing already exists on the
+         * server, so re-sending the bytes would create a duplicate.
+         */
+        get retryableEntries() {
+            return this.entries.filter(
+                (entry) => entry.status === 'failed' && entry.photoId === null && rawFiles.has(entry.id),
+            );
+        },
+
+        get retryableCount() {
+            return this.retryableEntries.length;
+        },
+
+        get failedLabel() {
+            return this.retryableCount === 1
+                ? label('failedOne')
+                : label('failedMany', { count: this.retryableCount });
+        },
+
         isResolved(entry) {
             return RESOLVED_STATUSES.includes(entry.status);
         },
@@ -246,6 +277,10 @@ function createUploader() {
         },
 
         statusLabel(entry) {
+            if (entry.status === 'queued' && entry.autoRetries > 0) {
+                return label('waitingToRetry');
+            }
+
             if (entry.status === 'failed') {
                 return label('failed');
             }
@@ -329,6 +364,7 @@ function createUploader() {
                     photoId: null,
                     photoStatus: null,
                     conflictAction: null,
+                    autoRetries: 0,
                     previewUrl: PREVIEW_EXTENSIONS.includes(extension) ? URL.createObjectURL(file) : null,
                 };
 
@@ -346,9 +382,7 @@ function createUploader() {
                 return;
             }
 
-            if (! this.queueTimer) {
-                this.queueTimer = window.setInterval(() => this.processQueue(), 1000);
-            }
+            this.ensureQueueTimer();
 
             this.checkBatch(added, galleryId);
         },
@@ -506,8 +540,14 @@ function createUploader() {
             }
         },
 
+        ensureQueueTimer() {
+            if (! this.queueTimer) {
+                this.queueTimer = window.setInterval(() => this.processQueue(), 1000);
+            }
+        },
+
         canUpload() {
-            return this.uploadTimestamps.length < this.maxUploadsPerMinute;
+            return Date.now() >= this.pausedUntil && this.uploadTimestamps.length < this.maxUploadsPerMinute;
         },
 
         pruneRateLimit() {
@@ -642,7 +682,16 @@ function createUploader() {
                         payload = {};
                     }
 
-                    resolve({ status: xhr.status, payload });
+                    const retryAfterHeader = xhr.getResponseHeader('Retry-After');
+                    const retryAfter = retryAfterHeader === null || retryAfterHeader.trim() === ''
+                        ? null
+                        : Number(retryAfterHeader);
+
+                    resolve({
+                        status: xhr.status,
+                        payload,
+                        retryAfter: Number.isFinite(retryAfter) ? retryAfter : null,
+                    });
                 });
 
                 xhr.addEventListener('error', () => resolve({ networkError: true, payload: {} }));
@@ -656,6 +705,26 @@ function createUploader() {
         completeUpload(entry, result) {
             // remove()/cancel already released the slot of an aborted upload.
             if (result.aborted) {
+                return;
+            }
+
+            // The shared per-user throttle rejected the request: requeue the
+            // entry and pause the whole queue until Retry-After elapses, so
+            // the rest of the batch does not burn its remaining attempts.
+            // Pause before `finishUpload`: that call runs `processQueue()`,
+            // which would otherwise start another upload immediately.
+            if (result.status === 429 && entry.autoRetries < MAX_AUTO_RETRIES) {
+                entry.autoRetries++;
+                entry.status = 'queued';
+                entry.progress = 0;
+                entry.error = null;
+
+                const delay = Math.max(1, result.retryAfter ?? 10) * 1000;
+                this.pausedUntil = Math.max(this.pausedUntil, Date.now() + delay);
+
+                this.finishUpload(entry);
+                this.ensureQueueTimer();
+
                 return;
             }
 
@@ -718,8 +787,12 @@ function createUploader() {
             this.maybeFinish();
         },
 
+        /**
+         * Send the file again. Refuses photos the server already stored:
+         * retrying those would upload the same bytes twice.
+         */
         retry(entry) {
-            if (! rawFiles.has(entry.id)) {
+            if (! rawFiles.has(entry.id) || entry.photoId !== null) {
                 return;
             }
 
@@ -728,6 +801,8 @@ function createUploader() {
             entry.error = null;
             entry.photoId = null;
             entry.photoStatus = null;
+            entry.autoRetries = 0;
+            this.ensureQueueTimer();
             this.startSampling();
             this.processQueue();
         },
@@ -743,6 +818,7 @@ function createUploader() {
             entry.conflictAction = action === 'replace' ? 'replace' : 'version';
             entry.status = 'queued';
             entry.error = null;
+            this.ensureQueueTimer();
             this.processQueue();
         },
 
@@ -750,6 +826,14 @@ function createUploader() {
             this.entries
                 .filter((entry) => entry.status === 'conflict')
                 .forEach((entry) => this.resolveConflict(entry, action));
+        },
+
+        /**
+         * Requeue every retryable failure in one shot, so a throttle burst
+         * does not force the photographer to press Retry file by file.
+         */
+        retryAll() {
+            this.retryableEntries.forEach((entry) => this.retry(entry));
         },
 
         remove(entry) {
@@ -802,7 +886,7 @@ function createUploader() {
 
             const tracked = this.entries.filter(
                 (entry) => entry.photoId &&
-                    ! this.isPhotoStatusTerminal(entry.photoStatus) &&
+                    ! POLL_TERMINAL_PHOTO_STATUSES.includes(entry.photoStatus) &&
                     ! ['removed', 'canceled'].includes(entry.status),
             );
 
@@ -871,7 +955,7 @@ function createUploader() {
                 this.pollInFlight = false;
             }
 
-            if (this.entries.every((entry) => ! entry.photoId || this.isPhotoStatusTerminal(entry.photoStatus))) {
+            if (this.entries.every((entry) => ! entry.photoId || POLL_TERMINAL_PHOTO_STATUSES.includes(entry.photoStatus))) {
                 this.stopPolling();
             }
 
