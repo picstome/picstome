@@ -5,6 +5,7 @@ use App\Livewire\Forms\InvoiceForm;
 use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\InvoiceSetting;
+use App\Services\CalculatorService;
 use App\Services\InvoiceIssuanceService;
 use App\Services\InvoiceNumberingService;
 use App\Services\InvoicePlanLimitService;
@@ -34,6 +35,12 @@ new class extends Component
     public string $customerSearch = '';
 
     public bool $editingCustomer = false;
+
+    /**
+     * Whether the line items were filled with the recommended price of the
+     * session calculator, so the review can show where the amount came from.
+     */
+    public bool $prefilledFromCalculator = false;
 
     /**
      * URL of the HTML preview shown in the review step.
@@ -78,7 +85,43 @@ new class extends Component
             }
         }
 
+        // The calculator offers a shortcut to turn the recommended session
+        // price into a new invoice. It never applies to an existing invoice.
+        if (! request()->filled('invoice') && request()->boolean('calculator')) {
+            $this->prefillFromCalculator();
+        }
+
         $this->ensureLineItem();
+    }
+
+    /**
+     * Fill the line item and taxes with the recommendation of the session
+     * calculator. When the calculator VAT rate is not a valid invoice rate the
+     * team invoice setting is kept, since the invoice cannot represent it.
+     */
+    private function prefillFromCalculator(): void
+    {
+        $summary = CalculatorService::summary(
+            CalculatorService::forTeam(Auth::user()->currentTeam)
+        );
+
+        $this->form->lineItems = [[
+            'id' => (string) Str::uuid(),
+            'description' => __('Photo session'),
+            'quantity' => 1,
+            'unit_price' => $summary['base_price'],
+        ]];
+
+        $vatRates = array_map(fn (float $rate): float => $rate, config('invoices.vat_rates'));
+
+        if (in_array((float) $summary['vat_percent'], $vatRates, true)) {
+            $this->form->vat_percent = (string) $summary['vat_percent'];
+        }
+
+        $this->form->irpf_percent = (string) $summary['income_tax_percent'];
+        $this->form->apply_irpf = (bool) $summary['income_tax_withholding'];
+
+        $this->prefilledFromCalculator = true;
     }
 
     /**
@@ -544,7 +587,19 @@ new class extends Component
         :title="$this->form->invoice?->isRectificative() ? __('Corrective invoice') : ($this->form->invoice ? __('Edit invoice') : __('New invoice'))"
         :subtitle="__('Step :step of 3', ['step' => $this->step])"
         class="mt-4 lg:mt-8"
-    />
+    >
+        <x-ts-button :href="route('tools.calculator')" variant="subtle" icon="calculator" wire:navigate>
+            {{ __('Calculate your rate') }}
+        </x-ts-button>
+    </x-page-header>
+
+    @if ($this->prefilledFromCalculator)
+        <x-ts-callout icon="calculator" variant="outline" class="mt-6">
+            <x-ts-callout-text>
+                {{ __('The line item and taxes were filled with the recommended price of your calculator. Review them before issuing the invoice.') }}
+            </x-ts-callout-text>
+        </x-ts-callout>
+    @endif
 
     @if ($this->form->invoice && ! $this->form->invoice->isRectificative())
         <x-ts-callout icon="information-circle" variant="outline" class="mt-6">

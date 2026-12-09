@@ -5,6 +5,7 @@ use App\Models\Payment;
 use App\Models\Photoshoot;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\CalculatorService;
 use App\Services\InvoiceFromPaymentService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -263,4 +264,41 @@ it('offers Bizum when Stripe onboarding is missing', function () {
         ->assertSee('Accept payments with card or Bizum')
         ->assertSee('Enable Bizum')
         ->assertSee('Bizum does not require Stripe');
+});
+
+it('prefills the payment link with the calculator recommendation', function () {
+    $this->team->update(['stripe_onboarded' => true]);
+
+    CalculatorService::save($this->team, [
+        'settings' => [
+            'hourly_rate' => 50,
+            'sessions_per_month' => 10,
+            'vat_percent' => 21,
+            'income_tax_percent' => 15,
+            'income_tax_withholding' => true,
+        ],
+        'session_tasks' => [
+            ['name' => 'Shoot', 'hours' => 2],
+        ],
+    ]);
+
+    $summary = CalculatorService::summary(CalculatorService::forTeam($this->team));
+
+    Livewire::withQueryParams(['calculator' => 1])
+        ->actingAs($this->user)
+        ->test('pages::payments')
+        ->assertSet('prefilledFromCalculator', true)
+        ->assertSet('linkForm.amount', (int) ceil($summary['client_pays']))
+        ->assertSet('linkForm.description', 'Photo session')
+        ->assertDispatched('modal:generate-payment-link-open')
+        ->assertSee('Calculate your rate')
+        ->assertSee('The amount and description were filled with the recommendation of your calculator.');
+});
+
+it('links to the calculator from the payments page', function () {
+    actingAs($this->user)
+        ->get(route('payments'))
+        ->assertSuccessful()
+        ->assertSee(route('tools.calculator'), false)
+        ->assertSee('Calculate your rate');
 });

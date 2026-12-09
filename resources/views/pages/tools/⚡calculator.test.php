@@ -215,6 +215,16 @@ it('validates equipment resale value against the price', function () {
         ->assertHasErrors(['newEquipmentResale']);
 });
 
+it('links to create an invoice and a payment link from the recommendation', function () {
+    $user = User::factory()->withPersonalTeam()->create();
+
+    Livewire::actingAs($user)->test('pages::tools.calculator')
+        ->assertSee('Create invoice')
+        ->assertSee('Create payment link')
+        ->assertSee(route('invoices.create', ['calculator' => 1]), false)
+        ->assertSee(route('payments', ['calculator' => 1]), false);
+});
+
 it('adds session expenses and session time', function () {
     $user = User::factory()->withPersonalTeam()->create();
     $team = $user->currentTeam;

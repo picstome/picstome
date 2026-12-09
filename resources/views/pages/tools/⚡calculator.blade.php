@@ -1004,6 +1004,28 @@ new class extends Component
                         />
                     </x-ts-modal-trigger>
                 </div>
+
+                <div class="mt-4 grid gap-2">
+                    <x-ts-button
+                        :href="route('invoices.create', ['calculator' => 1])"
+                        variant="outline"
+                        icon="document-text"
+                        class="w-full"
+                        wire:navigate
+                    >
+                        {{ __('Create invoice') }}
+                    </x-ts-button>
+
+                    <x-ts-button
+                        :href="route('payments', ['calculator' => 1])"
+                        variant="outline"
+                        icon="credit-card"
+                        class="w-full"
+                        wire:navigate
+                    >
+                        {{ __('Create payment link') }}
+                    </x-ts-button>
+                </div>
             </div>
         </aside>
     </div>
