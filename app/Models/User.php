@@ -7,6 +7,7 @@ use App\Notifications\VerifyEmail;
 use App\Services\AccountDeletionService;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Contracts\Translation\HasLocalePreference;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -17,7 +18,7 @@ use Laravel\Sanctum\HasApiTokens;
 /**
  * @property-read string $avatar_url Uploaded profile photo, or the generated initials avatar ({@see HasAvatar}).
  */
-class User extends Authenticatable implements MustVerifyEmail
+class User extends Authenticatable implements HasLocalePreference, MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasAvatar, HasFactory, Notifiable;
@@ -137,7 +138,19 @@ class User extends Authenticatable implements MustVerifyEmail
 
     public function sendEmailVerificationNotification()
     {
-        $this->notify(new VerifyEmail(session('verification.redirect')));
+        $this->notify(
+            (new VerifyEmail(session('verification.redirect')))
+                ->locale($this->language ?? app()->getLocale())
+        );
+    }
+
+    /**
+     * Locale used by queued notifications, which run outside the SetLocale
+     * middleware and would otherwise fall back to the application default.
+     */
+    public function preferredLocale(): ?string
+    {
+        return $this->language;
     }
 
     /**
