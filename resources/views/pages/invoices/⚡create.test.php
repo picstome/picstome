@@ -5,6 +5,7 @@ use App\Models\Invoice;
 use App\Models\InvoiceEvent;
 use App\Models\InvoiceSetting;
 use App\Models\User;
+use App\Services\CalculatorService;
 use App\Services\InvoiceIssuanceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
@@ -572,4 +573,62 @@ it('jumps back to the line items from the review of a corrective invoice', funct
         ->call('editLineItems')
         ->assertSet('step', 2)
         ->assertSee('The original invoice totals');
+});
+
+it('prefills a new invoice with the calculator recommendation', function () {
+    CalculatorService::save($this->team, [
+        'settings' => [
+            'hourly_rate' => 50,
+            'sessions_per_month' => 10,
+            'vat_percent' => 10,
+            'income_tax_percent' => 15,
+            'income_tax_withholding' => true,
+        ],
+        'session_tasks' => [
+            ['name' => 'Shoot', 'hours' => 2],
+        ],
+    ]);
+
+    $summary = CalculatorService::summary(CalculatorService::forTeam($this->team));
+
+    Livewire::withQueryParams(['calculator' => 1])
+        ->actingAs($this->user)
+        ->test('pages::invoices.create')
+        ->assertSet('prefilledFromCalculator', true)
+        ->assertSet('form.lineItems.0.description', 'Photo session')
+        ->assertSet('form.lineItems.0.quantity', 1)
+        ->assertSet('form.lineItems.0.unit_price', $summary['base_price'])
+        ->assertSet('form.vat_percent', '10')
+        ->assertSet('form.irpf_percent', '15')
+        ->assertSet('form.apply_irpf', true)
+        ->assertSee('Calculate your rate')
+        ->assertSee('The line item and taxes were filled with the recommended price of your calculator.');
+});
+
+it('keeps the invoice VAT setting when the calculator rate is not valid', function () {
+    CalculatorService::save($this->team, [
+        'settings' => [
+            'hourly_rate' => 50,
+            'sessions_per_month' => 10,
+            'vat_percent' => 7.5,
+            'income_tax_percent' => 15,
+            'income_tax_withholding' => false,
+        ],
+    ]);
+
+    Livewire::withQueryParams(['calculator' => 1])
+        ->actingAs($this->user)
+        ->test('pages::invoices.create')
+        ->assertSet('form.vat_percent', '21')
+        ->assertSet('form.apply_irpf', false);
+});
+
+it('does not overwrite an existing draft with the calculator recommendation', function () {
+    $draft = draftInvoice($this->team);
+
+    Livewire::withQueryParams(['invoice' => $draft->ulid, 'calculator' => 1])
+        ->actingAs($this->user)
+        ->test('pages::invoices.create')
+        ->assertSet('prefilledFromCalculator', false)
+        ->assertSet('form.lineItems', $draft->invoice_data['line_items']);
 });

@@ -4,6 +4,7 @@ use App\Livewire\Forms\PaymentForm;
 use App\Livewire\Forms\PaymentLinkForm;
 use App\Models\Invoice;
 use App\Models\Payment;
+use App\Services\CalculatorService;
 use App\Services\InvoiceFromPaymentService;
 use App\Services\PaymentLinkService;
 use App\Services\PaymentPlanLimitService;
@@ -33,6 +34,12 @@ new class extends Component
     public ?Payment $selectedPayment = null;
 
     public bool $onboardingComplete = false;
+
+    /**
+     * Whether the payment link form was filled with the calculator amount, so
+     * the modal can explain where the value comes from.
+     */
+    public bool $prefilledFromCalculator = false;
 
     public function editPayment(Payment $payment)
     {
@@ -131,6 +138,30 @@ new class extends Component
     public function mount()
     {
         $this->onboardingComplete = $this->team ? $this->team->hasCompletedOnboarding() : false;
+
+        if (request()->boolean('calculator')) {
+            $this->prefillFromCalculator();
+        }
+    }
+
+    /**
+     * Fill the payment link with the amount the client pays according to the
+     * session calculator. Payment links only accept whole currency units, so
+     * the amount is rounded up to request the full price.
+     */
+    private function prefillFromCalculator(): void
+    {
+        $summary = CalculatorService::summary(
+            CalculatorService::forTeam($this->team)
+        );
+
+        $this->linkForm->amount = max(1, (int) ceil($summary['client_pays']));
+        $this->linkForm->description = __('Photo session');
+        $this->prefilledFromCalculator = true;
+
+        if ($this->canGeneratePaymentLinks) {
+            $this->openModal('generate-payment-link');
+        }
     }
 
     #[Computed]
@@ -163,6 +194,8 @@ new class extends Component
         $this->openModal('payment-link');
 
         $this->linkForm->reset();
+
+        $this->prefilledFromCalculator = false;
     }
 
     /**
@@ -258,6 +291,9 @@ new class extends Component
     @endif
 
     <x-page-header :title="__('Payments')" :subtitle="__('Generate payment links and manage payments.')">
+        <x-ts-button :href="route('tools.calculator')" variant="subtle" icon="calculator" wire:navigate>
+            {{ __('Calculate your rate') }}
+        </x-ts-button>
         <x-ts-button :href="route('branding.payments')" variant="primary" class="btn-ink">
             {{ __('Settings') }}
         </x-ts-button>
@@ -433,6 +469,15 @@ new class extends Component
                             {{ __('Fill out the details below to generate a payment link you can send to your client.') }}
                         </x-ts-subheading>
                     </div>
+
+                    @if ($this->prefilledFromCalculator)
+                        <x-ts-callout icon="calculator" variant="outline">
+                            <x-ts-callout-text>
+                                {{ __('The amount and description were filled with the recommendation of your calculator. Adjust them if needed.') }}
+                            </x-ts-callout-text>
+                        </x-ts-callout>
+                    @endif
+
                     <x-ts-field>
                         <x-ts-label>{{ __('Amount') }}</x-ts-label>
                         <x-ts-input-group>
