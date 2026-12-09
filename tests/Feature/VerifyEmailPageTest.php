@@ -145,6 +145,26 @@ describe('Email Verification', function () {
     });
 });
 
+it('sends the verification email in the user language', function () {
+    Notification::fake();
+    app()->setLocale('es');
+
+    Livewire::test('pages::register')
+        ->submit([
+            'name' => 'Verificación',
+            'email' => 'verification-es@example.com',
+            'terms' => true,
+        ], 'register');
+
+    $user = User::where('email', 'verification-es@example.com')->firstOrFail();
+
+    Notification::assertSentTo(
+        $user,
+        VerifyEmailNotification::class,
+        fn (VerifyEmailNotification $notification): bool => $notification->locale === 'es',
+    );
+});
+
 it('includes the return URL in the verification email', function () {
     Notification::fake();
 

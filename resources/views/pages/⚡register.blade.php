@@ -41,6 +41,8 @@ new #[Layout('layouts.guest')] class extends Component
             $validated['referral_code'] = strtoupper($this->referral_code);
         }
 
+        $validated['language'] = $this->registrationLanguage();
+
         $user = User::create($validated);
 
         app(AttributionService::class)->persist($user, request());
@@ -72,6 +74,19 @@ new #[Layout('layouts.guest')] class extends Component
         ]));
 
         return redirect()->route('verification.notice');
+    }
+
+    /**
+     * Persist the locale resolved for this request (SetLocale derives it from
+     * the browser headers for guests) so queued emails know which copy to use.
+     */
+    private function registrationLanguage(): string
+    {
+        $locale = app()->getLocale();
+
+        return in_array($locale, config('translation_overrides.locales', ['en', 'es']), true)
+            ? $locale
+            : config('app.locale');
     }
 }; ?>
 

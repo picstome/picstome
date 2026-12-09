@@ -52,13 +52,17 @@ class MagicLoginLink
      */
     public function send(User $user, ?string $redirect = null, int $ttlMinutes = self::TTL_LOGIN): void
     {
-        $user->notify(new LoginLink($this->for(
+        $url = $this->for(
             $user,
             $redirect,
             $ttlMinutes,
             request()->ip(),
             request()->userAgent(),
-        )));
+        );
+
+        // The notification is queued, so the request locale (set by SetLocale
+        // from the browser headers for guests) must travel with it.
+        $user->notify((new LoginLink($url))->locale($user->language ?? app()->getLocale()));
     }
 
     /**

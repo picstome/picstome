@@ -45,6 +45,63 @@ it('emails a login link to existing users', function () {
     expect(MagicLoginToken::query()->where('user_id', $user->id)->count())->toBe(1);
 });
 
+it('sends the login link in the user language', function () {
+    Notification::fake();
+
+    $user = User::factory()->create([
+        'email' => 'spanish@example.com',
+        'language' => 'es',
+    ]);
+
+    Livewire::test('pages::login')
+        ->submit([
+            'form.email' => 'spanish@example.com',
+        ], 'sendMagicLink')
+        ->assertHasNoErrors();
+
+    Notification::assertSentTo(
+        $user,
+        LoginLink::class,
+        fn (LoginLink $notification): bool => $notification->locale === 'es',
+    );
+});
+
+it('falls back to the current locale when the user has no language', function () {
+    Notification::fake();
+    app()->setLocale('es');
+
+    $user = User::factory()->create([
+        'email' => 'no-language@example.com',
+        'language' => null,
+    ]);
+
+    Livewire::test('pages::login')
+        ->submit([
+            'form.email' => 'no-language@example.com',
+        ], 'sendMagicLink')
+        ->assertHasNoErrors();
+
+    Notification::assertSentTo(
+        $user,
+        LoginLink::class,
+        fn (LoginLink $notification): bool => $notification->locale === 'es',
+    );
+});
+
+it('renders the login email in spanish', function () {
+    app()->setLocale('es');
+
+    $user = User::factory()->create(['name' => 'Ana', 'language' => 'es']);
+
+    $mail = (new LoginLink('https://example.test/auth/magic/token'))->toMail($user);
+
+    expect($mail->subject)->toBe('Tu enlace de acceso a Picstome')
+        ->and($mail->greeting)->toBe('Hola Ana,')
+        ->and($mail->introLines)->toContain(
+            'Haz clic en el botón de abajo para entrar en tu cuenta de Picstome.',
+        );
+});
+
 it('does not reveal whether an email belongs to an account', function () {
     Notification::fake();
 
