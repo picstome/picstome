@@ -3,6 +3,7 @@
 use App\Models\Gallery;
 use App\Models\User;
 use App\Notifications\GalleryExpirationReminder;
+use App\Services\SubscriptionPlanService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Laravel\Cashier\Subscription;
@@ -140,6 +141,45 @@ it('clamps the date when a public gallery becomes private', function () {
     // One month from now would pass the one-year cap, so it stops at the cap.
     expect($gallery->fresh()->expiration_date->toDateString())
         ->toBe($gallery->created_at->copy()->addYear()->toDateString());
+});
+
+it('keeps the galleries of an administrator forever, even on lifetime', function () {
+    config(['picstome.admin_emails' => [$this->user->email]]);
+
+    $this->team->update(['lifetime_at' => now()]);
+
+    expect($this->team->fresh()->hasUnlimitedRetention())->toBeTrue();
+});
+
+it('lets an administrator clear the expiration date even on lifetime', function () {
+    config(['picstome.admin_emails' => [$this->user->email]]);
+    $this->team->update(['lifetime_at' => now()]);
+
+    $gallery = Gallery::factory()->for($this->team)->create([
+        'expiration_date' => now()->addMonth(),
+    ]);
+
+    Livewire::actingAs($this->user)
+        ->test('pages::galleries.show', ['gallery' => $gallery])
+        ->submit([
+            'form.expirationDate' => '',
+        ], 'update')
+        ->assertHasNoErrors();
+
+    expect($gallery->fresh()->expiration_date)->toBeNull();
+});
+
+it('does not stamp retention dates on administrator galleries when the plan is cut', function () {
+    config(['picstome.admin_emails' => [$this->user->email]]);
+
+    $gallery = Gallery::factory()->for($this->team)->create([
+        'created_at' => now()->subYears(2),
+        'expiration_date' => null,
+    ]);
+
+    app(SubscriptionPlanService::class)->downgradeToFree($this->team);
+
+    expect($gallery->fresh()->expiration_date)->toBeNull();
 });
 
 it('re-arms the expiration reminder when the date changes', function () {

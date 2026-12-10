@@ -91,6 +91,12 @@ class SubscriptionPlanService
 
     private function expirePrivateGalleries(Team $team): void
     {
+        // Administrator teams keep their galleries forever; a Stripe event
+        // must not schedule the platform operators' data for deletion.
+        if ($team->owner?->isAdministrator()) {
+            return;
+        }
+
         $team->galleries()
             ->whereNull('expiration_date')
             ->where('is_public', false)

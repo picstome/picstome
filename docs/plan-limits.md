@@ -16,6 +16,9 @@ Free and lifetime plans keep every feature unlocked. The plan only changes
 | Sharing, versions, selection limit, Stripe, camera upload | Yes | Yes | Yes |
 | White label (`Powered by Picstome`) | No | Yes | Yes |
 
+Platform administrators (`PICSTOME_ADMIN_EMAILS`) are exempt on every plan:
+their teams keep galleries forever, even on lifetime.
+
 Limits live on the team row (`monthly_contract_limit`,
 `monthly_invoice_limit`, `monthly_payment_limit`). A `null` limit means
 unlimited; the defaults come from `config/picstome.php` at registration and
@@ -41,12 +44,13 @@ Downgrades are allowed only when the current usage fits the target plan.
 Free and lifetime galleries expire `created_at + 1 year`. The cap is anchored
 to the gallery creation, not to "now", so editing the date cannot push it
 forward indefinitely: teams may move the date both ways while it stays inside
-the cap.
+the cap. Administrators are exempt and keep their galleries forever.
 
 - `Team::hasUnlimitedRetention()` is the single source of truth and is
   deliberately **not** `subscribed()`: lifetime returns true from
   `subscribed()` because it keeps unlimited invoices, contracts and payments,
-  but its galleries still expire.
+  but its galleries still expire. An administrator owner always returns true,
+  even on lifetime.
 - `GalleryForm::maxExpirationDate()` enforces the cap.
 - Galleries created before this rule may already expire later than the cap.
   Their current date becomes the ceiling, so opening the edit modal and
@@ -89,6 +93,28 @@ The user-facing contract lives in the documentation site
 
 
 ## Reminders and deletion
+
+### November 2026 backfill correction
+
+The retention backfill (`2026_11_12_100200_backfill_gallery_expiration_dates`)
+originally gave a date to **every** private gallery without one, including the
+galleries of teams with an active subscription and of platform administrators.
+Those galleries should never expire, so they received a false "your gallery
+expires on 2026-12-13" email and `galleries:delete-expired` would have deleted
+them from 2026-12-15.
+
+The migration now skips subscribed and administrator teams. On installations
+that already ran it, repair the data before the grace date:
+
+```shell
+php artisan galleries:repair-backfilled-expirations --dry-run
+php artisan galleries:repair-backfilled-expirations --force
+```
+
+The command only clears the exact dates the backfill produced (creation plus one
+year, or the shared `2026-12-13` grace date), only for teams that still have
+unlimited retention, and never touches dates set by a billing downgrade or
+chosen by the owner.
 
 - `galleries:send-expiration-reminders` runs daily at 09:00 and emails the
   owner three days before the date.
