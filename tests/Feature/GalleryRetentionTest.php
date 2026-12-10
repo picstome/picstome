@@ -143,6 +143,31 @@ it('clamps the date when a public gallery becomes private', function () {
         ->toBe($gallery->created_at->copy()->addYear()->toDateString());
 });
 
+it('leaves an unlimited-retention gallery without a date when it becomes private', function () {
+    Subscription::factory()->for($this->team, 'owner')->create();
+
+    $gallery = Gallery::factory()->for($this->team)->public()->create([
+        'expiration_date' => null,
+    ]);
+
+    $gallery->makePrivate();
+
+    expect($gallery->fresh()->expiration_date)->toBeNull();
+});
+
+it('leaves an administrator gallery without a date when it becomes private', function () {
+    config(['picstome.admin_emails' => [$this->user->email]]);
+    $this->team->update(['lifetime_at' => now()]);
+
+    $gallery = Gallery::factory()->for($this->team)->public()->create([
+        'expiration_date' => null,
+    ]);
+
+    $gallery->makePrivate();
+
+    expect($gallery->fresh()->expiration_date)->toBeNull();
+});
+
 it('keeps the galleries of an administrator forever, even on lifetime', function () {
     config(['picstome.admin_emails' => [$this->user->email]]);
 

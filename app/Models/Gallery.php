@@ -1094,12 +1094,18 @@ class Gallery extends Model
     {
         // A gallery may not outlive one year from its creation unless the team
         // has an active subscription, so turning a public gallery private
-        // cannot be used to reset the clock indefinitely.
+        // cannot be used to reset the clock indefinitely. Teams that keep
+        // galleries forever (subscription or administrator) get no date: the
+        // one-month default only applies to the plans that cap retention.
         $cap = $this->retentionCap();
-        $expiration = now()->addMonth();
+        $expiration = null;
 
-        if ($cap !== null && $expiration->gt($cap)) {
-            $expiration = $cap;
+        if ($cap !== null) {
+            $expiration = now()->addMonth();
+
+            if ($expiration->gt($cap)) {
+                $expiration = $cap;
+            }
         }
 
         $this->update([

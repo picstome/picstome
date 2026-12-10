@@ -55,8 +55,9 @@ the cap. Administrators are exempt and keep their galleries forever.
 - Galleries created before this rule may already expire later than the cap.
   Their current date becomes the ceiling, so opening the edit modal and
   saving the name never forces a destructive change.
-- `Gallery::makePrivate()` clamps the one-month default to the cap, so
-  toggling public → private cannot reset the clock every month.
+- `Gallery::makePrivate()` clamps the one-month default to the cap and leaves
+  unlimited-retention teams without a date, so toggling public → private cannot
+  reset the clock every month nor schedule an administrator gallery.
 - `makePublic()` clears the date: public galleries are portfolio, not client
   delivery, and they still count against the storage quota.
 
