@@ -641,9 +641,17 @@ class Team extends Model
      * deliberately excluded even though `subscribed()` returns true for it:
      * the one-time plan keeps its privileges (unlimited invoices, contracts
      * and payments) but its galleries expire one year after being created.
+     *
+     * Platform administrators (`PICSTOME_ADMIN_EMAILS`) are the exception:
+     * their own teams keep galleries forever, even on lifetime, so operating
+     * the service never schedules their data for deletion.
      */
     public function hasUnlimitedRetention(): bool
     {
+        if ($this->owner?->isAdministrator()) {
+            return true;
+        }
+
         if ($this->lifetime_at !== null) {
             return false;
         }

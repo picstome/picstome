@@ -11,9 +11,10 @@ use Illuminate\Support\Facades\DB;
  * without a date would otherwise live forever, so they get one year from
  * creation, or a month of grace when that is already in the past.
  *
- * Subscribed teams are skipped: their galleries never expire, so the backfill
- * must not give them a date (doing so sent expiration warnings to paying
- * customers and scheduled their galleries for deletion).
+ * Subscribed teams and platform administrators are skipped: their galleries
+ * never expire, so the backfill must not give them a date (doing so sent
+ * expiration warnings to paying customers and scheduled their galleries for
+ * deletion).
  *
  * Public galleries are skipped on purpose: they are the portfolio and do not
  * expire. Galleries with a date are never touched: an owner may already have
@@ -34,7 +35,7 @@ return new class extends Migration
 
         // Mirrors Team::hasUnlimitedRetention() against the raw tables: an
         // active or trialing subscription and no lifetime purchase.
-        $subscribedTeamIds = DB::table('teams')
+        $exemptTeamIds = DB::table('teams')
             ->whereNull('lifetime_at')
             ->whereExists(function ($query): void {
                 $query->select(DB::raw(1))
@@ -47,10 +48,22 @@ return new class extends Migration
             })
             ->pluck('id');
 
+        // Platform administrators keep their galleries forever even on
+        // lifetime, so their teams are exempt as well.
+        $adminEmails = config('picstome.admin_emails', []);
+
+        if ($adminEmails !== []) {
+            $exemptTeamIds = $exemptTeamIds->merge(
+                DB::table('teams')
+                    ->whereIn('user_id', DB::table('users')->select('id')->whereIn('email', $adminEmails))
+                    ->pluck('id')
+            )->unique();
+        }
+
         DB::table('galleries')
             ->whereNull('expiration_date')
             ->where('is_public', false)
-            ->when($subscribedTeamIds->isNotEmpty(), fn ($query) => $query->whereNotIn('team_id', $subscribedTeamIds))
+            ->when($exemptTeamIds->isNotEmpty(), fn ($query) => $query->whereNotIn('team_id', $exemptTeamIds))
             ->orderBy('id')
             ->chunkById(200, function ($galleries) use ($oneYearAgo, $graceDate): void {
                 foreach ($galleries as $gallery) {

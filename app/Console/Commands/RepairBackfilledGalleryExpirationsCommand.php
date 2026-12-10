@@ -11,16 +11,15 @@ use Illuminate\Support\Carbon;
  * to subscribed teams by mistake.
  *
  * `2026_11_12_100200_backfill_gallery_expiration_dates` gave a date to every
- * private gallery without one, including the galleries of teams with an active
- * subscription. Only free and lifetime teams cap retention, so those dates made
- * the reminder and deletion commands treat paying customers' galleries as
- * expiring.
+ * private gallery without one, including the galleries of subscribed teams and
+ * platform administrators. Both keep galleries forever, so those dates made
+ * the reminder and deletion commands treat their galleries as expiring.
  *
  * The backfill produced exactly two kinds of dates: one year from creation for
  * galleries younger than a year when it ran, and a shared grace date (one month
  * after the migration) for older ones. The command only clears those exact
- * dates, only for teams that still have unlimited retention, and never touches
- * dates set by a billing downgrade or dates the owner chose by hand.
+ * dates, only for teams that keep galleries forever, and never touches dates
+ * set by a billing downgrade or dates the owner chose by hand.
  */
 class RepairBackfilledGalleryExpirationsCommand extends Command
 {
@@ -48,7 +47,7 @@ class RepairBackfilledGalleryExpirationsCommand extends Command
      *
      * @var string
      */
-    protected $description = 'Clear the expiration dates the retention backfill gave to subscribed teams by mistake.';
+    protected $description = 'Clear the expiration dates the retention backfill gave to subscribed or administrator teams by mistake.';
 
     /**
      * Execute the console command.
@@ -103,7 +102,7 @@ class RepairBackfilledGalleryExpirationsCommand extends Command
 
     /**
      * Galleries whose date came from the backfill and whose team keeps them
-     * forever because it is subscribed.
+     * forever: an active subscription or an administrator owner.
      *
      * @return array<int, Gallery>
      */
@@ -113,7 +112,7 @@ class RepairBackfilledGalleryExpirationsCommand extends Command
         $unlimitedRetention = [];
 
         Gallery::query()
-            ->with('team')
+            ->with('team.owner')
             ->whereNotNull('expiration_date')
             ->where('expiration_set_by_billing', false)
             ->where('created_at', '<', Carbon::parse(self::BACKFILL_RAN_ON)->addDay())

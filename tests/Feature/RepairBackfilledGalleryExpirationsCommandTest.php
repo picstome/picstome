@@ -41,6 +41,22 @@ describe('RepairBackfilledGalleryExpirationsCommand', function () {
         expect($gallery->fresh()->expiration_date)->toBeNull();
     });
 
+    it('clears the backfilled date of an administrator team', function () {
+        config(['picstome.admin_emails' => ['admin@example.com']]);
+
+        $admin = User::factory()->create(['email' => 'admin@example.com']);
+        $team = Team::factory()->for($admin, 'owner')->create();
+
+        $gallery = Gallery::factory()->for($team)->create([
+            'created_at' => '2025-01-10 10:00:00',
+            'expiration_date' => '2026-12-13',
+        ]);
+
+        artisan('galleries:repair-backfilled-expirations --force')->assertExitCode(0);
+
+        expect($gallery->fresh()->expiration_date)->toBeNull();
+    });
+
     it('keeps the backfilled date of lifetime and free teams', function () {
         $lifetimeTeam = Team::factory()->create(['lifetime_at' => now()]);
         $freeTeam = Team::factory()->create();
