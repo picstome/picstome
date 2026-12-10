@@ -11,6 +11,10 @@ use Illuminate\Support\Facades\DB;
  * without a date would otherwise live forever, so they get one year from
  * creation, or a month of grace when that is already in the past.
  *
+ * Subscribed teams are skipped: their galleries never expire, so the backfill
+ * must not give them a date (doing so sent expiration warnings to paying
+ * customers and scheduled their galleries for deletion).
+ *
  * Public galleries are skipped on purpose: they are the portfolio and do not
  * expire. Galleries with a date are never touched: an owner may already have
  * chosen a shorter one.
@@ -28,9 +32,25 @@ return new class extends Migration
         $oneYearAgo = now()->subYear();
         $graceDate = now()->addMonth()->toDateString();
 
+        // Mirrors Team::hasUnlimitedRetention() against the raw tables: an
+        // active or trialing subscription and no lifetime purchase.
+        $subscribedTeamIds = DB::table('teams')
+            ->whereNull('lifetime_at')
+            ->whereExists(function ($query): void {
+                $query->select(DB::raw(1))
+                    ->from('subscriptions')
+                    ->whereColumn('subscriptions.team_id', 'teams.id')
+                    ->whereIn('stripe_status', ['active', 'trialing'])
+                    ->where(function ($query): void {
+                        $query->whereNull('ends_at')->orWhere('ends_at', '>', now());
+                    });
+            })
+            ->pluck('id');
+
         DB::table('galleries')
             ->whereNull('expiration_date')
             ->where('is_public', false)
+            ->when($subscribedTeamIds->isNotEmpty(), fn ($query) => $query->whereNotIn('team_id', $subscribedTeamIds))
             ->orderBy('id')
             ->chunkById(200, function ($galleries) use ($oneYearAgo, $graceDate): void {
                 foreach ($galleries as $gallery) {

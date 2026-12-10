@@ -90,6 +90,27 @@ The user-facing contract lives in the documentation site
 
 ## Reminders and deletion
 
+### November 2026 backfill correction
+
+The retention backfill (`2026_11_12_100200_backfill_gallery_expiration_dates`)
+originally gave a date to **every** private gallery without one, including the
+galleries of teams with an active subscription. Those galleries should never
+expire, so they received a false "your gallery expires on 2026-12-13" email and
+`galleries:delete-expired` would have deleted them from 2026-12-15.
+
+The migration now skips subscribed teams. On installations that already ran it,
+repair the data before the grace date:
+
+```shell
+php artisan galleries:repair-backfilled-expirations --dry-run
+php artisan galleries:repair-backfilled-expirations --force
+```
+
+The command only clears the exact dates the backfill produced (creation plus one
+year, or the shared `2026-12-13` grace date), only for teams that still have
+unlimited retention, and never touches dates set by a billing downgrade or
+chosen by the owner.
+
 - `galleries:send-expiration-reminders` runs daily at 09:00 and emails the
   owner three days before the date.
 - `reminder_sent_at` is reset whenever `expiration_date` changes, so moving
