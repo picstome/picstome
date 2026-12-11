@@ -28,7 +28,7 @@ class BookingCalendarFile
             'DTSTAMP:'.now()->utc()->format('Ymd\THis\Z'),
             'DTSTART:'.$booking->starts_at->utc()->format('Ymd\THis\Z'),
             'DTEND:'.$booking->ends_at->utc()->format('Ymd\THis\Z'),
-            'SUMMARY:'.$this->escape($booking->product_name),
+            'SUMMARY:'.$this->escape($booking->calendarTitle()),
             'DESCRIPTION:'.$this->escape($this->description($booking)),
             'LOCATION:'.$this->escape((string) $booking->product?->location_name),
             'END:VEVENT',

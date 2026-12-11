@@ -17,7 +17,7 @@ class BookingCalendarLinks
     {
         return 'https://calendar.google.com/calendar/render?'.http_build_query([
             'action' => 'TEMPLATE',
-            'text' => $booking->product_name,
+            'text' => $booking->calendarTitle(),
             'dates' => $booking->starts_at->utc()->format('Ymd\THis\Z')
                 .'/'.$booking->ends_at->utc()->format('Ymd\THis\Z'),
             'details' => $this->description($booking),
@@ -30,7 +30,7 @@ class BookingCalendarLinks
         return 'https://outlook.live.com/calendar/0/deeplink/compose?'.http_build_query([
             'path' => '/calendar/action/compose',
             'rru' => 'addevent',
-            'subject' => $booking->product_name,
+            'subject' => $booking->calendarTitle(),
             'startdt' => $booking->starts_at->utc()->format('Y-m-d\TH:i:s\Z'),
             'enddt' => $booking->ends_at->utc()->format('Y-m-d\TH:i:s\Z'),
             'body' => $this->description($booking),
