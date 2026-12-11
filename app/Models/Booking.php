@@ -187,6 +187,21 @@ class Booking extends Model
     }
 
     /**
+     * Title of the event created in the client's and the photographer's
+     * calendars.
+     *
+     * The product name alone ("Polaroids") repeats for every client and forces
+     * the photographer to rename each event by hand, so the customer name is
+     * appended. The separator is a plain hyphen to match `photoshootName()`.
+     */
+    public function calendarTitle(): string
+    {
+        $customer = trim((string) $this->customer_name);
+
+        return $customer === '' ? $this->product_name : $this->product_name.' - '.$customer;
+    }
+
+    /**
      * Link to this booking in the agenda.
      *
      * The agenda opens the detail panel (`?booking=`) instead of the plain

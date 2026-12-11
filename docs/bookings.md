@@ -105,6 +105,14 @@ so it is shown and copied exactly as the photographer typed it.
 - A payment link with a date creates a `Booking` with `source = payment_link`, so it appears in this agenda and blocks the slot.
 - The shared "require phone" option is edited from this page or Payment settings.
 
+## Calendar events
+
+The confirmation email offers Google, Outlook and iCloud buttons plus an
+attached `.ics`. All three use `Booking::calendarTitle()` as the event title
+(`product - customer`), so a photographer with several bookings of the same
+product does not have to rename each event by hand. When the customer name is
+empty the title falls back to the product alone.
+
 ## Rescheduling
 
 Only the photographer can move a booking. There is no public reschedule link
