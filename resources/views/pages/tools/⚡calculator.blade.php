@@ -938,7 +938,7 @@ new class extends Component
                 </div>
 
                 <div
-                    class="mt-6"
+                    class="mt-6 grid gap-2"
                     x-data="{
                         copied: false,
                         copyFailed: false,
@@ -1013,9 +1013,7 @@ new class extends Component
                             {{ __('Copy summary') }}
                         </span>
                     </x-ts-button>
-                </div>
 
-                <div class="mt-4 grid gap-2">
                     <x-ts-button
                         :href="route('invoices.create', ['calculator' => 1])"
                         variant="primary"
