@@ -578,6 +578,33 @@ function createUploader() {
         },
 
         /**
+         * `sign` only returns a pre-signed URL, so repeating it is safe. The
+         * server retries database deadlocks, but a burst can exhaust them;
+         * a transient 5xx must not mark the file as failed.
+         */
+        async signWithRetry(entry, payload, attempts = 3) {
+            let result;
+
+            for (let attempt = 1; attempt <= attempts; attempt++) {
+                result = await this.send(entry, {
+                    url: this.url('sign', entry.galleryId),
+                    body: JSON.stringify(payload),
+                    json: true,
+                });
+
+                const retryable = result.networkError === true || result.status >= 500;
+
+                if (result.aborted || ! retryable || attempt === attempts) {
+                    return result;
+                }
+
+                await new Promise((resolve) => window.setTimeout(resolve, 300 * 2 ** (attempt - 1)));
+            }
+
+            return result;
+        },
+
+        /**
          * Production uploads go straight from the browser to S3, like the old
          * Livewire uploader: sign -> PUT to the bucket -> register the file.
          * The bytes never pass through PHP, so big videos are not limited by
@@ -585,10 +612,10 @@ function createUploader() {
          * uploads are not on S3 (local dev), the file is POSTed instead.
          */
         async sendDirect(entry, file, action) {
-            const signed = await this.send(entry, {
-                url: this.url('sign', entry.galleryId),
-                body: JSON.stringify({ name: entry.name, size: file.size, action }),
-                json: true,
+            const signed = await this.signWithRetry(entry, {
+                name: entry.name,
+                size: file.size,
+                action,
             });
 
             if (signed.aborted || signed.networkError || signed.status < 200 || signed.status >= 300) {

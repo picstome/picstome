@@ -437,3 +437,19 @@ describe('direct S3 uploads', function () {
             ->assertForbidden();
     });
 });
+
+it('still throttles upload signing per user', function () {
+    $gallery = Gallery::factory()->for($this->team)->create();
+
+    // `throttle:300,1` hashes the authenticated user id into the limiter key.
+    $key = sha1((string) $this->user->getAuthIdentifier());
+
+    for ($hit = 0; $hit < 300; $hit++) {
+        RateLimiter::hit($key, 60);
+    }
+
+    $this->actingAs($this->user)->postJson(
+        route('galleries.uploads.sign', $gallery),
+        ['name' => 'clip.mp4', 'size' => 100],
+    )->assertStatus(429);
+});
