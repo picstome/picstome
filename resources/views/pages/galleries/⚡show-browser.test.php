@@ -477,6 +477,115 @@ it('retries every failed upload from the dock', function () {
     $page->assertNoJavascriptErrors();
 })->group('browser');
 
+it('retries the sign request after a transient server error', function () {
+    Storage::fake('s3');
+
+    $gallery = Gallery::factory()->for($this->team)->create();
+
+    $this->actingAs($this->user);
+
+    $page = visit('/galleries/'.$gallery->id);
+
+    waitForAlpineRoot($page, '[x-data="galleryDrop"]');
+
+    // The real check request fails because the gallery does not exist, so the
+    // dock can offer "Retry all" for the batch.
+    $page->script(<<<'JS'
+        const canvas = document.createElement('canvas');
+        canvas.width = 4;
+        canvas.height = 4;
+
+        const context = canvas.getContext('2d');
+        context.fillStyle = '#c00';
+        context.fillRect(0, 0, 4, 4);
+
+        canvas.toBlob((blob) => {
+            window.PicstomeUploads.enqueue(
+                [new File([blob], 'one.jpg', { type: 'image/jpeg' })],
+                { galleryId: '999999999', galleryName: 'Missing' },
+            );
+        }, 'image/jpeg');
+    JS);
+
+    $retryable = waitForBrowserValue($page, <<<'JS'
+        return window.PicstomeUploads.retryableCount === 1 ? 1 : null;
+    JS, 15000);
+
+    expect($retryable)->toBe(1);
+
+    // A 500 on the first sign is what a transient database deadlock produced
+    // in production. The uploader must retry it instead of failing the file.
+    $page->script(<<<'JS'
+        (() => {
+            window.__signCalls = 0;
+
+            window.XMLHttpRequest = class {
+                constructor() {
+                    this.upload = { addEventListener() {} };
+                    this.listeners = {};
+                    this.status = 0;
+                    this.responseText = '';
+                    this.url = '';
+                }
+
+                open(method, url) {
+                    this.url = String(url);
+                }
+
+                setRequestHeader() {}
+
+                getResponseHeader() {
+                    return null;
+                }
+
+                addEventListener(type, callback) {
+                    (this.listeners[type] ||= []).push(callback);
+                }
+
+                abort() {}
+
+                send() {
+                    const sign = this.url.endsWith('/uploads/sign');
+
+                    window.setTimeout(() => {
+                        if (sign) {
+                            window.__signCalls++;
+                        }
+
+                        if (sign && window.__signCalls === 1) {
+                            this.status = 500;
+                            this.responseText = JSON.stringify({ message: 'Server Error' });
+                        } else {
+                            this.status = 200;
+                            this.responseText = JSON.stringify(
+                                sign ? { direct: false } : { photo_id: 1, status: 'processed' },
+                            );
+                        }
+
+                        (this.listeners.load || []).forEach((callback) => callback());
+                    }, 0);
+                }
+            };
+
+            return true;
+        })();
+    JS);
+
+    $page->click('@upload-dock-retry-all');
+
+    $completed = waitForBrowserValue($page, <<<'JS'
+        return window.__signCalls >= 2
+            && window.PicstomeUploads.entries.every((entry) => entry.photoId !== null)
+            && window.PicstomeUploads.retryableCount === 0
+            ? 1
+            : null;
+    JS, 15000);
+
+    expect($completed)->toBe(1);
+
+    $page->assertNoJavascriptErrors();
+})->group('browser');
+
 /**
  * A photo that already reached the server is only failed in processing. The
  * dock must not offer to send the same bytes again, or the user ends up with

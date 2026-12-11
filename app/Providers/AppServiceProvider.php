@@ -2,16 +2,21 @@
 
 namespace App\Providers;
 
+use App\Cache\RetryingDatabaseStore;
 use App\Http\Middleware\EnsureUserIsAdmin;
 use App\Listeners\ScheduledTaskEventSubscriber;
 use App\Models\Subscription;
 use App\Models\Team;
 use App\Services\QueueMonitorService;
+use Illuminate\Cache\Repository;
+use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Events\Looping;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\ServiceProvider;
@@ -34,6 +39,32 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Rate limiting writes every throttled hit to the database cache, and
+        // bursts of parallel uploads deadlock those writes (MySQL 1213). The
+        // retrying store absorbs the transient error instead of failing the
+        // request; the configuration below mirrors Laravel's database driver.
+        Cache::extend('database', function ($app, array $config) {
+            $store = (new RetryingDatabaseStore(
+                $app['db']->connection($config['connection'] ?? null),
+                $config['table'],
+                $config['prefix'] ?? $app['config']['cache.prefix'],
+                $config['lock_table'] ?? 'cache_locks',
+                $config['lock_lottery'] ?? [2, 100],
+                $config['lock_timeout'] ?? 86400,
+                $app['config']['cache.serializable_classes'] ?? null,
+            ))->setLockConnection(
+                $app['db']->connection($config['lock_connection'] ?? $config['connection'] ?? null),
+            );
+
+            $repository = new Repository($store, Arr::only($config, ['store']));
+
+            if (($config['events'] ?? true) && $app->bound(Dispatcher::class)) {
+                $repository->setEventDispatcher($app[Dispatcher::class]);
+            }
+
+            return $repository;
+        });
+
         // Admin translation edits live in storage and are appended after
         // lang/, so they override the repository files at runtime.
         app('translation.loader')->addPath(config('translation_overrides.path'));
