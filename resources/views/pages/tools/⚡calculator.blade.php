@@ -324,7 +324,7 @@ new class extends Component
                 variant="outline"
                 square
                 icon="arrow-path"
-                class="btn-outline-brand"
+                class="btn-outline-brand rounded-lg"
                 :tooltip="__('Reset to defaults')"
                 :aria-label="__('Reset to defaults')"
             />
@@ -1020,7 +1020,7 @@ new class extends Component
                         :href="route('invoices.create', ['calculator' => 1])"
                         variant="primary"
                         icon="document-text"
-                        class="w-full"
+                        class="btn-coral w-full"
                         wire:navigate
                     >
                         {{ __('Create invoice') }}
