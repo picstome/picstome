@@ -222,7 +222,8 @@ it('links to create an invoice and a payment link from the recommendation', func
         ->assertSee('Create invoice')
         ->assertSee('Create payment link')
         ->assertSee(route('invoices.create', ['calculator' => 1]), false)
-        ->assertSee(route('payments', ['calculator' => 1]), false);
+        ->assertSee(route('payments', ['calculator' => 1]), false)
+        ->assertSee(route('branding.payments'), false);
 });
 
 it('adds session expenses and session time', function () {
