@@ -308,7 +308,27 @@ new class extends Component
         :subtitle="__('Price your sessions with your costs, time and taxes.')"
         class="mb-6"
     >
-        <x-ts-badge icon="banknotes" color="zinc">{{ __('Currency') }}: {{ $this->currency }}</x-ts-badge>
+        <x-ts-button
+            :href="route('branding.payments')"
+            variant="outline"
+            icon="banknotes"
+            class="btn-outline-brand"
+            wire:navigate
+            :tooltip="__('Change currency')"
+        >
+            {{ __('Currency') }}: {{ $this->currency }}
+        </x-ts-button>
+
+        <x-ts-modal-trigger name="reset-calculator">
+            <x-ts-button
+                variant="outline"
+                square
+                icon="arrow-path"
+                class="btn-outline-brand"
+                :tooltip="__('Reset to defaults')"
+                :aria-label="__('Reset to defaults')"
+            />
+        </x-ts-modal-trigger>
     </x-page-header>
 
     @if (! $this->guideDismissed)
@@ -918,7 +938,7 @@ new class extends Component
                 </div>
 
                 <div
-                    class="mt-6 flex items-center gap-2"
+                    class="mt-6"
                     x-data="{
                         copied: false,
                         copyFailed: false,
@@ -986,29 +1006,19 @@ new class extends Component
                     <x-ts-button
                         variant="primary"
                         icon="clipboard-document"
-                        class="flex-1"
+                        class="w-full"
                         x-on:click="copy($refs.summary.textContent)"
                     >
                         <span x-text="copied ? copiedLabel : copyFailed ? failedLabel : copyLabel">
                             {{ __('Copy summary') }}
                         </span>
                     </x-ts-button>
-
-                    <x-ts-modal-trigger name="reset-calculator">
-                        <x-ts-button
-                            variant="subtle"
-                            square
-                            icon="arrow-path"
-                            :tooltip="__('Reset to defaults')"
-                            :aria-label="__('Reset to defaults')"
-                        />
-                    </x-ts-modal-trigger>
                 </div>
 
                 <div class="mt-4 grid gap-2">
                     <x-ts-button
                         :href="route('invoices.create', ['calculator' => 1])"
-                        variant="outline"
+                        variant="primary"
                         icon="document-text"
                         class="w-full"
                         wire:navigate
@@ -1018,9 +1028,9 @@ new class extends Component
 
                     <x-ts-button
                         :href="route('payments', ['calculator' => 1])"
-                        variant="outline"
+                        variant="primary"
                         icon="credit-card"
-                        class="w-full"
+                        class="btn-ink w-full"
                         wire:navigate
                     >
                         {{ __('Create payment link') }}
