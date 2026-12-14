@@ -286,6 +286,31 @@ html.app-rail-ready .app-rail {
 }
 
 /*
+ * TallStackUI 4.7.1 double-encoded the arbitrary-variant utilities that size
+ * dropdown icons ([[data-tsui-dropdown-size='md']_&]:h-5), fixed in 4.9.0.
+ * If a stale compiled view still emits the escaped class names, Tailwind
+ * cannot match them and the SVG falls back to its intrinsic size. Keep a
+ * components-layer fallback so menu icons stay sized either way; the real
+ * utilities still win once the class reaches the browser correctly.
+ */
+@layer components {
+    [data-tsui-dropdown-size] svg[data-slot='icon'] {
+        width: 1.25rem;
+        height: 1.25rem;
+    }
+
+    [data-tsui-dropdown-size='xs'] svg[data-slot='icon'] {
+        width: 0.875rem;
+        height: 0.875rem;
+    }
+
+    [data-tsui-dropdown-size='sm'] svg[data-slot='icon'] {
+        width: 1rem;
+        height: 1rem;
+    }
+}
+
+/*
  * Trix's toolbar is a fixed row of buttons; on narrow screens it must scroll
  * inside its own box instead of widening the page. The editor itself also
  * breaks long words so a pasted URL cannot create a horizontal scroll.
