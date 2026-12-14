@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "4ec682a2270835ff1426a443c7cf0492",
+    "content-hash": "6547cdad81b0f57b818204ad4d34dff1",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -8229,16 +8229,16 @@
         },
         {
             "name": "tallstackui/tallstackui",
-            "version": "v4.7.1",
+            "version": "v4.9.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/tallstackui/tallstackui.git",
-                "reference": "2337d03c2e712235cdb82a3996db65708ebd540a"
+                "reference": "6a96adaab7bd6a5d68acc77c37a438a412b1c890"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/tallstackui/tallstackui/zipball/2337d03c2e712235cdb82a3996db65708ebd540a",
-                "reference": "2337d03c2e712235cdb82a3996db65708ebd540a",
+                "url": "https://api.github.com/repos/tallstackui/tallstackui/zipball/6a96adaab7bd6a5d68acc77c37a438a412b1c890",
+                "reference": "6a96adaab7bd6a5d68acc77c37a438a412b1c890",
                 "shasum": ""
             },
             "require": {
@@ -8297,7 +8297,7 @@
             "description": "TallStackUI is a powerful suite of Blade components that elevate your workflow of Livewire applications.",
             "support": {
                 "issues": "https://github.com/tallstackui/tallstackui/issues",
-                "source": "https://github.com/tallstackui/tallstackui/tree/v4.7.1"
+                "source": "https://github.com/tallstackui/tallstackui/tree/v4.9.0"
             },
             "funding": [
                 {
@@ -8305,8 +8305,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-10-26T15:36:34+00:00",
-            "published-time": "2026-10-26T15:36:53+00:00"
+            "time": "2026-11-27T20:10:49+00:00",
+            "published-time": "2026-11-27T20:12:51+00:00"
         },
         {
             "name": "tijsverkoyen/css-to-inline-styles",

@@ -20,7 +20,7 @@
         "spatie/image": "^3.8",
         "spatie/temporary-directory": "^2.3",
         "stevebauman/purify": "^6.3",
-        "tallstackui/tallstackui": "^4.0"
+        "tallstackui/tallstackui": "^4.9.0"
     },
     "require-dev": {
         "fakerphp/faker": "^1.23",
