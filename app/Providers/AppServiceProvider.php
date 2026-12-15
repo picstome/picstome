@@ -8,6 +8,7 @@ use App\Listeners\ScheduledTaskEventSubscriber;
 use App\Models\Subscription;
 use App\Models\Team;
 use App\Services\QueueMonitorService;
+use App\Support\NightwatchPolicy;
 use Illuminate\Cache\Repository;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Queue\Events\JobFailed;
@@ -21,6 +22,9 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Cashier\Cashier;
+use Laravel\Nightwatch\Facades\Nightwatch;
+use Laravel\Nightwatch\Records\Query as NightwatchQuery;
+use Laravel\Nightwatch\Records\Request as NightwatchRequest;
 use Livewire\Livewire;
 use TallStackUi\Facades\TallStackUi;
 
@@ -79,6 +83,24 @@ class AppServiceProvider extends ServiceProvider
         // Route middleware only runs on the initial page load. Persist the
         // admin guard so Livewire updates from admin screens stay protected.
         Livewire::addPersistentMiddleware([EnsureUserIsAdmin::class]);
+
+        // Keep the free Nightwatch event quota useful: cache/session/job-table
+        // queries are infrastructure noise, and bearer tokens carried in paths
+        // or Referer headers must never be stored in the dashboard.
+        Nightwatch::rejectQueries(
+            fn (NightwatchQuery $query): bool => NightwatchPolicy::shouldIgnoreQuery($query->sql),
+        );
+
+        Nightwatch::redactRequests(function (NightwatchRequest $request): void {
+            $request->url = NightwatchPolicy::redactUrl($request->url);
+
+            if ($request->headers->has('referer')) {
+                $request->headers->set(
+                    'referer',
+                    NightwatchPolicy::redactUrl((string) $request->headers->get('referer')),
+                );
+            }
+        });
 
         // Record the last execution of every scheduled task for the admin
         // queue manager. The subscriber is best-effort and never blocks the

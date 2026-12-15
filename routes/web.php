@@ -29,6 +29,7 @@ use Illuminate\Foundation\Auth\EmailVerificationRequest;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
+use Laravel\Nightwatch\Http\Middleware\Sample;
 
 Route::livewire('/@{handle}', 'pages::handle.show')->where('handle', '[a-zA-Z0-9_]+')->name('handle.show');
 
@@ -186,7 +187,7 @@ Route::post('/galleries/{gallery}/uploads/complete', [GalleryUploadController::c
     ->middleware(['auth', 'verified', 'throttle:300,1']);
 Route::get('/galleries/{gallery}/uploads/status', [GalleryUploadController::class, 'statuses'])
     ->name('galleries.uploads.status')
-    ->middleware(['auth', 'verified']);
+    ->middleware(['auth', 'verified', Sample::rate(0.01)]);
 
 Route::get('/galleries/{gallery}/download', GalleryDownloadController::class)
     ->name('galleries.download')
