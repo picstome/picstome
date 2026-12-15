@@ -25,8 +25,10 @@ The worker heartbeat is written to the shared cache by:
 
 `queue:listen` only reports while it is processing a job; production should use
 `queue:work` under supervisor/systemd for an accurate idle heartbeat. The cache
-store must be shared between the web and worker processes (`CACHE_STORE=database`
-in the example environment).
+store must be shared between the web and worker processes (production uses
+`CACHE_STORE=redis`; `CACHE_STORE=database` also works when both processes use
+the same database). Restart the workers and scheduler after changing the cache
+store so they pick up the new configuration.
 
 Deleting a gallery removes its rows in the request and queues the file deletion
 with `App\Jobs\DeletePhotoFiles`, so a running queue worker is required before

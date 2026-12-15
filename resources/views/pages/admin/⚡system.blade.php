@@ -2,6 +2,7 @@
 
 use App\Services\SystemInfoService;
 use App\Traits\FormatsFileSize;
+use Illuminate\Support\Carbon;
 use Livewire\Attributes\Computed;
 use Livewire\Component;
 use TallStackUi\Traits\Interactions;
@@ -20,7 +21,14 @@ new class extends Component
     {
         $this->ensureAdmin();
 
-        unset($this->application, $this->runtime, $this->server, $this->git);
+        unset(
+            $this->application,
+            $this->runtime,
+            $this->server,
+            $this->git,
+            $this->redisStats,
+            $this->databaseStats,
+        );
 
         $this->toast()->success(__('System info refreshed.'))->send();
     }
@@ -82,6 +90,42 @@ new class extends Component
         return app(SystemInfoService::class)->git();
     }
 
+    /**
+     * @return array{
+     *     in_use: bool,
+     *     connected: bool,
+     *     version: ?string,
+     *     memory_used: ?int,
+     *     memory_max: ?int,
+     *     memory_policy: ?string,
+     *     aof_enabled: ?bool,
+     *     append_fsync: ?string,
+     *     last_save_at: ?int,
+     *     cache_keys: ?int,
+     *     cache_database: ?int,
+     *     active_locks: ?int
+     * }
+     */
+    #[Computed]
+    public function redisStats(): array
+    {
+        return app(SystemInfoService::class)->redisStats();
+    }
+
+    /**
+     * @return array{
+     *     driver: string,
+     *     size_bytes: ?int,
+     *     connections: ?int,
+     *     max_connections: ?int
+     * }
+     */
+    #[Computed]
+    public function databaseStats(): array
+    {
+        return app(SystemInfoService::class)->databaseStats();
+    }
+
     #[Computed]
     public function uptimeLabel(): string
     {
@@ -136,10 +180,7 @@ new class extends Component
             return __('Unknown');
         }
 
-        return __(':used of :total', [
-            'used' => $this->formatFileSize($used),
-            'total' => $this->formatFileSize($total),
-        ]);
+        return $this->formatFileSizePair($used, $total);
     }
 
     #[Computed]
@@ -163,10 +204,7 @@ new class extends Component
             return __('Unknown');
         }
 
-        return __(':used of :total', [
-            'used' => $this->formatFileSize((int) $used),
-            'total' => $this->formatFileSize((int) $total),
-        ]);
+        return $this->formatFileSizePair((int) $used, (int) $total);
     }
 
     #[Computed]
@@ -193,6 +231,164 @@ new class extends Component
         return $this->application['environment'].($this->application['debug'] ? ' · '.__('debug') : '');
     }
 
+    #[Computed]
+    public function redisStatusLabel(): string
+    {
+        $stats = $this->redisStats;
+
+        if (! $stats['in_use']) {
+            return __('Not in use');
+        }
+
+        return $stats['connected'] ? __('Connected') : __('Unavailable');
+    }
+
+    #[Computed]
+    public function redisStatusHint(): ?string
+    {
+        $stats = $this->redisStats;
+
+        if (! $stats['connected'] || $stats['version'] === null) {
+            return null;
+        }
+
+        return __('Redis :version', ['version' => $stats['version']]);
+    }
+
+    #[Computed]
+    public function redisMemoryLabel(): string
+    {
+        $stats = $this->redisStats;
+
+        if (! $stats['connected'] || $stats['memory_used'] === null) {
+            return __('Unknown');
+        }
+
+        return $this->formatFileSize($stats['memory_used']);
+    }
+
+    #[Computed]
+    public function redisMemoryHint(): ?string
+    {
+        $stats = $this->redisStats;
+
+        if (! $stats['connected']) {
+            return null;
+        }
+
+        $parts = [];
+
+        if ($stats['memory_max'] !== null && $stats['memory_max'] > 0) {
+            $parts[] = __('of :total', ['total' => $this->formatFileSize($stats['memory_max'])]);
+        } else {
+            $parts[] = __('No limit');
+        }
+
+        if ($stats['memory_policy'] !== null) {
+            $parts[] = $stats['memory_policy'];
+        }
+
+        return implode(' · ', $parts);
+    }
+
+    #[Computed]
+    public function redisPersistenceLabel(): string
+    {
+        $stats = $this->redisStats;
+
+        if (! $stats['connected']) {
+            return __('Unknown');
+        }
+
+        if ($stats['aof_enabled'] === true) {
+            return $stats['append_fsync'] !== null
+                ? __('AOF · :mode', ['mode' => $stats['append_fsync']])
+                : 'AOF';
+        }
+
+        return ($stats['last_save_at'] ?? 0) > 0 ? 'RDB' : __('Off');
+    }
+
+    #[Computed]
+    public function redisPersistenceHint(): ?string
+    {
+        $stats = $this->redisStats;
+
+        if (! $stats['connected'] || $stats['last_save_at'] === null || $stats['last_save_at'] <= 0) {
+            return null;
+        }
+
+        return __('Last save :time', [
+            'time' => Carbon::createFromTimestamp($stats['last_save_at'])
+                ->locale(app()->getLocale())
+                ->diffForHumans(),
+        ]);
+    }
+
+    #[Computed]
+    public function redisCacheKeysLabel(): string
+    {
+        $stats = $this->redisStats;
+
+        if (! $stats['connected'] || $stats['cache_keys'] === null) {
+            return __('Unknown');
+        }
+
+        return number_format($stats['cache_keys']);
+    }
+
+    #[Computed]
+    public function redisCacheKeysHint(): ?string
+    {
+        $stats = $this->redisStats;
+
+        if (! $stats['connected'] || $stats['cache_keys'] === null || $stats['cache_database'] === null) {
+            return null;
+        }
+
+        return __('Redis DB :database', ['database' => $stats['cache_database']]);
+    }
+
+    #[Computed]
+    public function redisLocksLabel(): string
+    {
+        $stats = $this->redisStats;
+
+        if (! $stats['connected'] || $stats['active_locks'] === null) {
+            return __('Unknown');
+        }
+
+        return number_format($stats['active_locks']);
+    }
+
+    #[Computed]
+    public function databaseSizeLabel(): string
+    {
+        $stats = $this->databaseStats;
+
+        if ($stats['size_bytes'] === null) {
+            return __('Unknown');
+        }
+
+        return $this->formatFileSize($stats['size_bytes']);
+    }
+
+    #[Computed]
+    public function databaseConnectionsLabel(): string
+    {
+        $stats = $this->databaseStats;
+
+        if ($stats['connections'] === null) {
+            return __('Unknown');
+        }
+
+        if ($stats['max_connections'] === null) {
+            return number_format($stats['connections']);
+        }
+
+        return number_format($stats['connections']).' / '.number_format($stats['max_connections']);
+    }
+
     private function ensureAdmin(): void
     {
         abort_unless(auth()->user()?->is_admin, 403);
@@ -207,6 +403,135 @@ new class extends Component
     >
 
     </x-page-header>
+
+    <section class="mt-8" aria-labelledby="server-heading">
+        <div class="mb-4 flex items-center gap-2">
+            <x-icon name="server" class="text-brand-coral size-5" />
+
+            <x-ts-heading
+                id="server-heading"
+                size="lg"
+                class="text-brand-green dark:text-brand-cream font-semibold"
+            >
+                {{ __('Server') }}
+            </x-ts-heading>
+        </div>
+
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <x-stat-card
+                :label="__('Uptime')"
+                :value="$this->uptimeLabel"
+                :hint="$this->server['os']"
+                data-test="uptime-card"
+            />
+
+            <x-stat-card
+                :label="__('Load average')"
+                :value="$this->loadLabel"
+                :hint="__(':count CPUs', ['count' => $this->cpuLabel])"
+                data-test="load-card"
+            />
+
+            <x-stat-card
+                :label="__('Memory')"
+                :value="$this->memoryLabel"
+                :hint="$this->memoryPercent !== null
+                    ? __(':percent% used', ['percent' => $this->memoryPercent])
+                    : __('Unknown')"
+                data-test="memory-card"
+            />
+
+            <x-stat-card
+                :label="__('Disk')"
+                :value="$this->diskLabel"
+                :hint="$this->diskPercent !== null
+                    ? __(':percent% used · storage disk', ['percent' => $this->diskPercent])
+                    : __('Unknown')"
+                data-test="disk-card"
+            />
+        </div>
+    </section>
+
+    <section class="mt-8" aria-labelledby="data-services-heading">
+        <div class="mb-4 flex items-center gap-2">
+            <x-icon name="circle-stack" class="text-brand-coral size-5" />
+
+            <x-ts-heading
+                id="data-services-heading"
+                size="lg"
+                class="text-brand-green dark:text-brand-cream font-semibold"
+            >
+                {{ __('Database & Redis') }}
+            </x-ts-heading>
+        </div>
+
+        <x-ts-card class="overflow-hidden p-0!" data-test="data-services-card">
+            <div class="divide-brand-green/10 dark:divide-white/10 grid divide-y lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+                <x-stat-group
+                    :title="__('Redis')"
+                    :description="__('Cache, locks and sessions')"
+                    icon="server-stack"
+                    tone="coral"
+                >
+                    <x-stat-row
+                        :label="__('Status')"
+                        :value="$this->redisStatusLabel"
+                        :hint="$this->redisStatusHint"
+                        data-test="redis-status-row"
+                    />
+
+                    <x-stat-row
+                        :label="__('Memory')"
+                        :value="$this->redisMemoryLabel"
+                        :hint="$this->redisMemoryHint"
+                        data-test="redis-memory-row"
+                    />
+
+                    <x-stat-row
+                        :label="__('Persistence')"
+                        :value="$this->redisPersistenceLabel"
+                        :hint="$this->redisPersistenceHint"
+                        data-test="redis-persistence-row"
+                    />
+
+                    <x-stat-row
+                        :label="__('Cache keys')"
+                        :value="$this->redisCacheKeysLabel"
+                        :hint="$this->redisCacheKeysHint"
+                        data-test="redis-cache-keys-row"
+                    />
+
+                    <x-stat-row
+                        :label="__('Active locks')"
+                        :value="$this->redisLocksLabel"
+                        :hint="__('FTP, galleries, jobs and scheduler')"
+                        data-test="redis-locks-row"
+                    />
+                </x-stat-group>
+
+                <x-stat-group
+                    :title="__('Database')"
+                    :description="__('Tables size and connection pool')"
+                    icon="circle-stack"
+                    tone="sage"
+                >
+                    <x-stat-row
+                        :label="__('Database size')"
+                        :value="$this->databaseSizeLabel"
+                        :hint="$this->databaseStats['size_bytes'] !== null ? __('Data + indexes') : null"
+                        data-test="database-size-row"
+                    />
+
+                    <x-stat-row
+                        :label="__('Connections')"
+                        :value="$this->databaseConnectionsLabel"
+                        :hint="$this->databaseStats['connections'] !== null ? __('Active / limit') : null"
+                        data-test="database-connections-row"
+                    />
+                </x-stat-group>
+            </div>
+        </x-ts-card>
+    </section>
 
     <section class="mt-8" aria-labelledby="deployment-heading">
         <div class="mb-4 flex items-center gap-2">
@@ -289,53 +614,5 @@ new class extends Component
                 </x-stat-group>
             </div>
         </x-ts-card>
-    </section>
-
-    <section class="mt-8" aria-labelledby="server-heading">
-        <div class="mb-4 flex items-center gap-2">
-            <x-icon name="server" class="text-brand-coral size-5" />
-
-            <x-ts-heading
-                id="server-heading"
-                size="lg"
-                class="text-brand-green dark:text-brand-cream font-semibold"
-            >
-                {{ __('Server') }}
-            </x-ts-heading>
-        </div>
-
-        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <x-stat-card
-                :label="__('Uptime')"
-                :value="$this->uptimeLabel"
-                :hint="$this->server['os']"
-                data-test="uptime-card"
-            />
-
-            <x-stat-card
-                :label="__('Load average')"
-                :value="$this->loadLabel"
-                :hint="__(':count CPUs', ['count' => $this->cpuLabel])"
-                data-test="load-card"
-            />
-
-            <x-stat-card
-                :label="__('Memory')"
-                :value="$this->memoryLabel"
-                :hint="$this->memoryPercent !== null
-                    ? __(':percent% used', ['percent' => $this->memoryPercent])
-                    : __('Unknown')"
-                data-test="memory-card"
-            />
-
-            <x-stat-card
-                :label="__('Disk')"
-                :value="$this->diskLabel"
-                :hint="$this->diskPercent !== null
-                    ? __(':percent% used · storage disk', ['percent' => $this->diskPercent])
-                    : __('Unknown')"
-                data-test="disk-card"
-            />
-        </div>
     </section>
 </div>

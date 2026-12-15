@@ -17,4 +17,19 @@ trait FormatsFileSize
 
         return $size.' '.$units[$unitIndex];
     }
+
+    public function formatFileSizePair(int $used, int $total, int $precision = 2): string
+    {
+        $usedFormatted = $this->formatFileSize($used, $precision);
+        $totalFormatted = $this->formatFileSize($total, $precision);
+
+        [$usedValue, $usedUnit] = explode(' ', $usedFormatted, 2);
+        [$totalValue, $totalUnit] = explode(' ', $totalFormatted, 2);
+
+        if ($usedUnit === $totalUnit) {
+            return $usedValue.'/'.$totalValue.' '.$totalUnit;
+        }
+
+        return $usedFormatted.'/'.$totalFormatted;
+    }
 }
