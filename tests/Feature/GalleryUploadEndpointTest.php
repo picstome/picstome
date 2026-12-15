@@ -7,6 +7,7 @@ use App\Models\PhotoVersion;
 use App\Models\User;
 use App\Services\GalleryUploadService;
 use App\Support\PendingDirectUpload;
+use GuzzleHttp\Psr7\Utils;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Event;
@@ -351,6 +352,51 @@ describe('direct S3 uploads', function () {
             ->and(FileUploadConfiguration::storage()->files(FileUploadConfiguration::path()))->toBe([]);
 
         Event::assertDispatched(PhotoAdded::class);
+    });
+
+    it('verifies the stored S3 object with one HEAD and skips deleting the moved temp key', function () {
+        $video = "\x00\x00\x00\x18ftypmp42".str_repeat('video-bytes-', 100);
+
+        $fake = fakeAwsS3Disk('tmp-for-tests', function ($command) use ($video) {
+            return match ($command->getName()) {
+                'HeadObject' => ['ContentLength' => strlen($video)],
+                'GetObject' => ['Body' => Utils::streamFor($video)],
+                'GetObjectAcl' => ['Grants' => [[
+                    'Grantee' => [
+                        'Type' => 'Group',
+                        'URI' => 'http://acs.amazonaws.com/groups/global/AllUsers',
+                    ],
+                    'Permission' => 'READ',
+                ]]],
+                default => [],
+            };
+        });
+
+        // Livewire fakes its temporary disk as `tmp-for-tests` during tests.
+        // Point both disks at the same S3-backed adapter so the real
+        // move-within-S3 path (and its final HEAD verification) is exercised.
+        Storage::set('s3', Storage::disk('tmp-for-tests'));
+        config(['filesystems.disks.tmp-for-tests.driver' => 's3']);
+
+        $hashName = TemporaryUploadedFile::generateHashNameWithOriginalNameEmbedded(new PendingDirectUpload('clip.mp4'));
+        $tempKey = FileUploadConfiguration::path($hashName);
+        $signedPath = TemporaryUploadedFile::signPath($hashName);
+
+        $gallery = Gallery::factory()->for($this->team)->create();
+
+        $this->actingAs($this->user)->postJson(
+            route('galleries.uploads.complete', $gallery),
+            ['path' => $signedPath],
+        )->assertOk();
+
+        $photo = $gallery->photos()->sole();
+        $commands = collect($fake->commands);
+
+        // Move deletes the temp object once; the controller must not issue a
+        // second DeleteObject for the already-moved key.
+        expect($commands->where('name', 'DeleteObject')->where('input.Key', $tempKey))->toHaveCount(1)
+            // verifyStoredPhoto must inspect the final object with a single HEAD.
+            ->and($commands->where('name', 'HeadObject')->where('input.Key', $photo->path))->toHaveCount(1);
     });
 
     it('rejects a temporary object whose reported size does not match the stored bytes', function () {

@@ -130,26 +130,38 @@ class GalleryUploadController extends Controller
             return response()->json(['message' => __('The file could not be uploaded. Please try again.')], 422);
         }
 
-        $response = $this->storeFile(
-            $gallery,
-            $file,
-            (string) $request->input('action', GalleryUploadService::ACTION_VERSION),
-            $uploads,
-        );
+        $stored = false;
 
-        // On S3 a stored file was already moved out of the temporary area;
-        // anything left (a rejected or skipped file) is deleted now instead of
-        // waiting for the tmp cleanup. Deleting a missing object is a no-op.
-        $file->delete();
+        try {
+            $response = $this->storeFile(
+                $gallery,
+                $file,
+                (string) $request->input('action', GalleryUploadService::ACTION_VERSION),
+                $uploads,
+                $stored,
+            );
+        } finally {
+            // A stored S3 file was already moved out of the temporary area by
+            // storeUploadedPhoto()/replaceStoredPhoto(), so deleting it again
+            // would only add an extra DeleteObject call. Anything left (a
+            // rejected, skipped or failed upload) is cleaned up here.
+            if (! $stored || ! Gallery::temporaryUploadMovesWithinS3($file)) {
+                $file->delete();
+            }
+        }
 
         return $response;
     }
 
+    /**
+     * @param  bool  $stored  Set to true when the upload was moved into storage.
+     */
     protected function storeFile(
         Gallery $gallery,
         UploadedFile $file,
         string $action,
         GalleryUploadService $uploads,
+        bool &$stored = false,
     ): JsonResponse {
         try {
             $photo = $uploads->store($gallery, $file, $action);
@@ -171,6 +183,8 @@ class GalleryUploadController extends Controller
         if ($photo === null) {
             return response()->json(['skipped' => true]);
         }
+
+        $stored = true;
 
         return response()->json([
             'photo_id' => $photo->id,

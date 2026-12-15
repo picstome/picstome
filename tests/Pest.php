@@ -5,11 +5,19 @@ use App\Models\Invoice;
 use App\Models\InvoiceSetting;
 use App\Models\Team;
 use App\Services\InvoiceService;
+use Aws\CommandInterface;
+use Aws\Result;
+use Aws\S3\S3Client;
+use GuzzleHttp\Promise\Create as PromiseCreate;
+use Illuminate\Filesystem\AwsS3V3Adapter as LaravelAwsS3Adapter;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use League\Flysystem\AwsS3V3\AwsS3V3Adapter as FlysystemAwsS3Adapter;
+use League\Flysystem\Filesystem;
 use Livewire\Features\SupportTesting\Testable;
 use Pest\Browser\Api\PendingAwaitablePage;
 use Pest\Browser\Api\Webpage;
+use Psr\Http\Message\RequestInterface;
 use Tests\TestCase;
 
 /*
@@ -74,6 +82,65 @@ function fakeLocalDiskWithoutTemporaryUrls(): array
     ]));
 
     return ['disk' => $disk, 'root' => $root];
+}
+
+/**
+ * Replace a disk with a real S3-backed filesystem whose AWS SDK client is
+ * answered by `$responder`.
+ *
+ * `$responder` receives the AWS command and its input and should return an
+ * Aws\Result, a Throwable or an array payload for Aws\Result.
+ *
+ * @return object{commands: list<array{name: string, input: array<string, mixed>}>}
+ */
+function fakeAwsS3Disk(
+    string $disk,
+    callable $responder,
+    string $bucket = 'test-bucket',
+    string $root = '',
+): object {
+    $captured = new class
+    {
+        /** @var list<array{name: string, input: array<string, mixed>}> */
+        public array $commands = [];
+    };
+
+    $handler = function (CommandInterface $command, RequestInterface $request) use ($captured, $responder) {
+        $captured->commands[] = [
+            'name' => $command->getName(),
+            'input' => $command->toArray(),
+        ];
+
+        $result = $responder($command, $request);
+
+        if ($result instanceof Throwable) {
+            return PromiseCreate::rejectionFor($result);
+        }
+
+        if (is_array($result)) {
+            $result = new Result($result + ['@metadata' => ['statusCode' => 200]]);
+        }
+
+        return PromiseCreate::promiseFor($result);
+    };
+
+    $client = new S3Client([
+        'version' => 'latest',
+        'region' => 'us-east-1',
+        'credentials' => false,
+        'handler' => $handler,
+    ]);
+
+    $flysystemAdapter = new FlysystemAwsS3Adapter($client, $bucket, $root);
+    $flysystem = new Filesystem($flysystemAdapter);
+    $storage = new LaravelAwsS3Adapter($flysystem, $flysystemAdapter, [
+        'bucket' => $bucket,
+        'root' => $root,
+    ], $client);
+
+    Storage::set($disk, $storage);
+
+    return $captured;
 }
 
 /**

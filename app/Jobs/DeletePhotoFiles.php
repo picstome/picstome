@@ -4,9 +4,13 @@ namespace App\Jobs;
 
 use App\Models\Photo;
 use App\Models\PhotoVersion;
+use App\Support\S3Disk;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Filesystem\AwsS3V3Adapter;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use RuntimeException;
 
 /**
  * Removes a batch of photo files from storage.
@@ -61,6 +65,57 @@ class DeletePhotoFiles implements ShouldQueue
             return;
         }
 
-        Storage::disk($this->disk)->delete($paths);
+        $this->deletePaths($paths);
+    }
+
+    /**
+     * @param  list<string>  $paths
+     */
+    protected function deletePaths(array $paths): void
+    {
+        $disk = Storage::disk($this->disk);
+
+        if (! $disk instanceof AwsS3V3Adapter) {
+            $disk->delete($paths);
+
+            return;
+        }
+
+        $client = $disk->getClient();
+        $bucket = S3Disk::bucket($disk);
+        $errors = [];
+
+        foreach (array_chunk($paths, 1000) as $chunk) {
+            $objects = array_map(
+                fn (string $path): array => ['Key' => S3Disk::key($disk, $path)],
+                $chunk,
+            );
+
+            $result = $client->deleteObjects([
+                'Bucket' => $bucket,
+                'Delete' => [
+                    'Objects' => $objects,
+                    'Quiet' => true,
+                ],
+            ]);
+
+            foreach ($result['Errors'] ?? [] as $error) {
+                $errors[] = [
+                    'Key' => $error['Key'] ?? null,
+                    'Code' => $error['Code'] ?? null,
+                    'Message' => $error['Message'] ?? null,
+                ];
+            }
+        }
+
+        if ($errors !== []) {
+            Log::error('Some photo files could not be deleted from S3.', [
+                'disk' => $this->disk,
+                'bucket' => $bucket,
+                'errors' => $errors,
+            ]);
+
+            throw new RuntimeException('Could not delete '.count($errors).' photo file(s) from S3.');
+        }
     }
 }

@@ -12,6 +12,7 @@ use App\Notifications\SelectionLimitReached;
 use App\Services\GalleryArchiveService;
 use App\Services\PhotoIdentityService;
 use App\Services\StorageUsageService;
+use App\Support\S3Disk;
 use App\Traits\FormatsFileSize;
 use Carbon\CarbonInterface;
 use Database\Factories\GalleryFactory;
@@ -24,6 +25,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Filesystem\AwsS3V3Adapter;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -657,7 +659,19 @@ class Gallery extends Model
      */
     protected function temporaryUploadLivesOnS3(TemporaryUploadedFile $photo): bool
     {
-        if ($this->photoDisk() !== 's3') {
+        return $this->photoDisk() === 's3'
+            && static::temporaryUploadMovesWithinS3($photo);
+    }
+
+    /**
+     * Whether storing this temporary upload moves the object inside S3
+     * (CopyObject + DeleteObject) instead of copying bytes and leaving the
+     * temporary object behind. Callers use this to skip a redundant
+     * post-move delete of the temporary key.
+     */
+    public static function temporaryUploadMovesWithinS3(UploadedFile $photo): bool
+    {
+        if (! $photo instanceof TemporaryUploadedFile || config('picstome.disk', 's3') !== 's3') {
             return false;
         }
 
@@ -718,8 +732,17 @@ class Gallery extends Model
     protected function verifyStoredPhoto(string $path, int $sourceSize): void
     {
         try {
-            $exists = Storage::disk($this->photoDisk())->exists($path);
-            $storedSize = $exists ? (int) Storage::disk($this->photoDisk())->size($path) : 0;
+            $disk = Storage::disk($this->photoDisk());
+
+            if ($disk instanceof AwsS3V3Adapter) {
+                // One HEAD returns both existence and size; exists() + size()
+                // previously issued two separate HEAD requests.
+                $storedSize = S3Disk::headSize($disk, $path);
+                $exists = $storedSize !== null;
+            } else {
+                $exists = $disk->exists($path);
+                $storedSize = $exists ? (int) $disk->size($path) : null;
+            }
         } catch (Throwable $exception) {
             throw new \RuntimeException(
                 'Could not verify the uploaded photo in S3.',
@@ -732,7 +755,7 @@ class Gallery extends Model
             throw new \RuntimeException('The uploaded photo is missing from S3.');
         }
 
-        if ($sourceSize > 0 && $storedSize !== $sourceSize) {
+        if ($sourceSize > 0 && (int) $storedSize !== $sourceSize) {
             throw new \RuntimeException('The uploaded photo is incomplete in S3.');
         }
     }
