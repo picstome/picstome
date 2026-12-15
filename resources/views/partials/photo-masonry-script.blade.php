@@ -7,6 +7,21 @@
     shortest column, so loading another page never reflows photos that are
     already on screen.
 --}}
+/*
+ * Per-tile hover/heart state lives once in this Alpine component instead of
+ * repeating the same ~300-byte x-data block inline on every grid card.
+ */
+Alpine.data('photoTile', () => ({
+    showActions: ! window.matchMedia('(hover: hover)').matches,
+    heartPulse: false,
+    pulseHeart() {
+        this.heartPulse = true;
+        setTimeout(() => {
+            this.heartPulse = false;
+        }, 420);
+    },
+}));
+
 Alpine.data('photoMasonry', () => ({
     gap: 4,
     breakpoints: [0],

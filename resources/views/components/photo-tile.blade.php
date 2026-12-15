@@ -55,25 +55,19 @@
             'navigateFavorites' => $asFavorite ? true : null,
         ]),
     };
+
+    $ownerPointerAttributes = $isOwner
+        ? '@mouseenter="showActions = true" @mouseleave="showActions = false" x-on:favorite-toggled.window="if ($event.detail.id === '.$photo->id.') pulseHeart()"'
+        : '';
+    $sharedContextAttribute = $isShared ? '@contextmenu.prevent' : '';
+    $saveProtectedAttributes = $isSaveProtected ? 'draggable="false" data-save-protected' : '';
+    $priorityAttribute = $index === 0 ? 'fetchpriority="high"' : '';
 @endphp
 
 <div
     class="group relative mb-1 break-inside-avoid overflow-hidden bg-zinc-100 dark:bg-white/10"
-    x-data="{
-        showActions: ! window.matchMedia('(hover: hover)').matches,
-        heartPulse: false,
-        pulseHeart() {
-            this.heartPulse = true
-            setTimeout(() => {
-                this.heartPulse = false
-            }, 420)
-        },
-    }"
-    @if ($isOwner)
-        @mouseenter="showActions = true"
-        @mouseleave="showActions = false"
-        x-on:favorite-toggled.window="if ($event.detail.id === {{ $photo->id }}) pulseHeart()"
-    @endif
+    x-data="photoTile"
+    {!! $ownerPointerAttributes !!}
     data-photo-card
     data-photo-id="{{ $photo->id }}"
     wire:key="{{ $htmlId ?? 'photo-'.$photo->id }}"
@@ -107,10 +101,10 @@
                         srcset="{{ $photo->small_thumbnail_url }} 500w, {{ $photo->thumbnail_url }} 1000w"
                         sizes="{{ $imageSizes }}"
                         alt=""
-                        @if ($isShared) @contextmenu.prevent @endif
+                        {!! $sharedContextAttribute !!}
                         x-on:load="loaded = true"
                         x-on:error="errored = true; if ($el.src !== fallback) $el.src = fallback"
-                        @if ($isSaveProtected) draggable="false" data-save-protected @endif
+                        {!! $saveProtectedAttributes !!}
                         @class([
                             'block h-auto w-full bg-zinc-300 object-contain dark:bg-white/10',
                             'select-none [-webkit-touch-callout:none]' => $isSaveProtected,
@@ -120,7 +114,7 @@
                             'aspect-[3/4]': ! loaded || errored,
                         }"
                         loading="{{ $index < 8 ? 'eager' : 'lazy' }}"
-                        @if ($index === 0) fetchpriority="high" @endif
+                        {!! $priorityAttribute !!}
                         decoding="async"
                     />
                 @else

@@ -55,12 +55,15 @@
                     x-bind:class="hover >= {{ $star }} ? 'text-brand-star! scale-110' : ''"
                 />
             </button>
+        @elseif ($compact)
+            <span
+                class="rating-star {{ $filled ? 'rating-star-solid text-brand-star' : 'rating-star-outline text-zinc-300 dark:text-white/25' }} {{ $starSize }}"
+                aria-hidden="true"
+            ></span>
+        @elseif ($filled)
+            <x-icon name="star" solid class="{{ $starSize }} text-brand-star" />
         @else
-            @if ($filled)
-                <x-icon name="star" solid class="{{ $starSize }} text-brand-star" />
-            @else
-                <x-icon name="star" class="{{ $starSize }} text-zinc-300 dark:text-white/25" />
-            @endif
+            <x-icon name="star" class="{{ $starSize }} text-zinc-300 dark:text-white/25" />
         @endif
     @endforeach
 

@@ -109,7 +109,8 @@
                 </div>
             @endif
         </div>
-        <div x-show="$wire.activeTab === 'commented'" class="pt-1" data-gallery-panel>
+        @if ($activeTab === 'commented')
+            <div class="pt-1" data-gallery-panel>
                 <x-photo-masonry :photos="$this->commentedPhotos" :$gallery context="owner" html-id-prefix="commented" :as-commented="true" />
 
                 <x-auto-load-more
@@ -118,49 +119,52 @@
                     :has-more="$this->commentedIds->count() > $this->commentedPhotos->count()"
                 />
             </div>
-        @if ($this->totalArchived > 0)
-                <div x-show="$wire.activeTab === 'archived'" class="pt-1" data-gallery-panel>
-                    <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
-                        <x-ts-text class="text-sm">
-                            {{ __('Archived photos are hidden from clients and from the gallery download. You can restore them at any time.') }}
-                        </x-ts-text>
+        @endif
+        @if ($this->totalArchived > 0 && $activeTab === 'archived')
+            <div class="pt-1" data-gallery-panel>
+                <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+                    <x-ts-text class="text-sm">
+                        {{ __('Archived photos are hidden from clients and from the gallery download. You can restore them at any time.') }}
+                    </x-ts-text>
 
-                        <x-ts-button
-                            variant="danger"
-                            icon="trash"
-                            size="sm"
-                            wire:click="requestDeleteArchived"
-                            data-delete-archived
-                        >
-                            {{ __('Delete all archived photos') }}
-                        </x-ts-button>
-                    </div>
+                    <x-ts-button
+                        variant="danger"
+                        icon="trash"
+                        size="sm"
+                        wire:click="requestDeleteArchived"
+                        data-delete-archived
+                    >
+                        {{ __('Delete all archived photos') }}
+                    </x-ts-button>
+                </div>
 
-                    <x-photo-masonry :photos="$this->archivedPhotos" :$gallery context="owner" html-id-prefix="archived" :as-archived="true" />
+                <x-photo-masonry :photos="$this->archivedPhotos" :$gallery context="owner" html-id-prefix="archived" :as-archived="true" />
 
-                    <x-auto-load-more
-                        method="loadMore"
-                        :args="['archived']"
-                        :has-more="$this->totalArchived > $this->archivedPhotos->count()"
-                    />
-                </div>
-            @endif
-            @if ($this->syncEnabled)
-                <div x-show="$wire.activeTab === 'sync'" class="pt-1">
-                    <x-gallery-sync-panel :$gallery />
-                </div>
-            @endif
-            <div x-show="$wire.activeTab === 'download'" class="pt-1" data-gallery-panel>
-                    <livewire:gallery-download-panel
-                        :$gallery
-                        :count="$this->totalPhotos"
-                        :size="$this->formattedDownloadSize()"
-                        :images-count="$this->mediaCounts['images']"
-                        :videos-count="$this->mediaCounts['videos']"
-                        :pdfs-count="$this->mediaCounts['pdfs']"
-                        :key="'download-panel-'.$gallery->id"
-                    />
-                </div>
+                <x-auto-load-more
+                    method="loadMore"
+                    :args="['archived']"
+                    :has-more="$this->totalArchived > $this->archivedPhotos->count()"
+                />
+            </div>
+        @endif
+        @if ($this->syncEnabled && $activeTab === 'sync')
+            <div class="pt-1">
+                <x-gallery-sync-panel :$gallery />
+            </div>
+        @endif
+        @if ($activeTab === 'download')
+            <div class="pt-1" data-gallery-panel>
+                <livewire:gallery-download-panel
+                    :$gallery
+                    :count="$this->totalPhotos"
+                    :size="$this->formattedDownloadSize()"
+                    :images-count="$this->mediaCounts['images']"
+                    :videos-count="$this->mediaCounts['videos']"
+                    :pdfs-count="$this->mediaCounts['pdfs']"
+                    :key="'download-panel-'.$gallery->id"
+                />
+            </div>
+        @endif
     @else
         <div class="mt-14 flex flex-1 flex-col items-center justify-center pb-32">
             <x-icon name="photo" class="mb-6 size-12 text-zinc-500 dark:text-white/70" />

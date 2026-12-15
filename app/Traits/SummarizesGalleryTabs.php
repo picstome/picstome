@@ -9,6 +9,9 @@ namespace App\Traits;
  */
 trait SummarizesGalleryTabs
 {
+    /** Per-render memo; the tab badge calls totalComments() more than once. */
+    protected ?int $totalCommentsMemo = null;
+
     /**
      * Approximate ZIP size for the downloadable files. RAW files are excluded
      * and the processed JPEG is used when a RAW was retained.
@@ -29,6 +32,6 @@ trait SummarizesGalleryTabs
      */
     public function totalComments(): int
     {
-        return $this->gallery->commentsCount();
+        return $this->totalCommentsMemo ??= $this->gallery->commentsCount();
     }
 }

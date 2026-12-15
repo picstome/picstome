@@ -309,6 +309,12 @@ class Gallery extends Model
      */
     public function photosInOrder(Collection $ids): EloquentCollection
     {
+        // Empty tabs (for example Comments on a gallery without comments) must
+        // not run an empty `whereKey([])` query on every page render.
+        if ($ids->isEmpty()) {
+            return EloquentCollection::make();
+        }
+
         $photos = $this->photos()
             ->whereKey($ids)
             ->withCount('comments', 'versions')
