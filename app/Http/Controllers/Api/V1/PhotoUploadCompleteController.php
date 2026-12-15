@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Exceptions\GalleryUploadException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\CompletePhotoUploadRequest;
+use App\Models\Gallery;
 use App\Services\ExternalPhotoUploadService;
 use App\Services\GalleryUploadService;
 use App\Support\UploadContent;
@@ -62,6 +63,8 @@ class PhotoUploadCompleteController extends Controller
             return $this->apiError('upload_missing', __('The file could not be uploaded. Please try again.'), 422);
         }
 
+        $stored = false;
+
         try {
             // The original name was embedded in the signed key by `sign()`.
             $filename = $uploads->filename($file->getClientOriginalName());
@@ -94,15 +97,17 @@ class PhotoUploadCompleteController extends Controller
 
             try {
                 ['photo' => $photo, 'created' => $created] = $uploads->register($gallery, $file, $filename, $hash);
+                $stored = $created;
             } catch (Throwable $exception) {
                 return $uploads->failure($exception);
             }
         } finally {
-            // On S3 a stored file was already moved out of the temporary area;
-            // anything left (a rejected or skipped file) is deleted now instead
-            // of waiting for the tmp cleanup. Deleting a missing object is a
-            // no-op.
-            $file->delete();
+            // A newly registered S3 upload was already moved out of the
+            // temporary area; a rejected, duplicate or failed one still needs
+            // cleanup so it does not wait for the tmp sweep.
+            if (! $stored || ! Gallery::temporaryUploadMovesWithinS3($file)) {
+                $file->delete();
+            }
         }
 
         // Dimensions are filled in later by ProcessPhoto.

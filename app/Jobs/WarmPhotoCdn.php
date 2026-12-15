@@ -8,7 +8,9 @@ use App\Services\PhotoUrlService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Pool;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -56,50 +58,64 @@ class WarmPhotoCdn implements ShouldQueue
             PhotoUrlService::make($media)->thumbnail(),
         ])));
 
-        foreach ($urls as $url) {
-            $this->warm($url);
+        if ($urls !== []) {
+            $responses = Http::pool(function (Pool $pool) use ($urls): void {
+                foreach ($urls as $index => $url) {
+                    $pool->as((string) $index)
+                        ->timeout(max(1, (int) config('picstome.cdn_warming.timeout', 15)))
+                        ->withHeaders(['Accept' => 'image/webp,image/*,*/*'])
+                        ->retry(
+                            times: $this->tries,
+                            sleepMilliseconds: fn (int $attempt): int => $attempt * 250,
+                            when: fn (Throwable $exception): bool => $this->isTransient($exception),
+                            throw: false,
+                        )
+                        ->get($url);
+                }
+            });
+
+            foreach ($urls as $index => $url) {
+                $this->reportWarmResult($url, $responses[(string) $index] ?? null);
+            }
         }
 
         $this->markProcessed($media);
     }
 
     /**
-     * Warm a single URL, retrying transient CDN failures with a short backoff.
-     *
-     * Never throws: warming exists to save the first visitor a cold cache miss,
-     * so a failed variant must not keep the photo out of the gallery.
+     * Log a failed variant without throwing: warming exists to save the first
+     * visitor a cold cache miss, so a failed variant must not keep the photo
+     * out of the gallery.
      */
-    protected function warm(string $url): void
+    protected function reportWarmResult(string $url, mixed $result): void
     {
-        try {
-            Http::timeout(max(1, (int) config('picstome.cdn_warming.timeout', 15)))
-                ->withHeaders(['Accept' => 'image/webp,image/*,*/*'])
-                ->retry(
-                    times: $this->tries,
-                    sleepMilliseconds: fn (int $attempt): int => $attempt * 250,
-                    when: fn (Throwable $exception): bool => $this->isTransient($exception),
-                    throw: false,
-                )
-                ->get($url)
-                ->throw();
-        } catch (Throwable $exception) {
-            $transient = $this->isTransient($exception);
-
-            $context = [
-                'photo_id' => $this->photoId,
-                'version_id' => $this->versionId,
-                'url' => $url,
-                'status' => $exception instanceof RequestException
-                    ? $exception->response?->status()
-                    : null,
-                'error' => $exception->getMessage(),
-            ];
-
-            if ($transient) {
-                Log::warning('CDN warming failed for one variant; continuing.', $context);
-            } else {
-                Log::error('CDN warming failed with a non-retryable error; continuing.', $context);
+        if ($result instanceof Response) {
+            if ($result->successful()) {
+                return;
             }
+
+            $exception = $result->toException()
+                ?? new \RuntimeException('CDN warming returned an unsuccessful response.');
+        } elseif ($result instanceof Throwable) {
+            $exception = $result;
+        } else {
+            $exception = new \RuntimeException('CDN warming returned no response.');
+        }
+
+        $context = [
+            'photo_id' => $this->photoId,
+            'version_id' => $this->versionId,
+            'url' => $url,
+            'status' => $exception instanceof RequestException
+                ? $exception->response?->status()
+                : null,
+            'error' => $exception->getMessage(),
+        ];
+
+        if ($this->isTransient($exception)) {
+            Log::warning('CDN warming failed for one variant; continuing.', $context);
+        } else {
+            Log::error('CDN warming failed with a non-retryable error; continuing.', $context);
         }
     }
 
