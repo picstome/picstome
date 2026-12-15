@@ -841,3 +841,41 @@ describe('Portfolio Index Public Access', function () {
         $response->assertStatus(404);
     });
 });
+
+describe('Gallery page performance', function () {
+    it('only renders the active tab panel so hidden tabs do not duplicate the wall', function () {
+        $gallery = Gallery::factory()->for($this->team)->create();
+        $photos = Photo::factory()->count(60)->for($gallery)->create(['status' => 'processed']);
+        $commented = $photos->first();
+        PhotoComment::factory()->for($commented)->create();
+
+        $component = Livewire::actingAs($this->user)->test('pages::galleries.show', ['gallery' => $gallery]);
+
+        $html = $component->html();
+        expect(substr_count($html, 'data-photo-id='))->toBe(60)
+            ->and($html)->not->toContain('id="commented-'.$commented->id.'"')
+            ->and($html)->not->toContain('gallery-download-panel');
+
+        $component->call('showTab', 'commented');
+        expect($component->html())->toContain('id="commented-'.$commented->id.'"');
+
+        $component->call('showTab', 'download');
+        expect($component->html())->toContain('gallery-download-panel');
+    });
+
+    it('renders a 60-photo wall with a bounded number of queries', function () {
+        $gallery = Gallery::factory()->for($this->team)->create();
+        $photos = Photo::factory()->count(60)->for($gallery)->create(['status' => 'processed']);
+        PhotoComment::factory()->for($photos->first())->create();
+
+        $queries = 0;
+        DB::listen(function () use (&$queries): void {
+            $queries++;
+        });
+
+        $component = Livewire::actingAs($this->user)->test('pages::galleries.show', ['gallery' => $gallery]);
+
+        expect($component->allPhotos)->toHaveCount(60)
+            ->and($queries)->toBeLessThan(30);
+    });
+});

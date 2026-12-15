@@ -52,6 +52,8 @@
     };
 
     $tag = $href ? 'a' : 'button';
+    $tagAttributes = $href ? 'href="'.e($href).'"' : 'type="button"';
+    $usesCssIcon = $compact && in_array($icon, ['heart', 'archive-box', 'trash', 'photo', 'cloud-arrow-down'], true);
 
     $sizeClasses = $compact
         ? 'size-7'
@@ -59,7 +61,7 @@
 @endphp
 
 <{{ $tag }}
-    @if ($href) href="{{ $href }}" @else type="button" @endif
+    {!! $tagAttributes !!}
     x-tooltip="{{ $tooltip }}"
     aria-label="{{ $tooltip }}"
     {{ $attributes->class([
@@ -68,9 +70,11 @@
         $toneClasses,
     ]) }}
 >
-    @if ($slot->isEmpty())
-        <x-icon :name="$icon" class="{{ $compact ? 'size-3.5' : 'size-4' }}" />
-    @else
+    @if (! $slot->isEmpty())
         {{ $slot }}
+    @elseif ($usesCssIcon)
+        <span class="dock-icon dock-icon-{{ $icon }} size-3.5" aria-hidden="true"></span>
+    @else
+        <x-icon :name="$icon" class="{{ $compact ? 'size-3.5' : 'size-4' }}" />
     @endif
 </{{ $tag }}>

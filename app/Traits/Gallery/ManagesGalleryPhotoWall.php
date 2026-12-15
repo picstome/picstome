@@ -207,6 +207,18 @@ trait ManagesGalleryPhotoWall
     #[Computed]
     public function filteredPhotoIds(): Collection
     {
+        // The default wall (all photos, no filters, A-Z) is exactly `photoIds()`,
+        // which is already cached for the header count. Reusing it avoids a
+        // second cache read and a duplicate sorted listing on every page view.
+        if (
+            $this->ratingFilter === null
+            && ! $this->favoritesOnly
+            && $this->sortField === 'name'
+            && $this->sortDirection === 'asc'
+        ) {
+            return $this->photoIds;
+        }
+
         return $this->photoQuery->idsFor($this->gallery, 'all');
     }
 

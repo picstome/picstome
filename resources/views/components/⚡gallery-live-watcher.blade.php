@@ -2,6 +2,7 @@
 
 use App\Models\FtpAccount;
 use App\Models\Gallery;
+use App\Models\Photo;
 use App\Services\FtpInboxIngestor;
 use App\Services\GalleryUnlockService;
 use Illuminate\Support\Facades\Auth;
@@ -52,8 +53,7 @@ new class extends Component
     ): void {
         $this->authorizeGallery($gallery);
         $this->pollSeconds = max(1, (int) config('picstome.live_gallery_poll_seconds', 5));
-        $this->lastPhotoId = $this->latestPhotoId();
-        $this->lastReadyPhotoId = $this->latestReadyPhotoId();
+        [$this->lastPhotoId, $this->lastReadyPhotoId] = $this->latestPhotoIds();
         $this->quotaPaused = $this->activeFtpAccount()?->isQuotaPaused() ?? false;
     }
 
@@ -76,8 +76,7 @@ new class extends Component
             $this->scanInboxNow($account);
         }
 
-        $latest = $this->latestPhotoId();
-        $latestReady = $this->latestReadyPhotoId();
+        [$latest, $latestReady] = $this->latestPhotoIds();
 
         if ($latest !== $this->lastPhotoId || $latestReady !== $this->lastReadyPhotoId) {
             $this->lastPhotoId = $latest;
@@ -134,14 +133,27 @@ new class extends Component
         }
     }
 
-    protected function latestPhotoId(): ?int
+    /**
+     * Latest photo id and latest ready photo id in one aggregate query; the
+     * watcher runs this on every poll.
+     *
+     * @return array{0: int|null, 1: int|null}
+     */
+    protected function latestPhotoIds(): array
     {
-        return $this->gallery->photos()->max('id');
-    }
+        $placeholders = implode(', ', array_fill(0, count(Photo::READY_STATUSES), '?'));
 
-    protected function latestReadyPhotoId(): ?int
-    {
-        return $this->gallery->photos()->ready()->max('id');
+        $row = $this->gallery->photos()
+            ->selectRaw(
+                "max(id) as latest_id, max(case when status in ({$placeholders}) then id end) as latest_ready_id",
+                Photo::READY_STATUSES,
+            )
+            ->first();
+
+        return [
+            $row?->latest_id === null ? null : (int) $row->latest_id,
+            $row?->latest_ready_id === null ? null : (int) $row->latest_ready_id,
+        ];
     }
 
     protected function authorizeGallery(Gallery $gallery): void

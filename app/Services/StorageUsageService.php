@@ -16,17 +16,28 @@ use Illuminate\Support\Facades\DB;
  */
 class StorageUsageService
 {
+    /** @var array<int|string, int> */
+    protected static array $galleryRequestMemo = [];
+
     /**
      * Cached billable bytes for one gallery, used by the gallery header.
      *
      * Same pattern as the team total: a page reads it once, but the gallery
      * page also renders the individual media lists that share the invalidation.
+     * The request memo avoids a second database-cache read when several
+     * sections of the same page ask for it.
      */
     public static function forGallery(Gallery $gallery): int
     {
-        return Cache::remember(self::galleryCacheKey($gallery->id), now()->addMinutes(10), function () use ($gallery): int {
-            return self::calculateForGallery($gallery->id);
-        });
+        if (count(self::$galleryRequestMemo) >= 100) {
+            self::$galleryRequestMemo = [];
+        }
+
+        return self::$galleryRequestMemo[$gallery->id] ??= Cache::remember(
+            self::galleryCacheKey($gallery->id),
+            now()->addMinutes(10),
+            fn (): int => self::calculateForGallery($gallery->id),
+        );
     }
 
     /**
@@ -132,6 +143,8 @@ class StorageUsageService
             return;
         }
 
+        unset(self::$galleryRequestMemo[$galleryId]);
+
         Cache::forget(self::galleryCacheKey($galleryId));
 
         self::forgetForTeam(self::teamIdForGallery($galleryId));
@@ -192,6 +205,7 @@ class StorageUsageService
     public static function flushRequestMemo(): void
     {
         self::$requestMemo = [];
+        self::$galleryRequestMemo = [];
         self::$galleryTeamMemo = [];
     }
 
