@@ -2,6 +2,9 @@
 
 namespace App\Services;
 
+use Illuminate\Redis\Connections\Connection as RedisConnection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Redis;
 use PDO;
 use Throwable;
 
@@ -107,6 +110,155 @@ class SystemInfoService
             'session' => (string) config('session.driver'),
             'filesystem' => (string) config('filesystems.default'),
         ];
+    }
+
+    /**
+     * Redis health, memory, persistence and key counts.
+     *
+     * Redis is only probed when one of the app drivers uses it, so local and
+     * test setups that stay on database/array drivers do not open a connection.
+     * Every metric is best-effort: an outage leaves the page rendering with the
+     * unavailable state instead of failing the request.
+     *
+     * @return array{
+     *     in_use: bool,
+     *     connected: bool,
+     *     version: ?string,
+     *     memory_used: ?int,
+     *     memory_max: ?int,
+     *     memory_policy: ?string,
+     *     aof_enabled: ?bool,
+     *     append_fsync: ?string,
+     *     last_save_at: ?int,
+     *     cache_keys: ?int,
+     *     cache_database: ?int,
+     *     active_locks: ?int
+     * }
+     */
+    public function redisStats(): array
+    {
+        $cacheConnection = (string) config('cache.stores.redis.connection', 'cache');
+        $inUse = in_array('redis', [
+            config('cache.default'),
+            config('session.driver'),
+            config('queue.default'),
+        ], true);
+
+        $stats = [
+            'in_use' => $inUse,
+            'connected' => false,
+            'version' => null,
+            'memory_used' => null,
+            'memory_max' => null,
+            'memory_policy' => null,
+            'aof_enabled' => null,
+            'append_fsync' => null,
+            'last_save_at' => null,
+            'cache_keys' => null,
+            'cache_database' => $this->redisDatabase($cacheConnection),
+            'active_locks' => null,
+        ];
+
+        if (! $inUse) {
+            return $stats;
+        }
+
+        try {
+            $connection = Redis::connection('default');
+            $info = $this->parseRedisInfo($connection->command('info'));
+
+            $stats['connected'] = true;
+            $stats['version'] = $this->stringOrNull($info['redis_version'] ?? null);
+            $stats['memory_used'] = $this->intOrNull($info['used_memory'] ?? null);
+            $stats['memory_max'] = $this->intOrNull($info['maxmemory'] ?? null);
+            $stats['memory_policy'] = $this->stringOrNull($info['maxmemory_policy'] ?? null);
+            $stats['aof_enabled'] = isset($info['aof_enabled'])
+                ? (bool) (int) $info['aof_enabled']
+                : null;
+            $stats['last_save_at'] = $this->intOrNull($info['rdb_last_save_time'] ?? null);
+
+            try {
+                $stats['append_fsync'] = $this->redisConfigValue($connection, 'appendfsync');
+            } catch (Throwable) {
+                // A restricted Redis user may not allow CONFIG GET.
+            }
+
+            try {
+                $stats['active_locks'] = $this->countRedisLocks($connection);
+            } catch (Throwable) {
+                // Leave the lock counter unknown rather than hide the rest.
+            }
+        } catch (Throwable) {
+            return $stats;
+        }
+
+        if (config('cache.default') === 'redis') {
+            try {
+                $stats['cache_keys'] = (int) Redis::connection($cacheConnection)->command('dbsize');
+            } catch (Throwable) {
+                // Leave cache key count unknown.
+            }
+        }
+
+        return $stats;
+    }
+
+    /**
+     * MySQL/MariaDB table size and connection-pool usage.
+     *
+     * The size is data + index bytes reported by information_schema; it does
+     * not include redo logs or binlogs. Other drivers return null metrics.
+     *
+     * @return array{
+     *     driver: string,
+     *     size_bytes: ?int,
+     *     connections: ?int,
+     *     max_connections: ?int
+     * }
+     */
+    public function databaseStats(): array
+    {
+        $stats = [
+            'driver' => (string) config('database.default'),
+            'size_bytes' => null,
+            'connections' => null,
+            'max_connections' => null,
+        ];
+
+        try {
+            $connection = DB::connection();
+
+            if ($connection->getDriverName() !== 'mysql') {
+                return $stats;
+            }
+
+            $size = $connection->selectOne(
+                'select sum(data_length + index_length) as size from information_schema.tables where table_schema = database()'
+            );
+
+            if ($size !== null) {
+                $row = (array) $size;
+                $stats['size_bytes'] = $this->intOrNull($row['size'] ?? null) ?? 0;
+            }
+
+            $status = $connection->selectOne("show global status like 'Threads_connected'");
+
+            if ($status !== null) {
+                $row = (array) $status;
+                $stats['connections'] = $this->intOrNull($row['Value'] ?? $row['value'] ?? null);
+            }
+
+            $variables = $connection->selectOne("show global variables like 'max_connections'");
+
+            if ($variables !== null) {
+                $row = (array) $variables;
+                $stats['max_connections'] = $this->intOrNull($row['Value'] ?? $row['value'] ?? null);
+            }
+        } catch (Throwable) {
+            // Keep null metrics when the database restricts these queries.
+        }
+
+        return $stats;
     }
 
     /**
@@ -323,6 +475,119 @@ class SystemInfoService
             'used' => (float) ($total - $free),
             'free' => (float) $free,
         ];
+    }
+
+    protected function redisDatabase(string $connection): ?int
+    {
+        return $this->intOrNull(config("database.redis.{$connection}.database"));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function parseRedisInfo(mixed $info): array
+    {
+        if (is_array($info)) {
+            return $info;
+        }
+
+        if (! is_string($info)) {
+            return [];
+        }
+
+        $parsed = [];
+
+        foreach (preg_split('/\r\n|\n|\r/', $info) ?: [] as $line) {
+            if ($line === '' || str_starts_with($line, '#') || ! str_contains($line, ':')) {
+                continue;
+            }
+
+            [$key, $value] = explode(':', $line, 2);
+            $parsed[trim($key)] = trim($value);
+        }
+
+        return $parsed;
+    }
+
+    protected function redisConfigValue(RedisConnection $connection, string $key): ?string
+    {
+        $result = $connection->command('config', ['get', $key]);
+
+        if (is_array($result)) {
+            $value = $result[$key] ?? reset($result);
+
+            return $this->stringOrNull($value);
+        }
+
+        return $this->stringOrNull($result);
+    }
+
+    /**
+     * Count active lock keys in the default Redis connection.
+     *
+     * Laravel stores locks as regular Redis keys, so there is no native
+     * "locks" metric. The recognised prefixes mirror the app's Cache::lock()
+     * names, unique jobs, withoutOverlapping schedules and Laravel's unique
+     * job lock. A single SCAN pass avoids blocking Redis with KEYS.
+     */
+    protected function countRedisLocks(RedisConnection $connection): ?int
+    {
+        $client = $connection->client();
+
+        if (! is_object($client) || ! is_callable([$client, 'rawCommand'])) {
+            return null;
+        }
+
+        $found = [];
+        $cursor = '0';
+
+        do {
+            $reply = $client->rawCommand('SCAN', $cursor, 'MATCH', '*', 'COUNT', '1000');
+
+            if (! is_array($reply) || count($reply) < 2) {
+                break;
+            }
+
+            $cursor = (string) $reply[0];
+
+            foreach ((array) $reply[1] as $key) {
+                $key = (string) $key;
+
+                if ($this->isLockKey($key)) {
+                    $found[$key] = true;
+                }
+            }
+        } while ($cursor !== '0');
+
+        return count($found);
+    }
+
+    protected function isLockKey(string $key): bool
+    {
+        return str_contains($key, 'framework/schedule-')
+            || str_contains($key, 'laravel_unique_job:')
+            || (str_contains($key, 'ftp-account:') && (str_ends_with($key, ':scan') || str_ends_with($key, ':active-gallery')))
+            || (str_contains($key, 'gallery:') && str_contains($key, ':photo-identity:'));
+    }
+
+    protected function intOrNull(mixed $value): ?int
+    {
+        if (is_int($value)) {
+            return $value;
+        }
+
+        return is_numeric($value) ? (int) $value : null;
+    }
+
+    protected function stringOrNull(mixed $value): ?string
+    {
+        if (! is_scalar($value)) {
+            return null;
+        }
+
+        $string = (string) $value;
+
+        return $string !== '' ? $string : null;
     }
 
     protected function readFile(string $path): ?string

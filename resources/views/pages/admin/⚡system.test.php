@@ -2,7 +2,11 @@
 
 use App\Models\User;
 use App\Services\SystemInfoService;
+use Illuminate\Database\Connection as DatabaseConnection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Redis\Connections\Connection as RedisConnection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Redis;
 use Livewire\Livewire;
 
 use function Pest\Laravel\actingAs;
@@ -29,6 +33,14 @@ it('allows an admin to view the system info page', function () {
         ->assertSee('Framework')
         ->assertSee('Services')
         ->assertSee('Server')
+        ->assertSeeInOrder([
+            'aria-labelledby="server-heading"',
+            'aria-labelledby="data-services-heading"',
+            'aria-labelledby="deployment-heading"',
+        ], false)
+        ->assertSee('Database & Redis')
+        ->assertSee('Cache, locks and sessions')
+        ->assertSee('Tables size and connection pool')
         ->assertSee('Laravel')
         ->assertSee('Uptime')
         ->assertSee('Load average')
@@ -36,11 +48,200 @@ it('allows an admin to view the system info page', function () {
         ->assertSee('Disk')
         ->assertSeeHtml('data-test="branch-row"')
         ->assertSeeHtml('data-test="laravel-row"')
+        ->assertSeeHtml('data-test="data-services-card"')
+        ->assertSeeHtml('data-test="redis-status-row"')
+        ->assertSeeHtml('data-test="database-size-row"')
         ->assertSeeHtml('data-test="uptime-card"');
 
     if ($git['branch'] !== null) {
         $response->assertSee($git['branch']);
     }
+});
+
+it('renders live redis and database metrics', function () {
+    $this->app->instance(SystemInfoService::class, new class extends SystemInfoService
+    {
+        public function server(): array
+        {
+            return [
+                'os' => 'Debian GNU/Linux 12 (bookworm)',
+                'uptime' => 90061,
+                'load' => [0.5, 0.4, 0.3],
+                'cpus' => 4,
+                'memory' => ['total' => 12541304504, 'used' => 3296387400],
+                'disk' => ['total' => 103079215104, 'used' => 35487167283, 'free' => 67592047821],
+            ];
+        }
+
+        public function redisStats(): array
+        {
+            return [
+                'in_use' => true,
+                'connected' => true,
+                'version' => '7.2.4',
+                'memory_used' => 1572864,
+                'memory_max' => 2147483648,
+                'memory_policy' => 'noeviction',
+                'aof_enabled' => true,
+                'append_fsync' => 'everysec',
+                'last_save_at' => now()->subMinutes(5)->timestamp,
+                'cache_keys' => 42,
+                'cache_database' => 1,
+                'active_locks' => 3,
+            ];
+        }
+
+        public function databaseStats(): array
+        {
+            return [
+                'driver' => 'mysql',
+                'size_bytes' => 5242880,
+                'connections' => 12,
+                'max_connections' => 151,
+            ];
+        }
+    });
+
+    actingAs($this->admin)
+        ->get('/admin/system')
+        ->assertOk()
+        ->assertSee('3.07/11.68 GB')
+        ->assertSee('33.05/96 GB')
+        ->assertSee('Connected')
+        ->assertSee('Redis 7.2.4')
+        ->assertSee('1.5 MB')
+        ->assertSee('of 2 GB · noeviction')
+        ->assertSee('AOF · everysec')
+        ->assertSee('Last save')
+        ->assertSee('42')
+        ->assertSee('Redis DB 1')
+        ->assertSee('3')
+        ->assertSee('5 MB')
+        ->assertSee('Data + indexes')
+        ->assertSee('12 / 151')
+        ->assertSee('Active / limit');
+});
+
+it('reads redis stats from the configured connections', function () {
+    config([
+        'cache.default' => 'redis',
+        'session.driver' => 'array',
+        'queue.default' => 'sync',
+    ]);
+
+    $client = Mockery::mock();
+    $client->shouldReceive('rawCommand')
+        ->once()
+        ->with('SCAN', '0', 'MATCH', '*', 'COUNT', '1000')
+        ->andReturn([
+            '0',
+            [
+                'picstome_database_sessionid',
+                'picstome_database_ftp-account:7:scan',
+                'picstome_database_gallery:1:photo-identity:abc',
+                'picstome_database_framework/schedule-abc',
+                'picstome_database_laravel_unique_job:hash:1',
+            ],
+        ]);
+
+    $default = Mockery::mock(RedisConnection::class);
+    $default->shouldReceive('command')
+        ->with('info')
+        ->once()
+        ->andReturn([
+            'redis_version' => '7.2.4',
+            'used_memory' => 1572864,
+            'maxmemory' => 0,
+            'maxmemory_policy' => 'noeviction',
+            'aof_enabled' => 1,
+            'rdb_last_save_time' => 1700000000,
+        ]);
+    $default->shouldReceive('command')
+        ->with('config', ['get', 'appendfsync'])
+        ->once()
+        ->andReturn(['appendfsync' => 'everysec']);
+    $default->shouldReceive('client')->once()->andReturn($client);
+
+    $cache = Mockery::mock(RedisConnection::class);
+    $cache->shouldReceive('command')->with('dbsize')->once()->andReturn(42);
+
+    Redis::shouldReceive('connection')->with('default')->andReturn($default);
+    Redis::shouldReceive('connection')->with('cache')->andReturn($cache);
+
+    $stats = app(SystemInfoService::class)->redisStats();
+
+    expect($stats)->toMatchArray([
+        'in_use' => true,
+        'connected' => true,
+        'version' => '7.2.4',
+        'memory_used' => 1572864,
+        'memory_max' => 0,
+        'memory_policy' => 'noeviction',
+        'aof_enabled' => true,
+        'append_fsync' => 'everysec',
+        'last_save_at' => 1700000000,
+        'cache_keys' => 42,
+        'cache_database' => 1,
+        'active_locks' => 4,
+    ]);
+});
+
+it('reports redis as unavailable when the connection fails', function () {
+    config([
+        'cache.default' => 'redis',
+        'session.driver' => 'array',
+        'queue.default' => 'sync',
+    ]);
+
+    Redis::shouldReceive('connection')->andThrow(new RuntimeException('Redis down'));
+
+    $stats = app(SystemInfoService::class)->redisStats();
+
+    expect($stats['in_use'])->toBeTrue()
+        ->and($stats['connected'])->toBeFalse()
+        ->and($stats['version'])->toBeNull()
+        ->and($stats['cache_keys'])->toBeNull();
+});
+
+it('reads mysql database stats', function () {
+    $originalDefault = config('database.default');
+    config(['database.default' => 'mysql']);
+
+    $connection = Mockery::mock(DatabaseConnection::class);
+    $connection->shouldReceive('getDriverName')->andReturn('mysql');
+    $connection->shouldReceive('selectOne')->andReturnUsing(function (string $query): ?object {
+        return match (true) {
+            str_contains($query, 'information_schema') => (object) ['size' => '5242880'],
+            str_contains($query, 'Threads_connected') => (object) ['Variable_name' => 'Threads_connected', 'Value' => '12'],
+            str_contains($query, 'max_connections') => (object) ['Variable_name' => 'max_connections', 'Value' => '151'],
+            default => null,
+        };
+    });
+
+    DB::shouldReceive('connection')->andReturn($connection);
+
+    $stats = app(SystemInfoService::class)->databaseStats();
+    config(['database.default' => $originalDefault]);
+
+    expect($stats)->toBe([
+        'driver' => 'mysql',
+        'size_bytes' => 5242880,
+        'connections' => 12,
+        'max_connections' => 151,
+    ]);
+});
+
+it('returns null database metrics when the driver is not mysql', function () {
+    config(['database.default' => 'sqlite']);
+
+    $stats = app(SystemInfoService::class)->databaseStats();
+
+    expect($stats)->toBe([
+        'driver' => 'sqlite',
+        'size_bytes' => null,
+        'connections' => null,
+        'max_connections' => null,
+    ]);
 });
 
 it('forbids access to the system info page for non-admins', function () {
