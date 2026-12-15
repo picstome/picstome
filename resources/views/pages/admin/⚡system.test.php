@@ -46,6 +46,10 @@ it('allows an admin to view the system info page', function () {
         ->assertSee('Load average')
         ->assertSee('Memory')
         ->assertSee('Disk')
+        ->assertSee('Auto-refresh (5 s)')
+        ->assertSee('Refresh now')
+        ->assertSeeHtml('data-test="auto-refresh-toggle"')
+        ->assertSeeHtml('wire:poll.5s.visible')
         ->assertSeeHtml('data-test="branch-row"')
         ->assertSeeHtml('data-test="laravel-row"')
         ->assertSeeHtml('data-test="data-services-card"')
@@ -345,10 +349,16 @@ it('reports the framework, runtime and host metrics', function () {
 });
 
 it('refreshes the values when the refresh action runs', function () {
-    Livewire::actingAs($this->admin)
+    $component = Livewire::actingAs($this->admin)
         ->test('pages::admin.system')
+        ->assertSet('autoRefresh', true)
+        ->assertSet('pollSeconds', 5)
+        ->assertSeeHtml('wire:poll.5s.visible')
         ->call('refresh')
         ->assertHasNoErrors();
+
+    $component->set('autoRefresh', false)
+        ->assertDontSeeHtml('wire:poll.5s.visible');
 });
 
 it('keeps the system info link in the admin menu', function () {

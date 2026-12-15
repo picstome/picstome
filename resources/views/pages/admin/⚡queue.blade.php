@@ -1,5 +1,6 @@
 <?php
 
+use App\Traits\AutoRefreshes;
 use App\Traits\InteractsWithTallStackModals;
 use App\Traits\Queue\FormatsQueueMetrics;
 use App\Traits\Queue\ManagesQueueActions;
@@ -11,15 +12,12 @@ use TallStackUi\Traits\Interactions;
 
 new class extends Component
 {
+    use AutoRefreshes;
     use FormatsQueueMetrics;
     use Interactions;
     use InteractsWithTallStackModals;
     use ManagesQueueActions;
     use MonitorsQueueHealth;
-
-    public bool $autoRefresh = true;
-
-    public int $pollSeconds = 5;
 
     #[Url]
     public string $tab = 'pending';
@@ -61,22 +59,7 @@ new class extends Component
         :subtitle="__('Monitor queue jobs, worker health and scheduled tasks in real time.')"
         :meta="__('Auto-refresh updates the data every :seconds seconds. Refresh now reloads immediately.', ['seconds' => $pollSeconds])"
     >
-        <x-ts-switch
-            wire:model.live="autoRefresh"
-            :label="__('Auto-refresh (:seconds s)', ['seconds' => $pollSeconds])"
-            data-test="auto-refresh-toggle"
-        />
-
-        <x-ts-button
-            wire:click="refresh"
-            icon="arrow-path"
-            variant="primary"
-            wire:loading.attr="disabled"
-            class="btn-ink"
-            :title="__('Refresh now')"
-        >
-            {{ __('Refresh now') }}
-        </x-ts-button>
+        <x-admin-auto-refresh-controls :poll-seconds="$pollSeconds" />
     </x-page-header>
 
         @include('pages.admin.queue.partials.status-overview')

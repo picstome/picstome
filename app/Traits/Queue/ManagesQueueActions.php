@@ -13,7 +13,7 @@ trait ManagesQueueActions
     {
         $this->ensureAdmin();
 
-        $this->pollSeconds = max(2, (int) config('picstome.queue_manager.poll_seconds', 5));
+        $this->initializeAutoRefresh();
         $this->queuedLimit = max(5, (int) config('picstome.queue_manager.page_size', 25));
         $this->failedLimit = $this->queuedLimit;
     }

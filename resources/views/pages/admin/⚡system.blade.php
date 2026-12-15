@@ -1,6 +1,7 @@
 <?php
 
 use App\Services\SystemInfoService;
+use App\Traits\AutoRefreshes;
 use App\Traits\FormatsFileSize;
 use Illuminate\Support\Carbon;
 use Livewire\Attributes\Computed;
@@ -9,12 +10,14 @@ use TallStackUi\Traits\Interactions;
 
 new class extends Component
 {
+    use AutoRefreshes;
     use FormatsFileSize;
     use Interactions;
 
     public function mount(): void
     {
         $this->ensureAdmin();
+        $this->initializeAutoRefresh();
     }
 
     public function refresh(): void
@@ -453,13 +456,14 @@ new class extends Component
     }
 }; ?>
 
-<div>
+<div @if ($autoRefresh) wire:poll.{{ $pollSeconds }}s.visible @endif>
     <x-page-header
         accent="green"
         :title="__('System info')"
         :subtitle="__('Deployed code, application versions and server health.')"
+        :meta="__('Auto-refresh updates the data every :seconds seconds. Refresh now reloads immediately.', ['seconds' => $pollSeconds])"
     >
-
+        <x-admin-auto-refresh-controls :poll-seconds="$pollSeconds" />
     </x-page-header>
 
     <section class="mt-8" aria-labelledby="server-heading">

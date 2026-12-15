@@ -284,7 +284,8 @@ return [
     /**
      * Admin queue manager thresholds. The worker heartbeat is written by
      * queue:work daemons; scheduled tasks are recorded by the scheduler
-     * subscriber in the shared cache/database.
+     * subscriber in the shared cache/database. `poll_seconds` is also reused
+     * by the system info screen so live admin panels refresh at the same pace.
      */
     'queue_manager' => [
         'poll_seconds' => (int) env('PICSTOME_QUEUE_MANAGER_POLL_SECONDS', 5),
