@@ -132,12 +132,15 @@ class SystemInfoService
      *     last_save_at: ?int,
      *     cache_keys: ?int,
      *     cache_database: ?int,
+     *     sessions: ?int,
+     *     session_database: ?int,
      *     active_locks: ?int
      * }
      */
     public function redisStats(): array
     {
         $cacheConnection = (string) config('cache.stores.redis.connection', 'cache');
+        $sessionConnection = (string) (config('session.connection') ?: 'default');
         $inUse = in_array('redis', [
             config('cache.default'),
             config('session.driver'),
@@ -156,6 +159,10 @@ class SystemInfoService
             'last_save_at' => null,
             'cache_keys' => null,
             'cache_database' => $this->redisDatabase($cacheConnection),
+            'sessions' => null,
+            'session_database' => config('session.driver') === 'redis'
+                ? $this->redisDatabase($sessionConnection)
+                : null,
             'active_locks' => null,
         ];
 
@@ -200,6 +207,14 @@ class SystemInfoService
             }
         }
 
+        if (config('session.driver') === 'redis') {
+            try {
+                $stats['sessions'] = $this->countRedisSessions(Redis::connection($sessionConnection));
+            } catch (Throwable) {
+                // Leave session count unknown.
+            }
+        }
+
         return $stats;
     }
 
@@ -213,7 +228,9 @@ class SystemInfoService
      *     driver: string,
      *     size_bytes: ?int,
      *     connections: ?int,
-     *     max_connections: ?int
+     *     max_connections: ?int,
+     *     running: ?int,
+     *     deadlocks: ?int
      * }
      */
     public function databaseStats(): array
@@ -223,6 +240,8 @@ class SystemInfoService
             'size_bytes' => null,
             'connections' => null,
             'max_connections' => null,
+            'running' => null,
+            'deadlocks' => null,
         ];
 
         try {
@@ -241,11 +260,19 @@ class SystemInfoService
                 $stats['size_bytes'] = $this->intOrNull($row['size'] ?? null) ?? 0;
             }
 
-            $status = $connection->selectOne("show global status like 'Threads_connected'");
+            $statuses = [
+                'Threads_connected' => 'connections',
+                'Threads_running' => 'running',
+                'Innodb_deadlocks' => 'deadlocks',
+            ];
 
-            if ($status !== null) {
-                $row = (array) $status;
-                $stats['connections'] = $this->intOrNull($row['Value'] ?? $row['value'] ?? null);
+            foreach ($statuses as $variable => $key) {
+                $status = $connection->selectOne("show global status like '{$variable}'");
+
+                if ($status !== null) {
+                    $row = (array) $status;
+                    $stats[$key] = $this->intOrNull($row['Value'] ?? $row['value'] ?? null);
+                }
             }
 
             $variables = $connection->selectOne("show global variables like 'max_connections'");
@@ -523,14 +550,11 @@ class SystemInfoService
     }
 
     /**
-     * Count active lock keys in the default Redis connection.
+     * Scan Redis keys without blocking the server with KEYS.
      *
-     * Laravel stores locks as regular Redis keys, so there is no native
-     * "locks" metric. The recognised prefixes mirror the app's Cache::lock()
-     * names, unique jobs, withoutOverlapping schedules and Laravel's unique
-     * job lock. A single SCAN pass avoids blocking Redis with KEYS.
+     * @return array<string, true>|null
      */
-    protected function countRedisLocks(RedisConnection $connection): ?int
+    protected function scanRedisKeys(RedisConnection $connection, string $match): ?array
     {
         $client = $connection->client();
 
@@ -542,7 +566,7 @@ class SystemInfoService
         $cursor = '0';
 
         do {
-            $reply = $client->rawCommand('SCAN', $cursor, 'MATCH', '*', 'COUNT', '1000');
+            $reply = $client->rawCommand('SCAN', $cursor, 'MATCH', $match, 'COUNT', '1000');
 
             if (! is_array($reply) || count($reply) < 2) {
                 break;
@@ -551,15 +575,68 @@ class SystemInfoService
             $cursor = (string) $reply[0];
 
             foreach ((array) $reply[1] as $key) {
-                $key = (string) $key;
-
-                if ($this->isLockKey($key)) {
-                    $found[$key] = true;
-                }
+                $found[(string) $key] = true;
             }
         } while ($cursor !== '0');
 
-        return count($found);
+        return $found;
+    }
+
+    /**
+     * Count active lock keys in the default Redis connection.
+     *
+     * Laravel stores locks as regular Redis keys, so there is no native
+     * "locks" metric. The recognised prefixes mirror the app's Cache::lock()
+     * names, unique jobs, withoutOverlapping schedules and Laravel's unique
+     * job lock.
+     */
+    protected function countRedisLocks(RedisConnection $connection): ?int
+    {
+        $keys = $this->scanRedisKeys($connection, '*');
+
+        if ($keys === null) {
+            return null;
+        }
+
+        $count = 0;
+
+        foreach (array_keys($keys) as $key) {
+            if ($this->isLockKey($key)) {
+                $count++;
+            }
+        }
+
+        return $count;
+    }
+
+    /**
+     * Count live session keys in the Redis connection used by sessions.
+     *
+     * Session IDs are 40 alphanumeric characters generated by
+     * Illuminate\Session\Store. Counting them by that shape distinguishes
+     * sessions from lock and queue keys that share the same Redis database.
+     */
+    protected function countRedisSessions(RedisConnection $connection): ?int
+    {
+        $prefix = (string) config('database.redis.options.prefix', '')
+            .(string) (config('session.prefix') ?: config('cache.prefix', ''));
+
+        $keys = $this->scanRedisKeys($connection, $prefix.'*');
+
+        if ($keys === null) {
+            return null;
+        }
+
+        $pattern = '/^'.preg_quote($prefix, '/').'[A-Za-z0-9]{40}$/';
+        $count = 0;
+
+        foreach (array_keys($keys) as $key) {
+            if (preg_match($pattern, $key) === 1) {
+                $count++;
+            }
+        }
+
+        return $count;
     }
 
     protected function isLockKey(string $key): bool

@@ -39,7 +39,7 @@ it('allows an admin to view the system info page', function () {
             'aria-labelledby="deployment-heading"',
         ], false)
         ->assertSee('Database & Redis')
-        ->assertSee('Cache, locks and sessions')
+        ->assertSee('Not in use')
         ->assertSee('Tables size and connection pool')
         ->assertSee('Laravel')
         ->assertSee('Uptime')
@@ -49,7 +49,8 @@ it('allows an admin to view the system info page', function () {
         ->assertSeeHtml('data-test="branch-row"')
         ->assertSeeHtml('data-test="laravel-row"')
         ->assertSeeHtml('data-test="data-services-card"')
-        ->assertSeeHtml('data-test="redis-status-row"')
+        ->assertDontSeeHtml('data-test="redis-status-row"')
+        ->assertSeeHtml('data-test="redis-sessions-row"')
         ->assertSeeHtml('data-test="database-size-row"')
         ->assertSeeHtml('data-test="uptime-card"');
 
@@ -87,6 +88,8 @@ it('renders live redis and database metrics', function () {
                 'last_save_at' => now()->subMinutes(5)->timestamp,
                 'cache_keys' => 42,
                 'cache_database' => 1,
+                'sessions' => 27,
+                'session_database' => 0,
                 'active_locks' => 3,
             ];
         }
@@ -98,6 +101,8 @@ it('renders live redis and database metrics', function () {
                 'size_bytes' => 5242880,
                 'connections' => 12,
                 'max_connections' => 151,
+                'running' => 2,
+                'deadlocks' => 0,
             ];
         }
     });
@@ -107,26 +112,40 @@ it('renders live redis and database metrics', function () {
         ->assertOk()
         ->assertSee('3.07/11.68 GB')
         ->assertSee('33.05/96 GB')
-        ->assertSee('Connected')
-        ->assertSee('Redis 7.2.4')
+        ->assertSee('Redis · 7.2.4')
+        ->assertSee('AOF · everysec · Last save')
+        ->assertDontSeeHtml('data-test="redis-status-row"')
+        ->assertDontSeeHtml('data-test="redis-persistence-row"')
         ->assertSee('1.5 MB')
         ->assertSee('of 2 GB · noeviction')
         ->assertSee('AOF · everysec')
         ->assertSee('Last save')
         ->assertSee('42')
         ->assertSee('Redis DB 1')
+        ->assertSee('Sessions')
+        ->assertSee('27')
+        ->assertSee('Redis DB 0')
+        ->assertSeeHtml('data-test="redis-sessions-row"')
         ->assertSee('3')
         ->assertSee('5 MB')
         ->assertSee('Data + indexes')
         ->assertSee('12 / 151')
-        ->assertSee('Active / limit');
+        ->assertSee('Active / limit')
+        ->assertSee('Active queries')
+        ->assertSee('Executing right now')
+        ->assertSee('Deadlocks')
+        ->assertSee('Since database start')
+        ->assertSeeHtml('data-test="database-running-row"')
+        ->assertSeeHtml('data-test="database-deadlocks-row"');
 });
 
 it('reads redis stats from the configured connections', function () {
     config([
         'cache.default' => 'redis',
-        'session.driver' => 'array',
+        'session.driver' => 'redis',
         'queue.default' => 'sync',
+        'cache.prefix' => '',
+        'database.redis.options.prefix' => 'picstome_database_',
     ]);
 
     $client = Mockery::mock();
@@ -136,11 +155,23 @@ it('reads redis stats from the configured connections', function () {
         ->andReturn([
             '0',
             [
-                'picstome_database_sessionid',
+                'picstome_database_'.str_repeat('a', 40),
                 'picstome_database_ftp-account:7:scan',
                 'picstome_database_gallery:1:photo-identity:abc',
                 'picstome_database_framework/schedule-abc',
                 'picstome_database_laravel_unique_job:hash:1',
+            ],
+        ]);
+    $client->shouldReceive('rawCommand')
+        ->once()
+        ->with('SCAN', '0', 'MATCH', 'picstome_database_*', 'COUNT', '1000')
+        ->andReturn([
+            '0',
+            [
+                'picstome_database_'.str_repeat('b', 40),
+                'picstome_database_'.str_repeat('c', 40),
+                'picstome_database_ftp-account:7:scan',
+                'picstome_database_short',
             ],
         ]);
 
@@ -160,7 +191,7 @@ it('reads redis stats from the configured connections', function () {
         ->with('config', ['get', 'appendfsync'])
         ->once()
         ->andReturn(['appendfsync' => 'everysec']);
-    $default->shouldReceive('client')->once()->andReturn($client);
+    $default->shouldReceive('client')->twice()->andReturn($client);
 
     $cache = Mockery::mock(RedisConnection::class);
     $cache->shouldReceive('command')->with('dbsize')->once()->andReturn(42);
@@ -182,6 +213,8 @@ it('reads redis stats from the configured connections', function () {
         'last_save_at' => 1700000000,
         'cache_keys' => 42,
         'cache_database' => 1,
+        'sessions' => 2,
+        'session_database' => 0,
         'active_locks' => 4,
     ]);
 });
@@ -213,6 +246,8 @@ it('reads mysql database stats', function () {
         return match (true) {
             str_contains($query, 'information_schema') => (object) ['size' => '5242880'],
             str_contains($query, 'Threads_connected') => (object) ['Variable_name' => 'Threads_connected', 'Value' => '12'],
+            str_contains($query, 'Threads_running') => (object) ['Variable_name' => 'Threads_running', 'Value' => '2'],
+            str_contains($query, 'Innodb_deadlocks') => (object) ['Variable_name' => 'Innodb_deadlocks', 'Value' => '0'],
             str_contains($query, 'max_connections') => (object) ['Variable_name' => 'max_connections', 'Value' => '151'],
             default => null,
         };
@@ -228,6 +263,8 @@ it('reads mysql database stats', function () {
         'size_bytes' => 5242880,
         'connections' => 12,
         'max_connections' => 151,
+        'running' => 2,
+        'deadlocks' => 0,
     ]);
 });
 
@@ -241,6 +278,8 @@ it('returns null database metrics when the driver is not mysql', function () {
         'size_bytes' => null,
         'connections' => null,
         'max_connections' => null,
+        'running' => null,
+        'deadlocks' => null,
     ]);
 });
 

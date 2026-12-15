@@ -103,6 +103,8 @@ new class extends Component
      *     last_save_at: ?int,
      *     cache_keys: ?int,
      *     cache_database: ?int,
+     *     sessions: ?int,
+     *     session_database: ?int,
      *     active_locks: ?int
      * }
      */
@@ -117,7 +119,9 @@ new class extends Component
      *     driver: string,
      *     size_bytes: ?int,
      *     connections: ?int,
-     *     max_connections: ?int
+     *     max_connections: ?int,
+     *     running: ?int,
+     *     deadlocks: ?int
      * }
      */
     #[Computed]
@@ -232,7 +236,19 @@ new class extends Component
     }
 
     #[Computed]
-    public function redisStatusLabel(): string
+    public function redisTitle(): string
+    {
+        $stats = $this->redisStats;
+
+        if (! $stats['connected'] || $stats['version'] === null) {
+            return __('Redis');
+        }
+
+        return __('Redis · :version', ['version' => $stats['version']]);
+    }
+
+    #[Computed]
+    public function redisDescription(): ?string
     {
         $stats = $this->redisStats;
 
@@ -240,19 +256,17 @@ new class extends Component
             return __('Not in use');
         }
 
-        return $stats['connected'] ? __('Connected') : __('Unavailable');
-    }
-
-    #[Computed]
-    public function redisStatusHint(): ?string
-    {
-        $stats = $this->redisStats;
-
-        if (! $stats['connected'] || $stats['version'] === null) {
-            return null;
+        if (! $stats['connected']) {
+            return __('Disconnected');
         }
 
-        return __('Redis :version', ['version' => $stats['version']]);
+        $parts = [$this->redisPersistenceLabel];
+
+        if ($this->redisPersistenceHint !== null) {
+            $parts[] = $this->redisPersistenceHint;
+        }
+
+        return implode(' · ', $parts);
     }
 
     #[Computed]
@@ -350,6 +364,30 @@ new class extends Component
     }
 
     #[Computed]
+    public function redisSessionsLabel(): string
+    {
+        $stats = $this->redisStats;
+
+        if (! $stats['connected'] || $stats['sessions'] === null) {
+            return __('Unknown');
+        }
+
+        return number_format($stats['sessions']);
+    }
+
+    #[Computed]
+    public function redisSessionsHint(): ?string
+    {
+        $stats = $this->redisStats;
+
+        if (! $stats['connected'] || $stats['sessions'] === null || $stats['session_database'] === null) {
+            return null;
+        }
+
+        return __('Redis DB :database', ['database' => $stats['session_database']]);
+    }
+
+    #[Computed]
     public function redisLocksLabel(): string
     {
         $stats = $this->redisStats;
@@ -387,6 +425,26 @@ new class extends Component
         }
 
         return number_format($stats['connections']).' / '.number_format($stats['max_connections']);
+    }
+
+    #[Computed]
+    public function databaseRunningLabel(): string
+    {
+        $stats = $this->databaseStats;
+
+        return $stats['running'] !== null
+            ? number_format($stats['running'])
+            : __('Unknown');
+    }
+
+    #[Computed]
+    public function databaseDeadlocksLabel(): string
+    {
+        $stats = $this->databaseStats;
+
+        return $stats['deadlocks'] !== null
+            ? number_format($stats['deadlocks'])
+            : __('Unknown');
     }
 
     private function ensureAdmin(): void
@@ -468,18 +526,11 @@ new class extends Component
         <x-ts-card class="overflow-hidden p-0!" data-test="data-services-card">
             <div class="divide-brand-green/10 dark:divide-white/10 grid divide-y lg:grid-cols-2 lg:divide-x lg:divide-y-0">
                 <x-stat-group
-                    :title="__('Redis')"
-                    :description="__('Cache, locks and sessions')"
+                    :title="$this->redisTitle"
+                    :description="$this->redisDescription"
                     icon="server-stack"
                     tone="coral"
                 >
-                    <x-stat-row
-                        :label="__('Status')"
-                        :value="$this->redisStatusLabel"
-                        :hint="$this->redisStatusHint"
-                        data-test="redis-status-row"
-                    />
-
                     <x-stat-row
                         :label="__('Memory')"
                         :value="$this->redisMemoryLabel"
@@ -488,17 +539,17 @@ new class extends Component
                     />
 
                     <x-stat-row
-                        :label="__('Persistence')"
-                        :value="$this->redisPersistenceLabel"
-                        :hint="$this->redisPersistenceHint"
-                        data-test="redis-persistence-row"
-                    />
-
-                    <x-stat-row
                         :label="__('Cache keys')"
                         :value="$this->redisCacheKeysLabel"
                         :hint="$this->redisCacheKeysHint"
                         data-test="redis-cache-keys-row"
+                    />
+
+                    <x-stat-row
+                        :label="__('Sessions')"
+                        :value="$this->redisSessionsLabel"
+                        :hint="$this->redisSessionsHint"
+                        data-test="redis-sessions-row"
                     />
 
                     <x-stat-row
@@ -527,6 +578,20 @@ new class extends Component
                         :value="$this->databaseConnectionsLabel"
                         :hint="$this->databaseStats['connections'] !== null ? __('Active / limit') : null"
                         data-test="database-connections-row"
+                    />
+
+                    <x-stat-row
+                        :label="__('Active queries')"
+                        :value="$this->databaseRunningLabel"
+                        :hint="$this->databaseStats['running'] !== null ? __('Executing right now') : null"
+                        data-test="database-running-row"
+                    />
+
+                    <x-stat-row
+                        :label="__('Deadlocks')"
+                        :value="$this->databaseDeadlocksLabel"
+                        :hint="$this->databaseStats['deadlocks'] !== null ? __('Since database start') : null"
+                        data-test="database-deadlocks-row"
                     />
                 </x-stat-group>
             </div>
