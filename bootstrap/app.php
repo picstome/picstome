@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\SampleNoisyNightwatchRequests;
 use App\Http\Middleware\SetLocale;
 use App\Support\SafeRedirect;
 use Illuminate\Auth\AuthenticationException;
@@ -29,6 +30,7 @@ return Application::configure(basePath: dirname(__DIR__))
         }
 
         $middleware->appendToGroup('web', SetLocale::class);
+        $middleware->appendToGroup('web', SampleNoisyNightwatchRequests::class);
 
         // Written by the WordPress marketing site on .picstome.com. They are
         // read-only for the app, so they must not be encrypted by Laravel.

@@ -50,6 +50,41 @@ php artisan nightwatch:status
 
 The command exits non-zero when the agent cannot accept connections.
 
+## Deploy tracking
+
+Nightwatch tags every request, job and exception with the current deploy ID so
+issues show `first_seen_deploy` / `last_seen_deploy`. Set `NIGHTWATCH_DEPLOY` in
+the production `.env` on every deploy (a short git SHA is ideal) and notify the
+dashboard:
+
+```bash
+$PHP_BINARY artisan nightwatch:deploy "$NIGHTWATCH_DEPLOY" --ref="$NIGHTWATCH_DEPLOY"
+```
+
+Because the deployment builds the config cache before switching the current
+version, pass the SHA directly to `config:cache`. This avoids editing `.env`
+in place:
+
+```bash
+DEPLOY_SHA="$(git rev-parse --short HEAD)"
+NIGHTWATCH_DEPLOY="$DEPLOY_SHA" $PHP_BINARY artisan config:cache
+```
+
+The cached config then carries the deploy ID for PHP-FPM and queue workers.
+If config caching is not enabled, set `NIGHTWATCH_DEPLOY` in `.env` instead
+(atomically, without printing the file).
+
+Then send the deployment marker in the **after setting the current version**
+hook alongside the other service restarts:
+
+```bash
+DEPLOY_SHA="$(git rev-parse --short HEAD)"
+$PHP_BINARY artisan nightwatch:deploy "$DEPLOY_SHA" --ref="$DEPLOY_SHA"
+sudo -S service php8.5-fpm restart
+$PHP_BINARY artisan queue:restart
+$PHP_BINARY artisan honeybadger:deploy
+```
+
 ## Capturing logs
 
 Log capture is separate from request/job monitoring: logs only reach Nightwatch
@@ -76,6 +111,54 @@ Nightwatch resolves its level in this order:
 
 Set `NIGHTWATCH_LOG_LEVEL=warning` to keep `debug`/`info` noise out of the
 dashboard while the local file still records everything.
+
+## Quota and filtering
+
+The free plan has a fixed monthly event budget. Database-cache reads/writes and
+session/queue queries used to consume most of it, especially because the
+database cache emits a query for every operation.
+
+The application therefore:
+
+- sets `NIGHTWATCH_IGNORE_CACHE_EVENTS=true` and
+  `NIGHTWATCH_LOG_LEVEL=warning` in production (see `.env.example`);
+- rejects queries touching `cache`, `cache_locks`, `sessions` and `jobs` in
+  `AppServiceProvider` via `Nightwatch::rejectQueries()`;
+- samples `GET /galleries/{gallery}/uploads/status` at 1 % (it is polled while
+  uploading);
+- samples Livewire update requests at 5 % via
+  `SampleNoisyNightwatchRequests`.
+
+Exceptions keep the configured `NIGHTWATCH_EXCEPTION_SAMPLE_RATE=1.0`, so they
+are still captured even when the parent request was not sampled.
+
+## Redaction
+
+Nightwatch stores the request URL and headers for 90 days. Bearer-style tokens
+in path segments are masked as `[redacted]` by `Nightwatch::redactRequests()`
+for:
+
+- `/i/{token}` and `/i/{token}/pdf` (public invoice links)
+- `/auth/magic/{token}` (magic login)
+- `/reset-password/{token}` (password reset)
+
+A `Referer` header pointing at one of those URLs is redacted the same way.
+
+## Performance thresholds
+
+Thresholds are dashboard settings (Nightwatch → **Settings → Thresholds**),
+not application config. The current Free plan allows **one route threshold per
+application**; it is configured as:
+
+| Type | Route / job | Threshold | Status |
+| - | - | - | - |
+| Route | `GET /galleries/{gallery}` | 1000 ms | Active |
+| Route | `POST /galleries/{gallery}/uploads/complete` | 2000 ms | Requires paid plan |
+| Route | `POST /api/v1/photos/complete` | 1500 ms | Requires paid plan |
+| Route | `POST /galleries/{gallery}/uploads/sign` | 1000 ms | Requires paid plan |
+| Job | `ProcessPhoto` | 5000 ms | PRO+ |
+| Job | `WarmPhotoCdn` | 8000 ms | PRO+ |
+| Job | `DeletePhotoFiles` | 10000 ms | PRO+ |
 
 ## Sampling
 
