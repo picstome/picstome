@@ -949,17 +949,21 @@ new class extends Component
                 @if (filled($this->team->handle))
                     <div class="mt-3 flex items-baseline justify-between gap-2">
                         <span class="text-brand-ink/50 dark:text-brand-sage/60 text-[11.5px]">{{ __('Public profile') }}</span>
-                        <span class="text-brand-ink dark:text-brand-cream text-[13px] font-medium tabular-nums">
+                        <a
+                            href="{{ route('handle.show', ['handle' => $this->team->handle]) }}"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="text-brand-ink dark:text-brand-cream hover:text-brand-green dark:hover:text-brand-sage text-[13px] font-medium tabular-nums"
+                        >
                             {{ '@'.$this->team->handle }}
-                        </span>
+                        </a>
                     </div>
                     <a
-                        href="{{ route('handle.show', ['handle' => $this->team->handle]) }}"
-                        target="_blank"
-                        rel="noopener noreferrer"
+                        href="{{ route('public-profile') }}"
+                        wire:navigate
                         class="text-brand-green dark:text-brand-sage mt-2 inline-block text-xs font-medium"
                     >
-                        {{ __('View profile') }}
+                        {{ __('Edit') }}
                     </a>
                 @else
                     <p class="text-brand-ink/60 dark:text-brand-sage/70 mt-2 text-xs">
