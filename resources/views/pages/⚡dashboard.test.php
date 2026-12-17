@@ -186,6 +186,19 @@ it('offers the create actions when nothing is pending', function () {
         ->assertSee(route('photoshoots', ['create' => 1]), false);
 });
 
+it('links the studio handle to the public profile and offers to edit it', function () {
+    $user = User::factory()->withPersonalTeam()->create();
+    $team = $user->currentTeam;
+
+    $team->update(['handle' => 'alcordanzafotografia']);
+
+    Livewire::actingAs($user)->test('pages::dashboard')
+        ->assertSee(route('handle.show', ['handle' => 'alcordanzafotografia']), false)
+        ->assertSee('@alcordanzafotografia')
+        ->assertSee(route('public-profile'), false)
+        ->assertSee('Edit');
+});
+
 it('highlights the events that happen today', function () {
     $user = User::factory()->withPersonalTeam()->create();
     $team = $user->currentTeam;
