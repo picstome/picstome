@@ -13,6 +13,7 @@ use App\Http\Controllers\SharedGalleryDownloadController;
 use App\Http\Controllers\SignatureImageController;
 use App\Http\Controllers\Webhooks\SftpgoWebhookController;
 use App\Http\Controllers\Webhooks\StripeConnectWebhookController;
+use App\Http\Controllers\YearInReviewPhotoController;
 use App\Http\Middleware\EnsureBookingsFeature;
 use App\Http\Middleware\EnsureUserIsAdmin;
 use App\Http\Middleware\NoIndex;
@@ -257,6 +258,12 @@ Route::get('/verify-email/{id}/{hash}', function (EmailVerificationRequest $requ
 })->name('verification.verify')->middleware(['auth', 'signed', 'throttle:6,1']);
 
 Route::livewire('/dashboard', 'pages::dashboard')->name('dashboard')->middleware(['auth', 'verified']);
+
+Route::livewire('/year-in-review', 'pages::year-in-review')->name('year-in-review')->middleware(['auth', 'verified']);
+
+Route::get('/year-in-review/photos/{photo}', YearInReviewPhotoController::class)
+    ->name('year-in-review.photo')
+    ->middleware(['auth', 'verified']);
 
 Route::livewire('/finance', 'pages::finance')->name('finance')->middleware(['auth', 'verified']);
 Route::livewire('/forgot-password', 'pages::forgot-password')->name('password.request')->middleware('guest');

@@ -23,6 +23,7 @@ return [
 
     'routes' => [
         'dashboard' => 'start/what-picstome-does',
+        'year-in-review' => 'start/year-in-review',
         'galleries' => 'start/first-gallery',
         'galleries.show' => 'sharing',
         'galleries.photos.show' => 'culling/rating',
