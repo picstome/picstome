@@ -464,6 +464,8 @@
                 </aside>
 
                 <div class="app-shell-content flex min-h-screen flex-col">
+                    @include('partials.year-in-review-banner')
+
                     <header
                         class="border-brand-green/10 bg-brand-paper/90 dark:bg-brand-night/90 flex items-center gap-3 border-b px-4 py-2 backdrop-blur lg:hidden dark:border-white/10"
                     >

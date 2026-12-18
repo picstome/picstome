@@ -32,9 +32,16 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->appendToGroup('web', SetLocale::class);
         $middleware->appendToGroup('web', SampleNoisyNightwatchRequests::class);
 
-        // Written by the WordPress marketing site on .picstome.com. They are
-        // read-only for the app, so they must not be encrypted by Laravel.
-        $middleware->encryptCookies(except: ['ps_attr', 'ps_consent', 'app-rail-open']);
+        // Written by the WordPress marketing site on .picstome.com and by the
+        // Year in Review promo dismiss buttons. They are read by the app as
+        // plain values, so they must not be encrypted by Laravel.
+        $middleware->encryptCookies(except: [
+            'ps_attr',
+            'ps_consent',
+            'app-rail-open',
+            'yir_banner_dismissed',
+            'yir_card_dismissed',
+        ]);
 
         $middleware->preventRequestForgery(except: [
             'stripe/webhook',

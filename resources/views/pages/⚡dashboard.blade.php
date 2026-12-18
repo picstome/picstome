@@ -744,6 +744,8 @@ new class extends Component
         </div>
 
         <aside class="space-y-5">
+            @include('partials.year-in-review-card')
+
             @if ($this->incompleteSteps->count())
                 <section class="border-brand-green/10 dark:border-white/10 dark:bg-white/5 rounded-2xl border bg-white p-5 shadow-xs">
                     <div class="flex items-center gap-3">
