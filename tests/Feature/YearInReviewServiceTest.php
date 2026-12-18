@@ -242,3 +242,70 @@ it('provides photo urls only for the team that owns them', function () {
     expect($slides['photos']['photos'])->toContain($expectedUrl)
         ->and($report['config']['assets'])->toContain($expectedUrl);
 });
+
+it('features only the year favorites when there are any', function () {
+    $user = User::factory()->withPersonalTeam()->create();
+    $team = $user->currentTeam;
+    $gallery = Gallery::factory()->for($team)->create();
+
+    $favoritedFirst = Photo::factory()->for($gallery)->rated(1)->create();
+    yirSetCreatedAt($favoritedFirst, '2026-02-01 10:00:00');
+    $favoritedFirst->forceFill(['favorited_at' => '2026-02-02 10:00:00'])->saveQuietly();
+
+    $favoritedLater = Photo::factory()->for($gallery)->rated(0)->create();
+    yirSetCreatedAt($favoritedLater, '2026-03-01 10:00:00');
+    $favoritedLater->forceFill(['favorited_at' => '2026-03-02 10:00:00'])->saveQuietly();
+
+    $topRated = Photo::factory()->for($gallery)->rated(5)->create();
+    yirSetCreatedAt($topRated, '2026-04-01 10:00:00');
+
+    $oldFavorite = Photo::factory()->for($gallery)->rated(5)->create();
+    yirSetCreatedAt($oldFavorite, '2025-06-01 10:00:00');
+    $oldFavorite->forceFill(['favorited_at' => '2026-05-02 10:00:00'])->saveQuietly();
+
+    app()->setLocale('en');
+
+    $slides = yirSlides(app(YearInReviewService::class)->report($user, 2026));
+
+    $expectedUrls = collect([$favoritedLater, $favoritedFirst])
+        ->map(fn (Photo $photo): string => route('year-in-review.photo', [
+            'photo' => $photo->id,
+            'v' => $photo->updated_at?->getTimestamp(),
+        ]))
+        ->all();
+
+    expect($slides['photos']['photos'])->toBe($expectedUrls)
+        ->and($slides['cover']['photos'])->toBe($expectedUrls)
+        ->and($slides['cover']['photo'])->toBe($expectedUrls[0]);
+});
+
+it('falls back to the highest rated uploads when the year has no favorites', function () {
+    $user = User::factory()->withPersonalTeam()->create();
+    $team = $user->currentTeam;
+    $gallery = Gallery::factory()->for($team)->create();
+
+    $lowRated = Photo::factory()->for($gallery)->rated(1)->create();
+    yirSetCreatedAt($lowRated, '2026-04-01 10:00:00');
+
+    $olderTopRated = Photo::factory()->for($gallery)->rated(5)->create();
+    yirSetCreatedAt($olderTopRated, '2026-02-01 10:00:00');
+
+    $newerTopRated = Photo::factory()->for($gallery)->rated(5)->create();
+    yirSetCreatedAt($newerTopRated, '2026-03-01 10:00:00');
+
+    $mediumRated = Photo::factory()->for($gallery)->rated(3)->create();
+    yirSetCreatedAt($mediumRated, '2026-05-01 10:00:00');
+
+    app()->setLocale('en');
+
+    $slides = yirSlides(app(YearInReviewService::class)->report($user, 2026));
+
+    $expectedUrls = collect([$newerTopRated, $olderTopRated, $mediumRated])
+        ->map(fn (Photo $photo): string => route('year-in-review.photo', [
+            'photo' => $photo->id,
+            'v' => $photo->updated_at?->getTimestamp(),
+        ]))
+        ->all();
+
+    expect($slides['photos']['photos'])->toBe($expectedUrls);
+});

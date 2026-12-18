@@ -638,14 +638,30 @@ class YearInReviewService
     }
 
     /**
+     * Featured photos for the cover and upload slides. If the year has
+     * favorites, only those are shown; otherwise it falls back to the
+     * highest-rated uploads of the year.
+     *
      * @return list<string>
      */
     private function featuredImageUrls(Team $team, CarbonInterface $start, CarbonInterface $end): array
     {
+        $photos = $this->readyVisibleImagesQuery($team)
+            ->whereBetween('photos.created_at', [$start, $end]);
+
+        $favorites = $this->imageUrls(
+            (clone $photos)
+                ->whereBetween('photos.favorited_at', [$start, $end])
+                ->orderByDesc('photos.favorited_at'),
+            3,
+        );
+
+        if ($favorites !== []) {
+            return $favorites;
+        }
+
         return $this->imageUrls(
-            $this->readyVisibleImagesQuery($team)
-                ->whereBetween('photos.created_at', [$start, $end])
-                ->orderByDesc('photos.favorited_at')
+            $photos
                 ->orderByDesc('photos.rating')
                 ->orderByDesc('photos.created_at'),
             3,
