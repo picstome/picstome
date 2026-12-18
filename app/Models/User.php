@@ -59,8 +59,6 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
             'gallery_preferences' => 'array',
             'attr_at' => 'datetime',
             'attr_json' => 'array',
-            'year_in_review_newsletter_year' => 'integer',
-            'year_in_review_newsletter_sent_at' => 'datetime',
         ];
     }
 

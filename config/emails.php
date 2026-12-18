@@ -30,7 +30,6 @@ use App\Notifications\SubscriptionExpiredWarning;
 use App\Notifications\SubscriptionExpiringSoon;
 use App\Notifications\SubscriptionPaymentFailed;
 use App\Notifications\VerifyEmail;
-use App\Notifications\YearInReviewNewsletter;
 
 /**
  * Catalogue of transactional emails shown in the admin panel.
@@ -1036,39 +1035,6 @@ return [
             ['key' => 'Amount', 'label' => 'Body', 'type' => 'text'],
             ['key' => 'Reference', 'label' => 'Body', 'type' => 'text'],
             ['key' => 'Thank you!', 'label' => 'Body', 'type' => 'text'],
-        ],
-    ],
-
-    'year_in_review_newsletter' => [
-        'notification' => YearInReviewNewsletter::class,
-        'label' => [
-            'en' => 'Year in Review newsletter',
-            'es' => 'Newsletter de Resumen del año',
-        ],
-        'description' => [
-            'en' => "Announces the Year in Review story with the user's photo count and a link to open it.",
-            'es' => 'Anuncia la historia de Resumen del año con el número de fotos del usuario y un enlace para abrirla.',
-        ],
-        'trigger' => [
-            'en' => 'year-in-review:newsletter --force command. It is not scheduled.',
-            'es' => 'Comando year-in-review:newsletter --force. No está programado.',
-        ],
-        'when' => [
-            'en' => 'Manually, once per user and campaign year',
-            'es' => 'Manual, una vez por usuario y campaña',
-        ],
-        'recipients' => [
-            'en' => 'Verified users',
-            'es' => 'Usuarios verificados',
-        ],
-        'fields' => [
-            ['key' => 'Your :year in photos is ready', 'label' => 'Subject', 'type' => 'text'],
-            ['key' => 'Hello :name,', 'label' => 'Greeting', 'type' => 'text'],
-            ['key' => 'You took :count photo this year.|You took :count photos this year.', 'label' => 'Body', 'type' => 'textarea'],
-            ['key' => 'We have turned your year into a story with your photos, favorites, galleries and clients.', 'label' => 'Body', 'type' => 'textarea'],
-            ['key' => 'See my story', 'label' => 'Button', 'type' => 'text'],
-            ['key' => 'Thank you for being with us!', 'label' => 'Body', 'type' => 'text'],
-            ['key' => 'Best regards, Picstome Team', 'label' => 'Salutation', 'type' => 'text'],
         ],
     ],
 

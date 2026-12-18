@@ -81,22 +81,6 @@ class YearInReviewService
     }
 
     /**
-     * Ready photos uploaded by the user's team in a calendar year.
-     */
-    public function photoCountFor(User $user, int $year): int
-    {
-        return $this->yearActivityCounts($user, $year)['photos'];
-    }
-
-    /**
-     * Galleries created by the user's team in a calendar year.
-     */
-    public function galleryCountFor(User $user, int $year): int
-    {
-        return $this->yearActivityCounts($user, $year)['galleries'];
-    }
-
-    /**
      * Whether the user's team uploaded photos and created galleries in the
      * year. Used to hide the promo and skip empty accounts in the newsletter.
      */
