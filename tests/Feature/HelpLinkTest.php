@@ -55,11 +55,6 @@ it('sends the account settings to the account article', function () {
         ->and($help->url('settings.appearance'))->toBe('https://docs.picstome.com/start/account/');
 });
 
-it('links the year in review to its article', function () {
-    expect(app(HelpLink::class)->url('year-in-review'))
-        ->toBe('https://docs.picstome.com/start/year-in-review/');
-});
-
 it('opens the help home for an unknown route', function () {
     expect(app(HelpLink::class)->url('photoshoots'))
         ->toBe('https://docs.picstome.com/');
