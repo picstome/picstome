@@ -1033,6 +1033,10 @@
 
 /* Page controls */
 
+.yir-btn[hidden] {
+    display: none !important;
+}
+
 .yir-btn {
     display: inline-flex;
     align-items: center;

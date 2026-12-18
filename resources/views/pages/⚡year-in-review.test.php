@@ -53,6 +53,7 @@ it('shows the personalised story to an authenticated user', function () {
         ->assertSee('data-yir-frame', false)
         ->assertSee('data-yir-config', false)
         ->assertSee('data-yir-sound', false)
+        ->assertSee('data-yir-video hidden', false)
         ->assertSee('audio/year-in-review.mp3', false)
         ->assertSee('Loyalty Freak Music', false)
         ->assertSee(route('dashboard'), false);
@@ -179,4 +180,9 @@ it('renders the story on a real browser without javascript errors', function () 
 
     expect($page->script("document.querySelector('.yir-root').dataset.ready"))
         ->toBe('true');
+
+    waitForBrowserValue($page, "return document.querySelector('.yir-root')?.dataset.videoExport === 'true' ? 1 : null;");
+
+    expect($page->script("Array.from(document.querySelectorAll('[data-yir-video]')).every((button) => !button.hidden)"))
+        ->toBe(true);
 })->group('browser');

@@ -6,8 +6,9 @@ import '../css/year-in-review.css';
  * The interactive story is server-rendered DOM, so every slide is readable
  * and testable without JavaScript. This module only controls playback and
  * draws the same slides on a 1080x1920 canvas to export a PNG of the current
- * slide or a video of the whole story (MediaRecorder over a canvas stream),
- * with no external dependency.
+ * slide or a WhatsApp-compatible MP4 (H.264 + AAC) of the whole story using
+ * WebCodecs and Mediabunny. The video button only appears on browsers that
+ * can encode it.
  */
 
 const W = 1080;
@@ -33,9 +34,98 @@ const SANS = 'Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-s
 const SERIF = 'Georgia, "Times New Roman", serif';
 const MUSIC_GAIN = 0.8;
 
+const EXPORT_FRAME_RATE = 30;
+const EXPORT_VIDEO_BITRATE = 3_000_000;
+const EXPORT_AUDIO_BITRATE = 128_000;
+
 const loadedImages = new Map();
 const imagePromises = new Map();
 let grainCanvas = null;
+let videoExportSupportPromise = null;
+let mediabunnyPromise = null;
+let videoExportModulesPromise = null;
+
+function loadMediabunny() {
+    if (!mediabunnyPromise) {
+        mediabunnyPromise = import('mediabunny');
+    }
+
+    return mediabunnyPromise;
+}
+
+/**
+ * WhatsApp only accepts standard MP4 with H.264 video and AAC audio. Detect
+ * whether the browser can encode that pair (native AAC or the bundled WASM
+ * fallback) before revealing the video download button.
+ */
+function detectVideoExportSupport() {
+    if (videoExportSupportPromise) {
+        return videoExportSupportPromise;
+    }
+
+    videoExportSupportPromise = (async () => {
+        try {
+            if (
+                typeof window === 'undefined' ||
+                typeof VideoEncoder === 'undefined' ||
+                typeof VideoFrame === 'undefined' ||
+                typeof Worker === 'undefined'
+            ) {
+                return false;
+            }
+
+            const { Quality, canEncodeAudio, canEncodeVideo } = await loadMediabunny();
+            const videoSupported = await canEncodeVideo('avc', {
+                width: W,
+                height: H,
+                quality: new Quality({ bitrate: EXPORT_VIDEO_BITRATE }),
+                frameRate: EXPORT_FRAME_RATE,
+            });
+
+            if (!videoSupported) {
+                return false;
+            }
+
+            const audioSupported = await canEncodeAudio('aac', {
+                numberOfChannels: 2,
+                sampleRate: 48000,
+                quality: new Quality({ bitrate: EXPORT_AUDIO_BITRATE }),
+            });
+
+            return audioSupported || (typeof WebAssembly === 'object' && WebAssembly !== null);
+        } catch (error) {
+            return false;
+        }
+    })();
+
+    return videoExportSupportPromise;
+}
+
+/**
+ * Loads Mediabunny lazily and registers the WASM AAC encoder when the browser
+ * does not provide a native AAC encoder.
+ */
+function loadVideoExportModules(sampleRate = 48000, numberOfChannels = 2) {
+    if (!videoExportModulesPromise) {
+        videoExportModulesPromise = (async () => {
+            const mediabunny = await loadMediabunny();
+            const nativeAac = await mediabunny.canEncodeAudio('aac', {
+                numberOfChannels,
+                sampleRate,
+                quality: new mediabunny.Quality({ bitrate: EXPORT_AUDIO_BITRATE }),
+            });
+
+            if (!nativeAac) {
+                const { registerAacEncoder } = await import('@mediabunny/aac-encoder');
+                registerAacEncoder();
+            }
+
+            return mediabunny;
+        })();
+    }
+
+    return videoExportModulesPromise;
+}
 
 const clamp = (value, min = 0, max = 1) => Math.min(max, Math.max(min, value));
 const easeOutCubic = (p) => 1 - Math.pow(1 - p, 3);
@@ -1474,28 +1564,6 @@ function drawSlideFrame(ctx, config, slides, index, elapsed) {
     ctx.restore();
 }
 
-function pickMimeType() {
-    if (typeof MediaRecorder === 'undefined') {
-        return '';
-    }
-
-    const candidates = [
-        'video/mp4;codecs=avc1.42E01E',
-        'video/mp4',
-        'video/webm;codecs=vp9',
-        'video/webm;codecs=vp8',
-        'video/webm',
-    ];
-
-    for (const mime of candidates) {
-        if (typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(mime)) {
-            return mime;
-        }
-    }
-
-    return '';
-}
-
 function downloadBlob(blob, filename) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -1661,6 +1729,30 @@ export function mountYearInReview(root) {
         } catch (error) {
             // Gain automation is best-effort; the track still plays.
         }
+    }
+
+    async function buildExportAudioBuffer(endAt) {
+        const original = audio.buffer;
+        if (!original) {
+            return null;
+        }
+
+        const OfflineCtor = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+        if (typeof OfflineCtor !== 'function') {
+            return original;
+        }
+
+        const endAtSeconds = Math.min(endAt, original.duration);
+        const length = Math.max(1, Math.ceil(endAtSeconds * original.sampleRate));
+        const offline = new OfflineCtor(original.numberOfChannels, length, original.sampleRate);
+        const source = offline.createBufferSource();
+        source.buffer = original;
+        const gain = offline.createGain();
+        source.connect(gain).connect(offline.destination);
+        scheduleMusicGain(gain, offline, 0, endAtSeconds);
+        source.start(0);
+
+        return offline.startRendering();
     }
 
     function isSoundAudible() {
@@ -2159,9 +2251,11 @@ export function mountYearInReview(root) {
             return;
         }
 
-        const mime = pickMimeType();
-        if (!mime || !HTMLCanvasElement.prototype.captureStream) {
-            setStatus(ui.videoUnsupported || '');
+        const supported = await detectVideoExportSupport();
+        if (!supported) {
+            root.querySelectorAll('[data-yir-video]').forEach((button) => {
+                button.hidden = true;
+            });
             return;
         }
 
@@ -2203,172 +2297,119 @@ export function mountYearInReview(root) {
         overlay?.setAttribute('aria-hidden', 'false');
 
         const total = slides.reduce((sum, _slide, i) => sum + durationOf(i), 0);
-        const stream = canvas.captureStream(30);
-        const chunks = [];
+        const totalSeconds = total / 1000;
         let cancelled = false;
-        let recorder = null;
-        let exportAudio = null;
-
-        try {
-            const audioReady = await exportAudioPromise;
-            if (audioReady && audio.ctx && audio.buffer) {
-                const audioCtx = audio.ctx;
-                const destination = audioCtx.createMediaStreamDestination();
-                const source = audioCtx.createBufferSource();
-                source.buffer = audio.buffer;
-                const gainNode = audioCtx.createGain();
-                source.connect(gainNode);
-                gainNode.connect(destination);
-                gainNode.connect(audioCtx.destination);
-                const endAt = Math.min(total / 1000, audio.buffer.duration);
-                scheduleMusicGain(gainNode, audioCtx, 0, endAt);
-                stream.addTrack(destination.stream.getAudioTracks()[0]);
-                exportAudio = { source, gain: gainNode, destination };
-            }
-        } catch (error) {
-            exportAudio = null;
-        }
+        let output = null;
 
         const cancel = () => {
             cancelled = true;
-            if (recorder && recorder.state !== 'inactive') {
-                try {
-                    recorder.stop();
-                } catch (error) {
-                    // The stream may already be closing.
-                }
-            }
         };
 
         cancelButton?.addEventListener('click', cancel, { once: true });
 
         try {
-            drawSlideFrame(ctx, config, slides, 0, 0);
-
-            try {
-                recorder = new MediaRecorder(stream, {
-                    mimeType: mime,
-                    videoBitsPerSecond: 5_000_000,
-                });
-            } catch (error) {
-                if (!exportAudio) {
-                    throw error;
-                }
-                stream.getAudioTracks().forEach((track) => {
-                    stream.removeTrack(track);
-                    track.stop();
-                });
+            const audioReady = await exportAudioPromise;
+            let exportAudioBuffer = null;
+            if (audioReady && audio.buffer) {
                 try {
-                    exportAudio.source.stop();
-                } catch (stopError) {
-                    // Source may not have started yet.
-                }
-                exportAudio = null;
-                recorder = new MediaRecorder(stream, {
-                    mimeType: mime,
-                    videoBitsPerSecond: 5_000_000,
-                });
-            }
-
-            const stopped = new Promise((resolve) => {
-                recorder.onstop = resolve;
-            });
-
-            recorder.ondataavailable = (event) => {
-                if (event.data && event.data.size > 0) {
-                    chunks.push(event.data);
-                }
-            };
-
-            if (exportAudio) {
-                try {
-                    exportAudio.source.start(0);
+                    exportAudioBuffer = await buildExportAudioBuffer(totalSeconds);
                 } catch (error) {
-                    exportAudio = null;
+                    exportAudioBuffer = null;
                 }
             }
-
-            recorder.start(250);
-
-            const start = performance.now();
-
-            await new Promise((resolve) => {
-                function frame(now) {
-                    if (cancelled) {
-                        resolve();
-                        return;
-                    }
-
-                    const elapsedMs = Math.min(now - start, total);
-                    const position = locatePosition(slides, elapsedMs);
-                    drawSlideFrame(ctx, config, slides, position.index, position.elapsed);
-
-                    const secondsLeft = Math.max(1, Math.ceil((total - elapsedMs) / 1000));
-                    if (titleElement) {
-                        titleElement.textContent = String(ui.recordingVideo || '').replace(':seconds', String(secondsLeft));
-                    }
-                    if (progressElement) {
-                        progressElement.style.width = `${clamp(elapsedMs / total) * 100}%`;
-                    }
-                    if (labelElement) {
-                        labelElement.textContent = `${Math.round(elapsedMs / 1000)} / ${Math.round(total / 1000)} s`;
-                    }
-
-                    if (elapsedMs >= total) {
-                        setTimeout(resolve, 240);
-                        return;
-                    }
-
-                    requestAnimationFrame(frame);
-                }
-
-                requestAnimationFrame(frame);
-            });
-
-            if (recorder.state !== 'inactive') {
-                const done = stopped;
-                recorder.stop();
-                await done;
-            }
-
-            stream.getTracks().forEach((track) => track.stop());
 
             if (cancelled) {
                 setStatus(ui.exportCancelled || '');
-            } else {
-                const extension = mime.includes('mp4') ? 'mp4' : 'webm';
-                const blob = new Blob(chunks, { type: mime.split(';')[0] });
+                return;
+            }
+
+            const sampleRate = exportAudioBuffer?.sampleRate ?? audio.buffer?.sampleRate ?? 48000;
+            const numberOfChannels = Math.min(2, Math.max(1, exportAudioBuffer?.numberOfChannels ?? 2));
+            const { Output, BufferTarget, Mp4OutputFormat, CanvasSource, AudioBufferSource, Quality } =
+                await loadVideoExportModules(sampleRate, numberOfChannels);
+
+            const target = new BufferTarget();
+            output = new Output({
+                format: new Mp4OutputFormat({ fastStart: 'in-memory' }),
+                target,
+            });
+
+            const videoSource = new CanvasSource(canvas, {
+                codec: 'avc',
+                quality: new Quality({ bitrate: EXPORT_VIDEO_BITRATE }),
+                keyFrameInterval: 2,
+            });
+            output.addVideoTrack(videoSource, { frameRate: EXPORT_FRAME_RATE });
+
+            let audioSource = null;
+            if (exportAudioBuffer) {
+                audioSource = new AudioBufferSource({
+                    codec: 'aac',
+                    quality: new Quality({ bitrate: EXPORT_AUDIO_BITRATE }),
+                });
+                output.addAudioTrack(audioSource);
+            }
+
+            await output.start();
+            drawSlideFrame(ctx, config, slides, 0, 0);
+
+            if (audioSource && exportAudioBuffer) {
+                await audioSource.add(exportAudioBuffer);
+            }
+
+            const frameDuration = 1 / EXPORT_FRAME_RATE;
+            const frameCount = Math.max(1, Math.ceil(totalSeconds * EXPORT_FRAME_RATE));
+
+            for (let frame = 0; frame < frameCount; frame++) {
+                if (cancelled) {
+                    break;
+                }
+
+                const elapsedMs = Math.min(frame * frameDuration * 1000, total);
+                const position = locatePosition(slides, elapsedMs);
+                drawSlideFrame(ctx, config, slides, position.index, position.elapsed);
+                await videoSource.add(frame * frameDuration, frameDuration);
+
+                const secondsLeft = Math.max(1, Math.ceil((total - elapsedMs) / 1000));
                 if (titleElement) {
-                    titleElement.textContent = ui.recordingDone || '';
+                    titleElement.textContent = String(ui.recordingVideo || '').replace(':seconds', String(secondsLeft));
                 }
-                downloadBlob(blob, `${config.fileName || 'picstome'}.${extension}`);
-                setStatus(ui.recordingDone || '');
+                if (progressElement) {
+                    progressElement.style.width = `${clamp(elapsedMs / total) * 100}%`;
+                }
+                if (labelElement) {
+                    labelElement.textContent = `${Math.round(elapsedMs / 1000)} / ${Math.round(totalSeconds)} s`;
+                }
             }
+
+            if (cancelled) {
+                await output.cancel();
+                setStatus(ui.exportCancelled || '');
+                return;
+            }
+
+            await output.finalize();
+
+            if (!target.buffer) {
+                throw new Error('No video data was produced');
+            }
+
+            const blob = new Blob([target.buffer], { type: 'video/mp4' });
+            if (titleElement) {
+                titleElement.textContent = ui.recordingDone || '';
+            }
+            downloadBlob(blob, `${config.fileName || 'picstome'}.mp4`);
+            setStatus(ui.recordingDone || '');
         } catch (error) {
-            if (recorder && recorder.state !== 'inactive') {
+            if (output && output.state !== 'finalized' && output.state !== 'canceled') {
                 try {
-                    recorder.stop();
-                } catch (stopError) {
-                    // Ignore a recorder that already stopped.
+                    await output.cancel();
+                } catch (cancelError) {
+                    // The output may already be closed.
                 }
             }
-            stream.getTracks().forEach((track) => track.stop());
-            setStatus(ui.videoUnsupported || '');
+            setStatus(cancelled ? ui.exportCancelled || '' : ui.videoUnsupported || '');
         } finally {
-            if (exportAudio) {
-                try {
-                    exportAudio.source.stop();
-                } catch (stopError) {
-                    // The source already ended with the story.
-                }
-                try {
-                    exportAudio.source.disconnect();
-                    exportAudio.gain.disconnect();
-                    exportAudio.destination.stream.getTracks().forEach((track) => track.stop());
-                } catch (disconnectError) {
-                    // The nodes may already be torn down.
-                }
-            }
             cancelButton?.removeEventListener('click', cancel);
             overlay?.classList.remove('is-open');
             overlay?.setAttribute('aria-hidden', 'true');
@@ -2401,6 +2442,20 @@ export function mountYearInReview(root) {
     root.querySelectorAll('[data-yir-sound]').forEach((button) => {
         button.addEventListener('click', toggleSound);
     });
+
+    const videoButtons = Array.from(root.querySelectorAll('[data-yir-video]'));
+    if (videoButtons.length > 0) {
+        detectVideoExportSupport().then((supported) => {
+            if (!document.body.contains(root)) {
+                return;
+            }
+
+            videoButtons.forEach((button) => {
+                button.hidden = !supported;
+            });
+            root.dataset.videoExport = supported ? 'true' : 'false';
+        });
+    }
 
     root.addEventListener(
         'pointerdown',

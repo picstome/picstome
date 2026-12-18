@@ -210,7 +210,7 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
                 <button
                     type="button"
                     class="yir-btn"
-                    data-yir-video
+                    data-yir-video hidden
                     aria-label="{{ __('Download video') }}"
                 >
                     <x-icon name="film" class="size-4" />
@@ -317,7 +317,7 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
                     <x-icon name="photo" class="size-4" />
                     {{ __('Download image') }}
                 </button>
-                <button type="button" class="yir-btn w-full" data-yir-video>
+                <button type="button" class="yir-btn w-full" data-yir-video hidden>
                     <x-icon name="film" class="size-4" />
                     {{ __('Download video') }}
                 </button>
