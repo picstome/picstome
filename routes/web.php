@@ -22,11 +22,11 @@ use App\Http\Middleware\RedirectToCanonicalSharedGallerySlug;
 use App\Models\Gallery;
 use App\Models\Photo;
 use App\Models\PhotoVersion;
+use App\Models\User;
 use App\Services\EmailVerificationService;
 use App\Services\PhotoDownloadService;
 use App\Support\SafeRedirect;
 use Facades\App\Services\StripeConnectService;
-use Illuminate\Foundation\Auth\EmailVerificationRequest;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
@@ -244,18 +244,31 @@ Route::get('/stripe-connect/refresh', function () {
 
 Route::livewire('/reset-password/{token}', 'pages::reset-password.token')->name('password.reset')->middleware('guest');
 
-Route::get('/verify-email/{id}/{hash}', function (EmailVerificationRequest $request) {
+Route::get('/verify-email/{id}/{hash}', function (Request $request) {
+    $user = User::query()->findOrFail($request->route('id'));
+
+    abort_unless(hash_equals(sha1($user->getEmailForVerification()), (string) $request->route('hash')), 403);
+
     $fallback = route('galleries', absolute: false).'?verified=1';
     $redirect = SafeRedirect::sanitize($request->string('redirect')->toString());
 
-    app(EmailVerificationService::class)->markVerified($request->user());
+    // The signed link is proof that the address belongs to this account, so
+    // guests can verify without being logged in first. Verifying does not
+    // authenticate them; they still go through the login screen.
+    app(EmailVerificationService::class)->markVerified($user);
 
-    session()->forget(['verification.redirect', 'verification.url']);
+    session()->forget('verification.redirect');
+
+    $target = $redirect ?? $fallback;
+
+    if ($request->user() === null) {
+        return redirect()->route('login', ['redirect' => $target]);
+    }
 
     return $redirect !== null
         ? redirect($redirect)
         : redirect()->intended($fallback);
-})->name('verification.verify')->middleware(['auth', 'signed', 'throttle:6,1']);
+})->name('verification.verify')->middleware(['signed', 'throttle:6,1']);
 
 Route::livewire('/dashboard', 'pages::dashboard')->name('dashboard')->middleware(['auth', 'verified']);
 

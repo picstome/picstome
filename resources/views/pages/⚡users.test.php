@@ -2,10 +2,14 @@
 
 use App\Jobs\PurgeUserAccount;
 use App\Models\Gallery;
+use App\Models\MagicLoginToken;
 use App\Models\Photo;
 use App\Models\User;
+use App\Notifications\VerifyEmail;
+use App\Services\MagicLoginLink;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 
@@ -56,6 +60,175 @@ describe('Users Page', function () {
         $user->refresh();
         $team = $user->personalTeam();
         expect($team->custom_storage_limit)->toBe(12 * 1024 * 1024 * 1024);
+    });
+
+    it('lets an admin update a user\'s email address', function () {
+        Notification::fake();
+
+        $admin = User::factory()->withPersonalTeam()->create([
+            'email' => 'admin@example.com',
+        ]);
+        $user = User::factory()->withPersonalTeam()->create([
+            'email' => 'old@example.com',
+        ]);
+
+        Livewire::actingAs($admin)
+            ->test('pages::users')
+            ->call('editUser', $user->id)
+            ->submit([
+                'userForm.email' => 'new@example.com',
+            ], 'saveUser')
+            ->assertHasNoErrors();
+
+        expect($user->fresh()->email)->toBe('new@example.com');
+
+        Notification::assertSentTo($user, VerifyEmail::class);
+    });
+
+    it('rejects an email address already used by another user', function () {
+        $admin = User::factory()->withPersonalTeam()->create([
+            'email' => 'admin@example.com',
+        ]);
+        $user = User::factory()->withPersonalTeam()->create([
+            'email' => 'old@example.com',
+        ]);
+        User::factory()->withPersonalTeam()->create([
+            'email' => 'taken@example.com',
+        ]);
+
+        Livewire::actingAs($admin)
+            ->test('pages::users')
+            ->call('editUser', $user->id)
+            ->submit([
+                'userForm.email' => 'taken@example.com',
+            ], 'saveUser')
+            ->assertHasErrors(['userForm.email' => 'unique']);
+
+        expect($user->fresh()->email)->toBe('old@example.com');
+    });
+
+    it('keeps the current email valid when saving other account changes', function () {
+        $admin = User::factory()->withPersonalTeam()->create([
+            'email' => 'admin@example.com',
+        ]);
+        $user = User::factory()->withPersonalTeam()->create([
+            'email' => 'current@example.com',
+        ]);
+
+        Livewire::actingAs($admin)
+            ->test('pages::users')
+            ->call('editUser', $user->id)
+            ->submit([
+                'userForm.email' => 'current@example.com',
+                'userForm.monthly_invoice_limit' => 10,
+            ], 'saveUser')
+            ->assertHasNoErrors();
+
+        expect($user->fresh()->email)->toBe('current@example.com')
+            ->and($user->personalTeam()->fresh()->monthly_invoice_limit)->toBe(10);
+    });
+
+    it('rejects an invalid email address', function () {
+        $admin = User::factory()->withPersonalTeam()->create([
+            'email' => 'admin@example.com',
+        ]);
+        $user = User::factory()->withPersonalTeam()->create([
+            'email' => 'old@example.com',
+        ]);
+
+        Livewire::actingAs($admin)
+            ->test('pages::users')
+            ->call('editUser', $user->id)
+            ->submit([
+                'userForm.email' => 'not-an-email',
+            ], 'saveUser')
+            ->assertHasErrors(['userForm.email']);
+
+        expect($user->fresh()->email)->toBe('old@example.com');
+    });
+
+    it('resets verification, revokes magic login links and sends verification when the email changes', function () {
+        Notification::fake();
+
+        $admin = User::factory()->withPersonalTeam()->create([
+            'email' => 'admin@example.com',
+        ]);
+        $user = User::factory()->withPersonalTeam()->create([
+            'email' => 'old@example.com',
+        ]);
+        app(MagicLoginLink::class)->for($user);
+
+        Livewire::actingAs($admin)
+            ->test('pages::users')
+            ->call('editUser', $user->id)
+            ->submit([
+                'userForm.email' => 'new@example.com',
+            ], 'saveUser')
+            ->assertHasNoErrors();
+
+        $user->refresh();
+
+        expect($user->email)->toBe('new@example.com')
+            ->and($user->email_verified_at)->toBeNull()
+            ->and(MagicLoginToken::where('user_id', $user->id)->count())->toBe(0);
+
+        Notification::assertSentTo($user, VerifyEmail::class);
+    });
+
+    it('sends a verification link that verifies the new email for guests', function () {
+        Notification::fake();
+
+        $admin = User::factory()->withPersonalTeam()->create([
+            'email' => 'admin@example.com',
+        ]);
+        $user = User::factory()->withPersonalTeam()->create([
+            'email' => 'old@example.com',
+        ]);
+
+        Livewire::actingAs($admin)
+            ->test('pages::users')
+            ->call('editUser', $user->id)
+            ->submit([
+                'userForm.email' => 'new@example.com',
+            ], 'saveUser')
+            ->assertHasNoErrors();
+
+        $notification = Notification::sent($user, VerifyEmail::class)->first();
+        $actionUrl = $notification->toMail($user->fresh())->actionUrl;
+
+        auth()->logout();
+
+        $this->get($actionUrl)
+            ->assertRedirect(route('login', ['redirect' => '/galleries?verified=1'], absolute: false));
+
+        expect($user->fresh()->hasVerifiedEmail())->toBeTrue();
+    });
+
+    it('lets an admin mark the new email as verified when changing it', function () {
+        Notification::fake();
+
+        $admin = User::factory()->withPersonalTeam()->create([
+            'email' => 'admin@example.com',
+        ]);
+        $user = User::factory()->withPersonalTeam()->unverified()->create([
+            'email' => 'old@example.com',
+        ]);
+
+        Livewire::actingAs($admin)
+            ->test('pages::users')
+            ->call('editUser', $user->id)
+            ->set('userForm.email', 'new@example.com')
+            ->submit([
+                'userForm.emailVerified' => true,
+            ], 'saveUser')
+            ->assertHasNoErrors();
+
+        $user->refresh();
+
+        expect($user->email)->toBe('new@example.com')
+            ->and($user->hasVerifiedEmail())->toBeTrue();
+
+        Notification::assertNotSentTo($user, VerifyEmail::class);
     });
 
     it('lets an admin update a user\'s monthly invoice limit', function () {
@@ -534,4 +707,25 @@ it('shows the email verification state in the browser', function () {
 
     $page->assertSee('Email verified')
         ->assertSee('Mark the address as verified without sending the confirmation email.');
+})->group('browser');
+
+it('changes a user email from the admin edit flyout in the browser', function () {
+    config(['picstome.admin_emails' => ['admin@example.com']]);
+
+    $admin = User::factory()->withPersonalTeam()->create(['email' => 'admin@example.com']);
+    $user = User::factory()->withPersonalTeam()->create([
+        'email' => 'pending@example.com',
+    ]);
+
+    actingAs($admin);
+
+    $page = visit('/users');
+
+    $page->click('@edit-user-'.$user->id)
+        ->wait(0.5)
+        ->fill('[data-test="edit-user-email"]', 'updated@example.com')
+        ->click('Save changes')
+        ->wait(1);
+
+    expect($user->fresh()->email)->toBe('updated@example.com');
 })->group('browser');
