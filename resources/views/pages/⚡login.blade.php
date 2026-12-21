@@ -93,14 +93,6 @@ new #[Layout('layouts.guest')] class extends Component
 
         Session::regenerate();
 
-        // A guest opened the verification email: complete it now and let the
-        // verification route send them to the return URL carried by the link.
-        $verificationUrl = session()->pull('verification.url');
-
-        if (is_string($verificationUrl) && $verificationUrl !== '') {
-            return redirect()->to($verificationUrl);
-        }
-
         // Verification is mandatory: bring the return URL along so the
         // verification email can send them back to the page they wanted.
         if (! Auth::user()->hasVerifiedEmail()) {

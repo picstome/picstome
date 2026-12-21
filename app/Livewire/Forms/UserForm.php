@@ -3,11 +3,15 @@
 namespace App\Livewire\Forms;
 
 use App\Models\User;
+use App\Services\MagicLoginLink;
+use Illuminate\Validation\Rule;
 use Livewire\Form;
 
 class UserForm extends Form
 {
     public ?User $user = null;
+
+    public string $email = '';
 
     public ?float $custom_storage_limit = null;
 
@@ -29,6 +33,7 @@ class UserForm extends Form
     public function setUser(User $user): void
     {
         $this->user = $user;
+        $this->email = $user->email;
 
         $team = $user->personalTeam();
 
@@ -43,9 +48,28 @@ class UserForm extends Form
         $this->emailVerified = $user->hasVerifiedEmail();
     }
 
+    /**
+     * A different address has not been proven yet, so mirror the profile
+     * settings: changing the email clears the verification state. The admin
+     * can still switch it back on explicitly before saving.
+     */
+    public function updatedEmail(): void
+    {
+        $this->emailVerified = $this->email === $this->user?->email
+            && $this->user->hasVerifiedEmail();
+    }
+
     public function update(): void
     {
         $this->validate([
+            'email' => [
+                'required',
+                'string',
+                'lowercase',
+                'email',
+                'max:255',
+                Rule::unique(User::class)->ignore($this->user->id),
+            ],
             'custom_storage_limit' => 'nullable|numeric|min:0',
             'monthly_contract_limit' => 'nullable|integer|min:0',
             'monthly_invoice_limit' => 'nullable|integer|min:0',
@@ -53,12 +77,23 @@ class UserForm extends Form
             'emailVerified' => 'boolean',
         ]);
 
+        $emailChanged = $this->email !== $this->user->email;
+
         // The verification flag is saved even when the account has no team.
         $this->user->forceFill([
+            'email' => $this->email,
             'email_verified_at' => $this->emailVerified
                 ? ($this->user->email_verified_at ?? now())
                 : null,
         ])->save();
+
+        if ($emailChanged) {
+            app(MagicLoginLink::class)->revokeFor($this->user);
+
+            if (! $this->user->hasVerifiedEmail()) {
+                $this->user->sendEmailVerificationNotification();
+            }
+        }
 
         if (! $team = $this->user->personalTeam()) {
             return;

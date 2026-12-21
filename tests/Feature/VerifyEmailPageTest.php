@@ -86,7 +86,7 @@ describe('Email Verification', function () {
             ->assertRedirect(route('galleries', absolute: false).'?verified=1');
     });
 
-    it('sends guests who open the verification email to login with the return URL', function () {
+    it('verifies guests who open the verification email and sends them to login with the return URL', function () {
         $user = User::factory()->unverified()->create();
         $redirect = '/subscribe?plan=pro&storage=250gb&ps_from=bf2026';
 
@@ -99,10 +99,10 @@ describe('Email Verification', function () {
         $this->get($verificationUrl)
             ->assertRedirect(route('login', ['redirect' => $redirect], absolute: false));
 
-        expect(session('verification.url'))->toContain('/verify-email/'.$user->id);
+        expect($user->fresh()->hasVerifiedEmail())->toBeTrue();
     });
 
-    it('completes the verification and returns to the subscribe URL after logging in', function () {
+    it('returns to the subscribe URL after logging in following a guest verification', function () {
         $user = User::factory()->unverified()->create([
             'email' => 'verify-after-login@example.com',
             'password' => Hash::make('password'),
@@ -118,16 +118,15 @@ describe('Email Verification', function () {
         $this->get($verificationUrl)
             ->assertRedirect(route('login', ['redirect' => $redirect], absolute: false));
 
-        Livewire::test('pages::login')
+        expect($user->fresh()->hasVerifiedEmail())->toBeTrue();
+
+        Livewire::withQueryParams(['redirect' => $redirect])
+            ->test('pages::login')
             ->submit([
                 'form.email' => 'verify-after-login@example.com',
                 'form.password' => 'password',
             ], 'login')
-            ->assertRedirect($verificationUrl);
-
-        $this->get($verificationUrl)->assertRedirect($redirect);
-
-        expect($user->fresh()->hasVerifiedEmail())->toBeTrue();
+            ->assertRedirect($redirect);
     });
 
     it('logging out from the verification screen keeps other devices signed in', function () {

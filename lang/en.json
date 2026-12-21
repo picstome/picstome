@@ -1930,5 +1930,6 @@
     "Your :year in photos is ready": "Your :year in photos is ready",
     "See your Year in Review": "See your Year in Review",
     "A story built with your photos, favorites, galleries and clients.": "A story built with your photos, favorites, galleries and clients.",
-    "See my story": "See my story"
+    "See my story": "See my story",
+    "Changing the email resets verification, revokes pending login links and sends a verification email if the address stays unverified.": "Changing the email resets verification, revokes pending login links and sends a verification email if the address stays unverified."
 }

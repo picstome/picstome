@@ -641,7 +641,13 @@ new class extends Component
 
                 <x-ts-input :value="$userForm->user->name" :label="__('Name')" readonly />
 
-                <x-ts-input :value="$userForm->user->email" :label="__('Email')" readonly />
+                <x-ts-input
+                    wire:model.live="userForm.email"
+                    :label="__('Email')"
+                    type="email"
+                    :description="__('Changing the email resets verification, revokes pending login links and sends a verification email if the address stays unverified.')"
+                    data-test="edit-user-email"
+                />
 
                 <div class="space-y-4 rounded-lg border border-zinc-200 p-4 dark:border-white/10">
                     <x-ts-switch

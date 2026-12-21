@@ -2,7 +2,6 @@
 
 use App\Http\Middleware\SampleNoisyNightwatchRequests;
 use App\Http\Middleware\SetLocale;
-use App\Support\SafeRedirect;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -61,16 +60,6 @@ return Application::configure(basePath: dirname(__DIR__))
                 ], 401);
             }
 
-            // Guests opening the verification email must log in first. Keep
-            // the signed link for after login and show the return URL on the
-            // login screen so campaign/tracking parameters are not lost.
-            if ($request->routeIs('verification.verify')) {
-                session()->put('verification.url', $request->fullUrl());
-
-                return redirect()->route('login', array_filter([
-                    'redirect' => SafeRedirect::sanitize($request->string('redirect')->toString()),
-                ]));
-            }
         });
 
         $exceptions->reportable(static function (Throwable $e) {
