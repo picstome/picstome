@@ -183,7 +183,6 @@ new class extends Component
         :back="['href' => route('photoshoots'), 'label' => __('Photoshoots')]"
         :title="$photoshoot->name"
         :meta="collect([$photoshoot->date?->translatedFormat('l, j F'), $photoshoot->customer?->name ?? $photoshoot->customer_name])->filter()->implode(' · ')"
-        class="mt-4 lg:mt-8"
     >
         <div class="flex flex-wrap gap-4">
             <x-dropdown position="bottom-end">

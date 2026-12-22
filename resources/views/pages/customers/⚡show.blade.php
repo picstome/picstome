@@ -156,7 +156,6 @@ new class extends Component
         :back="['href' => route('customers'), 'label' => __('Customers')]"
         :title="$customer->name"
         :meta="collect([$customer->email, $customer->phone])->filter()->implode(' · ')"
-        class="mt-4 lg:mt-8"
     >
         @if ($this->sharedGalleriesCount > 0)
             <x-ts-modal-trigger name="client-link">

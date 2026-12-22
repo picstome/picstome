@@ -277,7 +277,6 @@ new class extends Component
         :title="$this->invoice->full_number ?? __('Draft')"
         :subtitle="($this->invoice->isRectificative() ? __('Corrective invoice') : __('Invoice')).($this->invoice->issue_date ? ' · '.$this->invoice->issue_date->format('Y-m-d') : '')"
         :meta="$this->invoice->customer?->name"
-        class="mt-4 lg:mt-8"
     >
         <x-slot:badges>
             <x-ts-badge :color="$this->invoice->isIssued() ? 'green' : ($this->invoice->isRectified() ? 'orange' : 'zinc')" inset>

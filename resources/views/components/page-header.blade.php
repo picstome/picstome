@@ -5,6 +5,7 @@
     'meta' => null,
     'accent' => 'coral',
     'back' => null,
+    'backDesktop' => false,
 ])
 
 @php
@@ -23,7 +24,12 @@
                 <a
                     href="{{ $back['href'] }}"
                     wire:navigate
-                    class="text-brand-ink/55 hover:text-brand-ink dark:text-brand-sage/60 dark:hover:text-brand-cream mb-2 inline-flex items-center gap-1 text-xs font-medium transition"
+                    data-page-header-back
+                    data-back-desktop="{{ $backDesktop ? 'true' : 'false' }}"
+                    @class([
+                        'text-brand-ink/55 hover:text-brand-ink dark:text-brand-sage/60 dark:hover:text-brand-cream mb-2 inline-flex items-center gap-1 text-xs font-medium transition',
+                        'lg:hidden' => ! $backDesktop,
+                    ])
                 >
                     <x-icon name="chevron-left" class="size-3.5" />
                     {{ $back['label'] }}

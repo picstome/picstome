@@ -226,7 +226,6 @@ new class extends Component
             $gallery->getFormattedStorageSize().' '.__('total storage'),
             $gallery->expiration_date ? __('Expires on').' '.$gallery->expiration_date->isoFormat('l') : null,
         ])->filter()->implode(' · ')"
-        class="mt-4 lg:mt-8"
     >
         <x-slot:badges>
             @if ($gallery->is_shared)
