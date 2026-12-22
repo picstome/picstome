@@ -2476,5 +2476,6 @@
     "See your Year in Review": "Mira tu resumen del año",
     "A story built with your photos, favorites, galleries and clients.": "Una historia hecha con tus fotos, favoritas, galerías y clientes.",
     "See my story": "Ver mi historia",
-    "Changing the email resets verification, revokes pending login links and sends a verification email if the address stays unverified.": "Cambiar el correo restablece la verificación, revoca los enlaces de acceso pendientes y envía un correo de verificación si la dirección queda sin verificar."
+    "Changing the email resets verification, revokes pending login links and sends a verification email if the address stays unverified.": "Cambiar el correo restablece la verificación, revoca los enlaces de acceso pendientes y envía un correo de verificación si la dirección queda sin verificar.",
+    "Photo :current of :total": "Foto :current de :total"
 }

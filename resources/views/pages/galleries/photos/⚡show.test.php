@@ -58,6 +58,67 @@ test('the back link keeps the favorites filter and target anchor', function () {
     );
 });
 
+test('the back button names the gallery destination', function () {
+    $gallery = Gallery::factory()->for($this->team)->create(['name' => 'Boda Ana']);
+    $photo = Photo::factory()->for($gallery)->create();
+
+    Livewire::actingAs($this->user)
+        ->test('pages::galleries.photos.show', ['photo' => $photo])
+        ->assertSeeHtml('data-photo-back')
+        ->assertSee('Gallery')
+        ->assertSee('Back to gallery Boda Ana');
+});
+
+test('the viewer shows the position of the photo in the current set', function () {
+    $gallery = Gallery::factory()->for($this->team)->create();
+    Photo::factory()->for($gallery)->create(['name' => 'a.jpg']);
+    $second = Photo::factory()->for($gallery)->create(['name' => 'b.jpg']);
+    Photo::factory()->for($gallery)->create(['name' => 'c.jpg']);
+
+    $component = Livewire::actingAs($this->user)
+        ->test('pages::galleries.photos.show', ['photo' => $second]);
+
+    expect($component->instance()->photoPosition)->toBe(['current' => 2, 'total' => 3]);
+
+    $component->assertSee('2 / 3')
+        ->assertSeeHtml('data-photo-position');
+});
+
+test('the photo position follows the active favorites set', function () {
+    $gallery = Gallery::factory()->for($this->team)->create();
+    Photo::factory()->for($gallery)->favorited()->create(['name' => 'a.jpg']);
+    Photo::factory()->for($gallery)->create(['name' => 'b.jpg']);
+    $favorite = Photo::factory()->for($gallery)->favorited()->create(['name' => 'c.jpg']);
+
+    $component = Livewire::actingAs($this->user)
+        ->withQueryParams(['navigateFavorites' => true])
+        ->test('pages::galleries.photos.show', ['photo' => $favorite]);
+
+    expect($component->instance()->photoPosition)->toBe(['current' => 2, 'total' => 2]);
+});
+
+test('the photo position is hidden when there is only one photo', function () {
+    $gallery = Gallery::factory()->for($this->team)->create();
+    $photo = Photo::factory()->for($gallery)->create();
+
+    Livewire::actingAs($this->user)
+        ->test('pages::galleries.photos.show', ['photo' => $photo])
+        ->assertDontSeeHtml('data-photo-position');
+});
+
+test('the photo position is hidden when the photo is outside the current set', function () {
+    $gallery = Gallery::factory()->for($this->team)->create();
+    $archived = Photo::factory()->for($gallery)->create(['name' => 'a.jpg', 'archived_at' => now()]);
+    Photo::factory()->for($gallery)->create(['name' => 'b.jpg']);
+
+    $component = Livewire::actingAs($this->user)
+        ->test('pages::galleries.photos.show', ['photo' => $archived]);
+
+    expect($component->instance()->photoPosition['current'])->toBeNull();
+
+    $component->assertDontSeeHtml('data-photo-position');
+});
+
 test('users can open a pdf photo from an inline open button', function () {
     $photo = Photo::factory()->pdf()->for(Gallery::factory()->for($this->team))->create();
 
@@ -793,6 +854,168 @@ test('full-size images use the thumbnail as a placeholder while loading', functi
         ->assertSee('background-size: cover', false)
         ->assertSee('background-repeat: no-repeat', false);
 });
+
+test('zoomed photos expose desktop pan handlers and a grab cursor', function () {
+    Photo::factory()->for(Gallery::factory()->for($this->team))->create();
+
+    actingAs($this->user)
+        ->get('/galleries/1/photos/1')
+        ->assertSuccessful()
+        ->assertSee('startPan($event)', false)
+        ->assertSee('onPointerMove($event)', false)
+        ->assertSee('onFullImageClick()', false)
+        ->assertSee('cursor-grab', false)
+        ->assertSee('cursor-grabbing', false)
+        ->assertSee('draggable="false"', false)
+        ->assertDontSee('hover:cursor-zoom-out', false);
+});
+
+test('a zoomed photo pans with the mouse and stops at the image edges', function () {
+    $gallery = Gallery::factory()->for($this->team)->create();
+    $photo = Photo::factory()->for($gallery)->create();
+
+    $this->actingAs($this->user);
+
+    $page = visit("/galleries/{$gallery->id}/photos/{$photo->id}");
+    $page->resize(1280, 800);
+    waitForAlpineRoot($page, '[data-full-image]', 10000);
+
+    // A real 1600x1000 image lets the test assert the exact pan bounds.
+    $page->script(<<<'JS'
+        (() => {
+            const image = document.querySelector('[data-full-image]')
+            image.src = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+                '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000"><rect width="1600" height="1000" fill="#336699"/></svg>',
+            )
+        })()
+    JS);
+
+    waitForBrowserValue($page, <<<'JS'
+        const image = document.querySelector('[data-full-image]')
+
+        return image && image.naturalWidth === 1600 ? 1 : null;
+    JS);
+
+    $page->script("document.querySelector('#photo img:not([data-full-image])').click()");
+    $page->wait(0.2);
+
+    expect($page->script("document.querySelector('[data-full-image]').style.display"))->not->toBe('none');
+
+    $drag = <<<'JS'
+        (points) => {
+            const el = document.querySelector('#photo')
+            const fire = (type, x, y) => el.dispatchEvent(new PointerEvent(type, {
+                bubbles: true,
+                cancelable: true,
+                pointerId: 1,
+                pointerType: 'mouse',
+                button: 0,
+                buttons: type === 'pointerup' ? 0 : 1,
+                clientX: x,
+                clientY: y,
+            }))
+
+            fire('pointerdown', points[0][0], points[0][1])
+
+            for (const [x, y] of points.slice(1)) {
+                fire('pointermove', x, y)
+            }
+
+            const [endX, endY] = points[points.length - 1]
+            fire('pointerup', endX, endY)
+        }
+    JS;
+
+    $page->script('('.$drag.')([[640, 400], [500, 350]])');
+    $page->wait(0.2);
+
+    expect($page->script("document.querySelector('[data-full-image]').style.transform"))
+        ->toBe('translate(-140px, -50px) scale(2)');
+
+    // Releasing after a drag must not reset the zoom before the click fires.
+    $page->script("document.querySelector('[data-full-image]').dispatchEvent(new MouseEvent('click', { bubbles: true }))");
+    $page->wait(0.1);
+
+    expect($page->script("document.querySelector('[data-full-image]').style.display"))->not->toBe('none');
+
+    // A real click (pointerdown + pointerup + click) exits zoom. The pointerdown
+    // handler must not swallow the click when there was no drag.
+    $page->click('[data-full-image]');
+    $page->wait(0.2);
+
+    expect($page->script("document.querySelector('[data-full-image]').style.display"))->toBe('none');
+
+    $page->script("document.querySelector('#photo img:not([data-full-image])').click()");
+    $page->wait(0.2);
+
+    $page->script('('.$drag.')([[640, 400], [-5000, -5000]])');
+    $page->wait(0.2);
+
+    expect($page->script("document.querySelector('[data-full-image]').style.transform"))
+        ->toBe($page->script(<<<'JS'
+            (() => {
+                const image = document.querySelector('[data-full-image]')
+                const viewport = document.querySelector('#photo')
+                const fit = Math.min(image.offsetWidth / image.naturalWidth, image.offsetHeight / image.naturalHeight)
+                const maxX = Math.max(0, (image.naturalWidth * fit * 2 - viewport.clientWidth) / 2)
+                const maxY = Math.max(0, (image.naturalHeight * fit * 2 - viewport.clientHeight) / 2)
+
+                return `translate(-${maxX}px, -${maxY}px) scale(2)`
+            })()
+        JS));
+
+    $page->script('('.$drag.')([[640, 400], [5000, 5000]])');
+    $page->wait(0.2);
+
+    expect($page->script("document.querySelector('[data-full-image]').style.transform"))
+        ->toBe($page->script(<<<'JS'
+            (() => {
+                const image = document.querySelector('[data-full-image]')
+                const viewport = document.querySelector('#photo')
+                const fit = Math.min(image.offsetWidth / image.naturalWidth, image.offsetHeight / image.naturalHeight)
+                const maxX = Math.max(0, (image.naturalWidth * fit * 2 - viewport.clientWidth) / 2)
+                const maxY = Math.max(0, (image.naturalHeight * fit * 2 - viewport.clientHeight) / 2)
+
+                return `translate(${maxX}px, ${maxY}px) scale(2)`
+            })()
+        JS));
+
+    $page->click('[data-full-image]');
+    $page->wait(0.2);
+
+    expect($page->script("document.querySelector('[data-full-image]').style.display"))->toBe('none');
+})->group('browser');
+
+test('the viewer shows the photo position and hides it while zoomed', function () {
+    $gallery = Gallery::factory()->for($this->team)->create();
+    Photo::factory()->for($gallery)->create(['name' => 'a.jpg']);
+    $second = Photo::factory()->for($gallery)->create(['name' => 'b.jpg']);
+    Photo::factory()->for($gallery)->create(['name' => 'c.jpg']);
+
+    $this->actingAs($this->user);
+
+    $page = visit("/galleries/{$gallery->id}/photos/{$second->id}");
+
+    $state = waitForBrowserValue($page, <<<'JS'
+        const position = document.querySelector('[data-photo-position]')
+        const back = document.querySelector('[data-photo-back]')
+
+        return position && back ? {
+            position: position.textContent.trim(),
+            back: back.textContent.trim(),
+            backHref: back.getAttribute('href'),
+        } : null;
+    JS, 10000);
+
+    expect($state['position'])->toBe('2 / 3')
+        ->and($state['back'])->toBe('Gallery')
+        ->and($state['backHref'])->toContain('/galleries/'.$gallery->id);
+
+    $page->script("document.querySelector('#photo img:not([data-full-image])').click()");
+    $page->wait(0.2);
+
+    expect($page->script("document.querySelector('[data-photo-position]').offsetParent === null"))->toBeTrue();
+})->group('browser');
 
 test('pinch uses the full image and disables swipe until zoom is left', function () {
     $gallery = Gallery::factory()->for($this->team)->create();

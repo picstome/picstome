@@ -115,6 +115,25 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
     }
 
     /**
+     * Position of the current photo inside the ordered set being browsed.
+     * Reuses `currentIds`, so the viewer counter follows the active tab,
+     * filters and sort exactly like previous/next navigation does.
+     *
+     * @return array{current: int|null, total: int}
+     */
+    #[Computed]
+    public function photoPosition(): array
+    {
+        $ids = $this->currentIds;
+        $index = $ids->search($this->photo->id);
+
+        return [
+            'current' => $index === false ? null : $index + 1,
+            'total' => $ids->count(),
+        ];
+    }
+
+    /**
      * Deep link from the guest comment notification: open the comment list and
      * highlight the matching comment.
      *
@@ -472,6 +491,12 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
         panStartY: 0,
         panStartTranslateX: 0,
         panStartTranslateY: 0,
+        dragging: false,
+        dragMoved: false,
+        dragStartX: 0,
+        dragStartY: 0,
+        dragStartTranslateX: 0,
+        dragStartTranslateY: 0,
         heartPulse: false,
         ratingHud: false,
         ratingHudValue: 0,
@@ -614,6 +639,10 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
                 if (this.scale <= 1.01) {
                     this.translateX = 0
                     this.translateY = 0
+                } else {
+                    const pan = this.clampPan(this.translateX, this.translateY)
+                    this.translateX = pan.x
+                    this.translateY = pan.y
                 }
 
                 return
@@ -621,8 +650,12 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
 
             if (event.touches.length === 1 && this.scale > 1.01) {
                 const touch = event.touches[0]
-                this.translateX = this.panStartTranslateX + (touch.clientX - this.panStartX)
-                this.translateY = this.panStartTranslateY + (touch.clientY - this.panStartY)
+                const pan = this.clampPan(
+                    this.panStartTranslateX + (touch.clientX - this.panStartX),
+                    this.panStartTranslateY + (touch.clientY - this.panStartY),
+                )
+                this.translateX = pan.x
+                this.translateY = pan.y
             }
         },
         onTouchEnd(event) {
@@ -684,6 +717,8 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
             this.scale = 1
             this.translateX = 0
             this.translateY = 0
+            this.dragging = false
+            this.dragMoved = false
         },
         toggleZoom() {
             if (this.scale > 1.01) {
@@ -694,6 +729,109 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
 
             this.zoom = true
             this.scale = 2
+        },
+        clampPan(x, y) {
+            const viewport = document.getElementById('photo')
+            const image = viewport?.querySelector('[data-full-image]')
+
+            if (! image || ! viewport || ! image.naturalWidth || ! image.naturalHeight) {
+                return { x, y }
+            }
+
+            // offset* ignores CSS transforms, so the bounds stay stable while
+            // the image is being dragged. The painted content can be smaller
+            // than the element box because of object-contain; measure that
+            // box the same way the annotation layer does.
+            const fit = Math.min(
+                image.offsetWidth / image.naturalWidth,
+                image.offsetHeight / image.naturalHeight,
+            )
+            const renderedWidth = image.naturalWidth * fit * this.scale
+            const renderedHeight = image.naturalHeight * fit * this.scale
+            const maxOffsetX = Math.max(0, (renderedWidth - viewport.clientWidth) / 2)
+            const maxOffsetY = Math.max(0, (renderedHeight - viewport.clientHeight) / 2)
+            const layoutCenterX = image.offsetLeft + image.offsetWidth / 2
+            const layoutCenterY = image.offsetTop + image.offsetHeight / 2
+            const viewportCenterX = viewport.clientWidth / 2
+            const viewportCenterY = viewport.clientHeight / 2
+            const minX = viewportCenterX - maxOffsetX - layoutCenterX
+            const maxX = viewportCenterX + maxOffsetX - layoutCenterX
+            const minY = viewportCenterY - maxOffsetY - layoutCenterY
+            const maxY = viewportCenterY + maxOffsetY - layoutCenterY
+
+            return {
+                x: Math.min(maxX, Math.max(minX, x)),
+                y: Math.min(maxY, Math.max(minY, y)),
+            }
+        },
+        startPan(event) {
+            if (! this.zoom || this.scale <= 1.01 || event.pointerType === 'touch') {
+                return
+            }
+
+            if (event.button !== 0) {
+                return
+            }
+
+            if (
+                event.target instanceof Element &&
+                event.target.closest(
+                    'button, a, input, textarea, select, [contenteditable], [data-no-gesture], [data-closeup-panel]',
+                )
+            ) {
+                return
+            }
+
+            event.preventDefault()
+            this.dragging = true
+            this.dragMoved = false
+            this.dragStartX = event.clientX
+            this.dragStartY = event.clientY
+            this.dragStartTranslateX = this.translateX
+            this.dragStartTranslateY = this.translateY
+        },
+        onPointerMove(event) {
+            if (! this.dragging) {
+                return
+            }
+
+            const dx = event.clientX - this.dragStartX
+            const dy = event.clientY - this.dragStartY
+
+            if (! this.dragMoved) {
+                if (Math.hypot(dx, dy) < 4) {
+                    return
+                }
+
+                this.dragMoved = true
+            }
+
+            const pan = this.clampPan(
+                this.dragStartTranslateX + dx,
+                this.dragStartTranslateY + dy,
+            )
+            this.translateX = pan.x
+            this.translateY = pan.y
+        },
+        onPointerUp() {
+            if (! this.dragging) {
+                return
+            }
+
+            this.dragging = false
+        },
+        onFullImageClick() {
+            if (this.isMobile()) {
+                return
+            }
+
+            if (this.dragMoved) {
+                this.dragMoved = false
+
+                return
+            }
+
+            this.resetZoom()
         },
         navigatePhoto(direction) {
             if (this.navigating) {
@@ -760,6 +898,10 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
         @touchmove.prevent="onTouchMove($event)"
         @touchend="onTouchEnd($event)"
         @touchcancel="onTouchEnd($event)"
+        @pointerdown="startPan($event)"
+        @pointermove.window="onPointerMove($event)"
+        @pointerup.window="onPointerUp($event)"
+        @pointercancel.window="onPointerUp($event)"
     >
         @if ($photo->isImage())
             <img
@@ -788,9 +930,14 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
                 x-bind:style="{ transform: 'translate(' + translateX + 'px, ' + translateY + 'px) scale(' + scale + ')' }"
                 x-on:load="loaded = true; $el.style.backgroundImage = 'none'"
                 x-on:error="errored = true"
-                @click="if (!isMobile()) resetZoom()"
-                class="mx-auto max-h-full max-w-full object-contain hover:cursor-zoom-out"
-                :class="loaded || errored ? '' : 'animate-pulse bg-black/60 dark:bg-white/60 h-full w-full'"
+                @click="onFullImageClick()"
+                @dragstart.prevent
+                draggable="false"
+                class="mx-auto max-h-full max-w-full object-contain select-none"
+                :class="[
+                    loaded || errored ? '' : 'animate-pulse bg-black/60 dark:bg-white/60 h-full w-full',
+                    dragging ? 'cursor-grabbing' : 'cursor-grab',
+                ]"
                 alt="{{ $photo->name }}"
                 x-cloak
                 data-full-image
@@ -836,7 +983,7 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
                 :href="$this->galleryUrl"
                 icon="arrow-left"
                 icon:variant="micro"
-                size="sm"
+                size="xs"
                 variant="primary"
                 class="btn-ink"
                 data-photo-back
@@ -844,8 +991,20 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
                 :tooltip="__('Back to gallery :name', ['name' => $photo->gallery->name])"
                 :aria-label="__('Back to gallery :name', ['name' => $photo->gallery->name])"
             >
-                {{ __('Back') }}
+                {{ __('Gallery') }}
             </x-ts-button>
+
+            @php($position = $this->photoPosition)
+
+            @if ($position['current'] !== null && $position['total'] > 1)
+                <span
+                    class="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-zinc-900/55 px-2.5 py-1 text-[11px] leading-none font-medium text-white/85 tabular-nums shadow-sm backdrop-blur-md select-none dark:bg-white/10 dark:text-white/80"
+                    data-photo-position
+                    aria-label="{{ __('Photo :current of :total', ['current' => $position['current'], 'total' => $position['total']]) }}"
+                >
+                    {{ $position['current'] }} / {{ $position['total'] }}
+                </span>
+            @endif
 
             <x-photo-info :$photo :facts="$photo->infoFacts()" :comments-count="$this->comments->count()" />
         </div>
