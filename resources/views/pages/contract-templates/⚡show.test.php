@@ -28,6 +28,15 @@ test('users can view their team template', function () {
     expect($component->contractTemplate->is($template))->toBeTrue();
 });
 
+test('the template detail keeps the back link on desktop', function () {
+    $template = ContractTemplate::factory()->for($this->team)->create();
+
+    actingAs($this->user)
+        ->get('/contract-templates/'.$template->id)
+        ->assertOk()
+        ->assertSee('data-back-desktop="true"', false);
+});
+
 test('guests cannot view any templates', function () {
     ContractTemplate::factory()->create();
 

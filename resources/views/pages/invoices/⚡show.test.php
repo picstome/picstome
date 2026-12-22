@@ -661,3 +661,49 @@ it('shows the payments of the invoice and the pending amount', function () {
         ->assertSee('Pending')
         ->assertSee('0.00');
 });
+
+it('hides the back link on desktop and shows it on mobile', function () {
+    $invoice = $this->issuance->issue(draftInvoice($this->team));
+
+    $this->actingAs($this->user);
+
+    $page = visit('/invoices/'.$invoice->ulid);
+    $page->resize(1280, 800);
+
+    $hiddenOnDesktop = waitForBrowserValue($page, <<<'JS'
+        const back = document.querySelector('[data-page-header-back]')
+
+        return back && back.offsetParent === null ? 1 : null;
+    JS, 10000);
+
+    expect($hiddenOnDesktop)->toBe(1);
+
+    $page->resize(375, 800);
+
+    $visibleOnMobile = waitForBrowserValue($page, <<<'JS'
+        const back = document.querySelector('[data-page-header-back]')
+
+        return back && back.offsetParent !== null ? 1 : null;
+    JS, 10000);
+
+    expect($visibleOnMobile)->toBe(1);
+})->group('browser');
+
+it('hides the back link after navigating to a draft invoice from the list', function () {
+    $invoice = draftInvoice($this->team);
+
+    $this->actingAs($this->user);
+
+    $page = visit('/invoices');
+    $page->resize(1280, 800);
+    $page->click('a.absolute[href$="/invoices/'.$invoice->ulid.'"]');
+    $page->wait(0.8);
+
+    $hiddenOnDesktop = waitForBrowserValue($page, <<<'JS'
+        const back = document.querySelector('[data-page-header-back]')
+
+        return back && back.offsetParent === null ? 1 : null;
+    JS, 10000);
+
+    expect($hiddenOnDesktop)->toBe(1);
+})->group('browser');

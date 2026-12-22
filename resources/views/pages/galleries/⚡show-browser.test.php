@@ -741,3 +741,46 @@ test('editing a gallery searches the photoshoot list instead of scrolling it', f
 
     $page->assertNoJavascriptErrors();
 })->group('browser');
+
+test('the gallery header starts directly inside the app padding and only shows the back link on mobile', function () {
+    $gallery = Gallery::factory()->for($this->team)->create();
+
+    $this->actingAs($this->user);
+
+    $page = visit('/galleries/'.$gallery->id);
+    $page->resize(1280, 800);
+
+    $offset = waitForBrowserValue($page, <<<'JS'
+        const main = document.querySelector('main')
+        const header = main?.querySelector('header')
+
+        if (! main || ! header) return null
+
+        return {
+            top: Math.round(header.getBoundingClientRect().top - main.getBoundingClientRect().top),
+            padding: parseFloat(getComputedStyle(main).paddingTop),
+        }
+    JS, 10000);
+
+    expect($offset['top'])->toEqual((int) $offset['padding']);
+
+    // On desktop the sidebar already marks the current section, so the back
+    // link would only repeat the same destination.
+    $desktopBackHidden = waitForBrowserValue($page, <<<'JS'
+        const back = document.querySelector('[data-page-header-back]')
+
+        return back && back.offsetParent === null ? 1 : null;
+    JS, 10000);
+
+    expect($desktopBackHidden)->toBe(1);
+
+    $page->resize(375, 800);
+
+    $mobileBackVisible = waitForBrowserValue($page, <<<'JS'
+        const back = document.querySelector('[data-page-header-back]')
+
+        return back && back.offsetParent !== null ? 1 : null;
+    JS, 10000);
+
+    expect($mobileBackVisible)->toBe(1);
+})->group('browser');

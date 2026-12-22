@@ -347,6 +347,19 @@ it('requires authentication', function () {
     $this->get(route('invoices.create'))->assertRedirect(route('login'));
 });
 
+it('keeps the back link on desktop only when editing an invoice', function () {
+    Livewire::actingAs($this->user)
+        ->test('pages::invoices.create')
+        ->assertSee('data-back-desktop="false"', false);
+
+    $draft = draftInvoice($this->team);
+
+    Livewire::withQueryParams(['invoice' => $draft->ulid])
+        ->actingAs($this->user)
+        ->test('pages::invoices.create')
+        ->assertSee('data-back-desktop="true"', false);
+});
+
 it('edits a draft invoice', function () {
     $draft = draftInvoice($this->team, [
         'invoice_data' => [

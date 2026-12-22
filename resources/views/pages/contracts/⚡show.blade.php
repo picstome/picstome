@@ -120,7 +120,6 @@ new class extends Component
         :title="$contract->title"
         :subtitle="$contract->description"
         :meta="$this->signatureCounts['signed'].'/'.$this->signatureCounts['total'].' '.__('signatures').' · '.$contract->formatted_shooting_date"
-        class="mt-4 lg:mt-8"
     >
         <x-slot:badges>
             @if ($contract->isExecuted())

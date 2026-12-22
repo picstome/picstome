@@ -47,7 +47,7 @@ new class extends Component
     <x-page-header
         :back="['href' => route('contract-templates'), 'label' => __('Templates')]"
         :title="$contractTemplate->title"
-        class="mt-4 lg:mt-8"
+        :back-desktop="true"
     >
         <x-slot:badges>
             @if ($contractTemplate->isPublic())

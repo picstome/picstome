@@ -586,7 +586,7 @@ new class extends Component
         :back="['href' => $this->form->invoice ? route('invoices.show', $this->form->invoice) : route('invoices'), 'label' => __('Invoices')]"
         :title="$this->form->invoice?->isRectificative() ? __('Corrective invoice') : ($this->form->invoice ? __('Edit invoice') : __('New invoice'))"
         :subtitle="__('Step :step of 3', ['step' => $this->step])"
-        class="mt-4 lg:mt-8"
+        :back-desktop="(bool) $this->form->invoice"
     >
         <x-ts-button :href="route('tools.calculator')" variant="subtle" icon="calculator" wire:navigate>
             {{ __('Calculate your rate') }}
