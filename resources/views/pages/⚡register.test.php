@@ -14,6 +14,20 @@ it('allows guests to view the registration page', function () {
     get(route('register'))->assertStatus(200);
 });
 
+it('shows the spanish placeholders and the free plan promise on the registration page', function () {
+    $html = get('/register', ['Accept-Language' => 'es'])->assertOk()->getContent();
+
+    expect($html)
+        ->toContain('placeholder="Tu nombre"')
+        ->toContain('Plan gratuito para siempre, sin tarjeta. Te enviamos un correo para verificar tu cuenta y entrar.');
+});
+
+it('keeps the account prompt readable in dark mode', function () {
+    $html = get('/register')->assertOk()->getContent();
+
+    expect($html)->toMatch('/<p class="[^"]*dark:text-white[^"]*"[^>]*>\s*Already have an account\?/');
+});
+
 it('requires email verification after registering and keeps the return URL', function () {
     Livewire::withQueryParams(['redirect' => '/subscribe?plan=pro&ps_from=bf2026'])
         ->test('pages::register')

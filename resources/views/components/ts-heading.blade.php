@@ -13,7 +13,7 @@
         default => 'text-sm',
     };
 
-    $hasCustomColor = (bool) preg_match('/(?:^|\s|:)text-(?!xs\b|sm\b|base\b|lg\b|xl\b|[2-9]xl\b)/', $attributes->get('class', ''));
+    $hasCustomColor = (bool) preg_match('/(?:^|\s|:)text-(?!(?:xs|sm|base|lg|xl|[2-9]xl|left|center|right|justify|start|end|wrap|nowrap|balance|pretty|ellipsis|clip)\b)/', $attributes->get('class', ''));
 @endphp
 
 <{{ $tag }} {{ $attributes->class([$classes, 'font-medium', 'inline' => $inline, 'text-zinc-800 dark:text-white' => ! $hasCustomColor]) }}>

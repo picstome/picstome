@@ -237,16 +237,43 @@ new class extends Component
         </div>
     @else
         <div class="mt-14 flex flex-1 flex-col items-center justify-center pb-32">
-            <x-icon name="photo" class="mb-6 size-12 text-zinc-500 dark:text-white/70" />
-            <x-ts-heading size="lg" level="2">{{ __('No galleries') }}</x-ts-heading>
-            <x-ts-subheading class="mb-6 max-w-72 text-center">
-                {{ __('We couldn\'t find any galleries. Create one to get started.') }}
+            <x-icon name="sparkles" class="mb-6 size-12 text-zinc-500 dark:text-white/70" />
+            <x-ts-heading size="lg" level="2">{{ __('Welcome to Picstome') }}</x-ts-heading>
+            <x-ts-subheading class="mb-8 max-w-md text-center">
+                {{ __('Start here:') }}
             </x-ts-subheading>
-            <x-ts-modal-trigger :name="auth()->check() ? 'create-gallery' : 'login'">
-                <x-ts-button variant="primary">
-                    {{ __('Create gallery') }}
-                </x-ts-button>
-            </x-ts-modal-trigger>
+
+            <ol class="w-full max-w-xl space-y-3">
+                <li class="flex flex-wrap items-center gap-3 rounded-xl border border-zinc-200 bg-white p-4 sm:flex-nowrap dark:border-white/10 dark:bg-zinc-800">
+                    <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-sm font-semibold text-zinc-700 dark:bg-zinc-700 dark:text-zinc-100">1</span>
+                    <x-ts-text variant="strong" class="min-w-0 flex-1">{{ __('Create your first gallery') }}</x-ts-text>
+                    <x-ts-modal-trigger name="create-gallery">
+                        <x-ts-button variant="primary" size="sm">{{ __('Create gallery') }}</x-ts-button>
+                    </x-ts-modal-trigger>
+                </li>
+
+                <li class="flex flex-wrap items-center gap-3 rounded-xl border border-zinc-200 bg-white p-4 sm:flex-nowrap dark:border-white/10 dark:bg-zinc-800">
+                    <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-sm font-semibold text-zinc-700 dark:bg-zinc-700 dark:text-zinc-100">2</span>
+                    <x-ts-text variant="strong" class="min-w-0 flex-1">{{ __('Connect your camera to upload photos directly') }}</x-ts-text>
+                    <x-ts-button
+                        variant="secondary"
+                        size="sm"
+                        wire:click="startLiveShoot"
+                        wire:loading.attr="disabled"
+                        wire:target="startLiveShoot"
+                    >
+                        {{ __('Connect camera') }}
+                    </x-ts-button>
+                </li>
+
+                <li class="flex flex-wrap items-center gap-3 rounded-xl border border-zinc-200 bg-white p-4 sm:flex-nowrap dark:border-white/10 dark:bg-zinc-800">
+                    <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-sm font-semibold text-zinc-700 dark:bg-zinc-700 dark:text-zinc-100">3</span>
+                    <x-ts-text variant="strong" class="min-w-0 flex-1">{{ __('Set up your online bookings') }}</x-ts-text>
+                    <x-ts-button :href="route('bookings.settings')" variant="secondary" size="sm" wire:navigate>
+                        {{ __('Configure bookings') }}
+                    </x-ts-button>
+                </li>
+            </ol>
         </div>
     @endif
 

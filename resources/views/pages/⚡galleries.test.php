@@ -34,6 +34,24 @@ test('users can view their team galleries galleries', function () {
     expect($component->galleries->contains($galleryC))->toBeTrue();
 });
 
+test('shows the first steps guide when the user has no galleries', function () {
+    Livewire::actingAs($this->user)
+        ->test('pages::galleries')
+        ->assertSee(__('Welcome to Picstome'))
+        ->assertSee(__('Create your first gallery'))
+        ->assertSee(__('Connect your camera to upload photos directly'))
+        ->assertSee(__('Set up your online bookings'))
+        ->assertSee(route('bookings.settings'), false);
+});
+
+test('hides the first steps guide when the user has galleries', function () {
+    Gallery::factory()->for($this->team)->create();
+
+    Livewire::actingAs($this->user)
+        ->test('pages::galleries')
+        ->assertDontSee(__('Welcome to Picstome'));
+});
+
 test('opens the create gallery modal from a query parameter', function () {
     Livewire::actingAs($this->user)
         ->withQueryParams(['create' => 1])
