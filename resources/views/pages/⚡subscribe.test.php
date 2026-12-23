@@ -66,6 +66,7 @@ it('shows the pricing page to guests', function () {
     get('/subscribe', ['Accept-Language' => 'es-ES'])
         ->assertOk()
         ->assertSee('Elige tu plan')
+        ->assertSee('Reservas, contratos, facturas y pagos ilimitados')
         ->assertSee('Empezar ahora');
 });
 
@@ -209,6 +210,77 @@ it('shows a toast instead of a server error when checkout fails', function () {
         ->assertSet('statusType', 'error')
         ->assertSet('statusMessage', 'No hemos podido iniciar el pago. Inténtalo de nuevo.');
 });
+
+it('attaches the Livewire root to the pricing page so its actions work', function () {
+    $guestHtml = get('/subscribe')->assertOk()->getContent();
+    $memberHtml = actingAs(pricingPageUser()->fresh())->get('/subscribe')->assertOk()->getContent();
+
+    foreach ([$guestHtml, $memberHtml] as $html) {
+        expect($html)
+            ->toMatch('/<div wire:snapshot="[^"]+"[^>]*wire:id="[^"]+"[^>]*class="mx-auto flex w-full max-w-6xl/')
+            ->not->toMatch('/<a wire:snapshot=/');
+    }
+});
+
+it('switches billing interval in the browser', function () {
+    app()->setLocale('es');
+
+    $user = pricingPageUser();
+    $user->update(['language' => 'es']);
+
+    $this->actingAs($user->fresh());
+
+    visit('/subscribe')
+        ->assertSee('Elige tu plan')
+        ->assertSee('Primer mes')
+        ->assertSee('1,00')
+        ->click('[data-test="interval-annual"]')
+        ->wait(0.5)
+        ->assertSee('Facturado anualmente')
+        ->assertSee('48,00')
+        ->click('[data-test="interval-monthly"]')
+        ->wait(0.5)
+        ->assertSee('Primer mes')
+        ->assertNoJavaScriptErrors();
+})->group('browser');
+
+it('starts checkout from the plan button in the browser', function () {
+    app()->setLocale('es');
+
+    $user = pricingPageUser();
+    $user->update(['language' => 'es']);
+
+    $this->mock(SubscriptionCheckoutService::class, function ($mock) {
+        $mock->shouldReceive('checkout')->once()->andThrow(new RuntimeException('Stripe unavailable'));
+    });
+
+    $this->actingAs($user->fresh());
+
+    visit('/subscribe')
+        ->assertSee('Elige tu plan')
+        ->click('[data-test="checkout-100gb-monthly"]')
+        ->wait(0.5)
+        ->assertSee('No hemos podido iniciar el pago. Inténtalo de nuevo.')
+        ->assertNoJavaScriptErrors();
+})->group('browser');
+
+it('opens the annual upgrade modal for a monthly plan in the browser', function () {
+    app()->setLocale('es');
+
+    $user = pricingPageUser();
+    $user->update(['language' => 'es']);
+    pricingPageSubscription($user);
+
+    $this->actingAs($user->fresh());
+
+    visit('/subscribe')
+        ->assertSee('Pasa a anual y ahorra un 20 %')
+        ->click('[data-test="upgrade-100gb"]')
+        ->wait(0.5)
+        ->assertSee('Pasa a anual con un 20 % de descuento')
+        ->assertVisible('@upgrade-modal')
+        ->assertNoJavaScriptErrors();
+})->group('browser');
 
 it('renders the plan buttons without leaking analytics attributes', function () {
     get('/subscribe')

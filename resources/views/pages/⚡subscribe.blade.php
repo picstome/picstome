@@ -14,8 +14,4 @@ new #[Layout('layouts.subscribe')] class extends Component
     }
 }; ?>
 
-@auth
-    @include('partials.pricing-page', ['public' => false])
-@else
-    @include('partials.pricing-page', ['public' => true])
-@endauth
+@include('partials.pricing-page', ['public' => auth()->guest()])
