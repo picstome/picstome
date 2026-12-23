@@ -57,6 +57,7 @@ it('shows the free plan to a team without a subscription', function () {
     Livewire::actingAs($user->fresh())
         ->test('storage-usage-indicator')
         ->assertSee('Plan Gratis')
+        ->assertSee('Mejorar a Pro')
         ->assertDontSee('Sin suscripción')
         ->assertSee('Suscripción');
 });

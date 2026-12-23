@@ -199,7 +199,7 @@ describe('Users Page', function () {
         auth()->logout();
 
         $this->get($actionUrl)
-            ->assertRedirect(route('login', ['redirect' => '/galleries?verified=1'], absolute: false));
+            ->assertRedirect(route('login', ['redirect' => '/dashboard'], absolute: false));
 
         expect($user->fresh()->hasVerifiedEmail())->toBeTrue();
     });

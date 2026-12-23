@@ -480,35 +480,49 @@ new class extends Component
 <div>
     <livewire:storage-alert-banner />
 
-    @if (! $this->team->subscribed())
+    @if (! $this->team->subscribed() && request()->cookie('pro_banner_dismissed') !== '1')
         <section
-            class="border-brand-green/15 bg-brand-sage/20 dark:bg-brand-sage/5 relative overflow-hidden rounded-2xl border px-6 py-6 sm:px-8 dark:border-white/10"
+            x-data="{ show: true }"
+            x-show="show"
+            data-test="pro-banner"
+            class="border-brand-green/15 bg-brand-sage/20 dark:bg-brand-sage/5 relative overflow-hidden rounded-2xl border px-4 py-4 sm:px-8 sm:py-6 dark:border-white/10"
         >
-            <div class="relative flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
-                <div class="flex items-start gap-4">
+            <button
+                type="button"
+                x-on:click="show = false; document.cookie = 'pro_banner_dismissed=1;path=/;max-age=31536000;samesite=lax'"
+                class="text-brand-ink/50 hover:bg-white/50 hover:text-brand-ink dark:text-brand-sage/60 dark:hover:bg-white/10 dark:hover:text-brand-cream absolute top-2.5 right-2.5 flex size-7 items-center justify-center rounded-lg transition"
+                aria-label="{{ __('Dismiss') }}"
+                title="{{ __('Dismiss') }}"
+                data-test="pro-banner-dismiss"
+            >
+                <x-icon name="x-mark" class="size-4" />
+            </button>
+
+            <div class="relative flex flex-col gap-3 pr-7 sm:gap-6 sm:pr-8 lg:flex-row lg:items-center lg:justify-between">
+                <div class="flex items-start gap-3 sm:gap-4">
                     <div
-                        class="text-brand-green dark:text-brand-sage flex size-11 shrink-0 items-center justify-center rounded-xl bg-white shadow-xs dark:bg-white/10"
+                        class="text-brand-green dark:text-brand-sage flex size-8 shrink-0 items-center justify-center rounded-xl bg-white shadow-xs sm:size-11 dark:bg-white/10"
                     >
-                        <x-icon name="shield-check" class="size-5" />
+                        <x-icon name="shield-check" class="size-4 sm:size-5" />
                     </div>
 
-                    <div class="max-w-2xl">
+                    <div class="min-w-0 max-w-2xl">
                         <x-ts-heading size="lg" class="text-brand-green dark:text-brand-cream font-semibold">
                             {{ __('Get More With Picstome Pro') }}
                         </x-ts-heading>
-                        <x-ts-text class="text-brand-ink/80 dark:text-brand-sage/85 mt-2 font-medium">
+                        <x-ts-text size="sm" class="text-brand-ink/80 dark:text-brand-sage/85 mt-1 font-medium sm:mt-2 sm:text-sm">
                             {{ __('Unlock 1000GB storage, galleries that never expire, unlimited contracts, invoices and payments, and white label branding. Upgrade to Pro and power up your business.') }}
                         </x-ts-text>
                     </div>
                 </div>
 
-                <x-ts-button :href="route('subscribe')" variant="primary" class="shrink-0">
+                <x-ts-button :href="route('subscribe')" variant="primary" class="shrink-0 self-start sm:self-auto">
                     {{ __('Upgrade to Pro') }}
                 </x-ts-button>
             </div>
         </section>
 
-        <x-ts-spacer class="my-6" />
+        <x-ts-spacer class="my-4 sm:my-6" />
     @endif
 
     <x-page-header

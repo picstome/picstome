@@ -28,6 +28,22 @@ it('keeps the account prompt readable in dark mode', function () {
     expect($html)->toMatch('/<p class="[^"]*dark:text-white[^"]*"[^>]*>\s*Already have an account\?/');
 });
 
+it('shows the terms validation message in spanish', function () {
+    app()->setLocale('es');
+
+    $component = Livewire::test('pages::register')
+        ->submit([
+            'name' => 'Sin Términos',
+            'email' => 'no-terms@example.com',
+            'terms' => false,
+        ], 'register');
+
+    expect($component->errors()->first('terms'))
+        ->toBe('El campo términos y condiciones debe ser aceptado.')
+        ->and($component->errors()->first('terms'))
+        ->not->toContain('field must be accepted');
+});
+
 it('requires email verification after registering and keeps the return URL', function () {
     Livewire::withQueryParams(['redirect' => '/subscribe?plan=pro&ps_from=bf2026'])
         ->test('pages::register')

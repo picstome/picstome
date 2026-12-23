@@ -250,7 +250,7 @@ Route::get('/verify-email/{id}/{hash}', function (Request $request) {
 
     abort_unless(hash_equals(sha1($user->getEmailForVerification()), (string) $request->route('hash')), 403);
 
-    $fallback = route('galleries', absolute: false).'?verified=1';
+    $fallback = route('dashboard', absolute: false);
     $redirect = SafeRedirect::sanitize($request->string('redirect')->toString());
 
     // The signed link is proof that the address belongs to this account, so

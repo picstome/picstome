@@ -40,7 +40,7 @@ describe('Email Verification', function () {
 
         Event::assertDispatched(Verified::class);
         expect($user->fresh()->hasVerifiedEmail())->toBeTrue();
-        $response->assertRedirect(route('galleries', absolute: false).'?verified=1');
+        $response->assertRedirect(route('dashboard', absolute: false));
     });
 
     it('does not verify the email with an invalid hash', function () {
@@ -83,7 +83,7 @@ describe('Email Verification', function () {
 
         actingAs($user)
             ->get($verificationUrl)
-            ->assertRedirect(route('galleries', absolute: false).'?verified=1');
+            ->assertRedirect(route('dashboard', absolute: false));
     });
 
     it('verifies guests who open the verification email and sends them to login with the return URL', function () {
