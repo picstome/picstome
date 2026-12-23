@@ -40,6 +40,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'app-rail-open',
             'yir_banner_dismissed',
             'yir_card_dismissed',
+            'pro_banner_dismissed',
         ]);
 
         $middleware->preventRequestForgery(except: [

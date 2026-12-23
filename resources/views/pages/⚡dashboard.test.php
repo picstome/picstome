@@ -13,6 +13,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 
+use function Pest\Laravel\actingAs;
+
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
@@ -33,6 +35,26 @@ it('allows users to dismiss a dashboard setup step', function () {
 
     $team->refresh();
     expect($team->dismissed_setup_steps)->toContain('portfolio');
+});
+
+it('shows the pro banner with a dismiss control to free users', function () {
+    $user = User::factory()->withPersonalTeam()->create();
+
+    Livewire::actingAs($user)->test('pages::dashboard')
+        ->assertSee('data-test="pro-banner"', false)
+        ->assertSee('data-test="pro-banner-dismiss"', false)
+        ->assertSee('pro_banner_dismissed=1', false)
+        ->assertSee('Upgrade to Pro');
+});
+
+it('hides the pro banner after it is dismissed', function () {
+    $user = User::factory()->withPersonalTeam()->create();
+
+    actingAs($user)
+        ->withUnencryptedCookie('pro_banner_dismissed', '1')
+        ->get(route('dashboard'))
+        ->assertOk()
+        ->assertDontSee('data-test="pro-banner"', false);
 });
 
 it('shows setup progress based on completed steps', function () {
