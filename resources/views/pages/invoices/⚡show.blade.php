@@ -257,12 +257,6 @@ new class extends Component
 }; ?>
 
 <div>
-    <div class="mb-6 flex items-center gap-2">
-        <x-ts-button variant="ghost" icon="chevron-left" :href="route('invoices')" wire:navigate class="-ml-2">
-            {{ __('Invoices') }}
-        </x-ts-button>
-    </div>
-
     @if (request()->boolean('created'))
         <x-ts-callout variant="secondary" icon="document-text" class="mb-6">
             <x-ts-callout-heading>{{ __('Invoice created from a payment') }}</x-ts-callout-heading>

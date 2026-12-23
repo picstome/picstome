@@ -670,23 +670,27 @@ it('hides the back link on desktop and shows it on mobile', function () {
     $page = visit('/invoices/'.$invoice->ulid);
     $page->resize(1280, 800);
 
-    $hiddenOnDesktop = waitForBrowserValue($page, <<<'JS'
-        const back = document.querySelector('[data-page-header-back]')
-
-        return back && back.offsetParent === null ? 1 : null;
+    $desktopBackLinks = waitForBrowserValue($page, <<<'JS'
+        return {
+            count: [...document.querySelectorAll('main a[href$="/invoices"]')]
+                .filter((link) => link.getClientRects().length > 0)
+                .length,
+        }
     JS, 10000);
 
-    expect($hiddenOnDesktop)->toBe(1);
+    expect($desktopBackLinks['count'])->toBe(0);
 
     $page->resize(375, 800);
 
-    $visibleOnMobile = waitForBrowserValue($page, <<<'JS'
-        const back = document.querySelector('[data-page-header-back]')
-
-        return back && back.offsetParent !== null ? 1 : null;
+    $mobileBackLinks = waitForBrowserValue($page, <<<'JS'
+        return {
+            count: [...document.querySelectorAll('main a[href$="/invoices"]')]
+                .filter((link) => link.getClientRects().length > 0)
+                .length,
+        }
     JS, 10000);
 
-    expect($visibleOnMobile)->toBe(1);
+    expect($mobileBackLinks['count'])->toBe(1);
 })->group('browser');
 
 it('hides the back link after navigating to a draft invoice from the list', function () {
