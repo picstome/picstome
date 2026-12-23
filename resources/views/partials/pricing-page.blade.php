@@ -175,6 +175,7 @@
                         <button
                             type="button"
                             wire:click="$set('interval', 'monthly')"
+                            data-test="interval-monthly"
                             @class([
                                 'cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition hover:bg-white/70 dark:hover:bg-white/10',
                                 'text-brand-green dark:text-brand-cream bg-white shadow-xs dark:bg-white/10' => $this->interval === 'monthly',
@@ -187,6 +188,7 @@
                         <button
                             type="button"
                             wire:click="$set('interval', 'annual')"
+                            data-test="interval-annual"
                             @class([
                                 'cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition hover:bg-white/70 dark:hover:bg-white/10',
                                 'text-brand-green dark:text-brand-cream bg-white shadow-xs dark:bg-white/10' => $this->interval === 'annual',
@@ -199,6 +201,7 @@
                         <button
                             type="button"
                             wire:click="$set('interval', 'lifetime')"
+                            data-test="interval-lifetime"
                             @class([
                                 'cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition hover:bg-white/70 dark:hover:bg-white/10',
                                 'text-brand-green dark:text-brand-cream bg-white shadow-xs dark:bg-white/10' => $this->interval === 'lifetime',
@@ -385,7 +388,7 @@
                                     name="check"
                                     class="text-brand-green dark:text-brand-sage mt-0.5 size-3.5 shrink-0"
                                 />
-                                {{ __('Unlimited contracts, invoices and payments') }}
+                                {{ __('Unlimited bookings, contracts, invoices and payments') }}
                             </li>
                             <li class="flex items-start gap-2">
                                 <x-icon
