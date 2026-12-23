@@ -32,17 +32,35 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Meta Pixel
+    |--------------------------------------------------------------------------
+    |
+    | The same pixel installed on picstome.com measures registrations and
+    | first purchases from the app. It only loads on the funnel screens and
+    | after marketing consent. No personal data or advanced matching is sent.
+    |
+    */
+
+    'meta' => [
+        'pixel_id' => env('META_PIXEL_ID', '1487622863478712'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | First-party cookies
     |--------------------------------------------------------------------------
     |
     | WordPress writes both cookies on the .picstome.com domain. The app only
-    | reads them; it never overwrites the original campaign.
+    | reads the attribution cookie; the Meta consent prompt may update
+    | ps_consent when the visitor had not chosen yet on the marketing site.
     |
     */
 
     'attribution_cookie' => 'ps_attr',
 
     'consent_cookie' => 'ps_consent',
+
+    'consent_cookie_domain' => env('ANALYTICS_COOKIE_DOMAIN', '.picstome.com'),
 
     'attribution_param' => 'ps_aid',
 

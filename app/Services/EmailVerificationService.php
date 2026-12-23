@@ -23,6 +23,12 @@ class EmailVerificationService
 
         $user->markEmailAsVerified();
 
+        // Queue the one-time Meta CompleteRegistration event for the first
+        // authenticated screen that renders after verification.
+        if ($user->meta_registration_completed_at === null) {
+            $user->forceFill(['meta_registration_pending_at' => now()])->saveQuietly();
+        }
+
         event(new Verified($user));
 
         $listId = app()->getLocale() === 'es'

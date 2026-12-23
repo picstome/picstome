@@ -54,6 +54,7 @@
         <tallstackui:script />
         @vite('resources/css/app.css')
         @include('partials.analytics.ga4')
+        @include('partials.analytics.meta-pixel')
 
         @php
             $accentColor = trim((string) ($color ?? ''));
@@ -114,6 +115,8 @@
         ])>
             {{ $slot }}
         </main>
+
+        @include('partials.analytics.meta-consent-banner')
 
         <x-toast />
     </body>

@@ -1,15 +1,16 @@
-# Analytics (Google Analytics 4)
+# Analytics (Google Analytics 4 and Meta Pixel)
 
 Picstome tracks the path **picstome.com → app.picstome.com → free account →
-paid plan** with GA4 only. Meta and Google Ads are out of scope for now.
+paid plan** with GA4 and the Meta Pixel. Google Ads is out of scope for now.
 
 ## How it works
 
 - The WordPress site writes two first-party cookies on `.picstome.com`:
   - `ps_attr`: the original campaign (first touch and last campaign touch).
-  - `ps_consent`: whether the visitor accepted analytics.
-- The app reads them, but never writes them. No cookie banner is shown in the
-  app: visitors who did not consent on picstome.com are not tracked.
+  - `ps_consent`: whether the visitor accepted analytics and ads/marketing.
+- The app reads `ps_attr` and keeps the original campaign untouched. It only
+  updates `ps_consent` when the Meta consent prompt is shown on a funnel screen
+  and the visitor has not chosen yet.
 - On registration the first touch is stored on the user (`users.attr_*`) and
   kept in `users.attr_json`, including the GA4 client id.
 - `/register`, `/login` and `/subscribe` load `gtag.js` only when analytics is
@@ -18,6 +19,40 @@ paid plan** with GA4 only. Meta and Google Ads are out of scope for now.
   Stripe webhooks also send the same purchase through the Measurement Protocol
   as a backup; GA4 deduplicates by `transaction_id`.
 - The admin report is at **Admin → Usage stats → Acquisition**.
+
+## Meta Pixel
+
+The Meta Pixel (`config('analytics.meta.pixel_id')`, ID `1487622863478712`) is
+shared with picstome.com but is only rendered on the acquisition funnel:
+
+- `/register`;
+- `/verify-email`;
+- `/subscribe` (plans, checkout return and payment status);
+- the one-time first authenticated page after email verification, which is
+  consumed immediately and never repeated on later logins.
+
+Current customers in their galleries/dashboard never load the pixel and never
+see a consent banner. The pixel is only rendered after `ps_consent.ads` (or
+`marketing`) is `true`. When there is no stored marketing choice, the funnel
+screens show a small Accept/Reject banner that writes `ads` into the shared
+`ps_consent` cookie and reloads the screen.
+
+Events sent:
+
+- `CompleteRegistration` once per account after email verification when the
+  first authenticated screen loads. Tracked with
+  `users.meta_registration_pending_at` and
+  `users.meta_registration_completed_at`.
+- `Purchase` once per team on the verified Stripe checkout success screen,
+  with `value`, `currency` and the Checkout Session id as `eventID`. Tracked
+  with `teams.meta_purchase_tracked_at`. Renewals do not open the success
+  screen, so they never send `Purchase`. A separate `SubscriptionRenewal`
+  event is not sent yet because it would need a server-side Conversions API
+  integration and access token.
+
+No email, name, phone or other personal data is included in any event, and no
+advanced matching is configured. `ANALYTICS_ENABLED=false` stops loading both
+GA4 and the Meta Pixel.
 
 ## Stripe metadata
 
@@ -52,6 +87,8 @@ Keep tracking off everywhere except production:
 ANALYTICS_ENABLED=false          # true only in production
 GA4_MEASUREMENT_ID=G-PTGLC1WXYY
 GA4_API_SECRET=                  # production only, from GA4 → Data streams
+META_PIXEL_ID=1487622863478712
+ANALYTICS_COOKIE_DOMAIN=.picstome.com
 ```
 
 `ANALYTICS_ENABLED=false` in local, testing and `devel`. The first-party
@@ -97,6 +134,10 @@ Written by the CMP on accept and on reject, so the app can tell the difference:
 ```json
 { "analytics": true, "ads": false, "ts": 1700000000000 }
 ```
+
+The app reads `ads` (and `marketing` as a compatibility alias) for the Meta
+Pixel. When the funnel consent banner is used, it merges the choice into the
+existing JSON so an analytics preference written by WordPress is preserved.
 
 ### `ps_aid`
 
@@ -213,25 +254,35 @@ must not write anything.
 6. In GA4 DebugView: `page_view` on `/register`, `sign_up` after registering,
    `begin_checkout` when clicking a plan and `purchase` on the success page.
 7. Admin → Usage stats → Acquisition: the signup appears under `qa` / `test`.
+8. In Meta Events Manager (Test Events or Pixel Helper): with `ads` consent
+   accepted, `PageView` appears on the funnel screens, `CompleteRegistration`
+   appears once after opening the verification link and landing in the app,
+   and `Purchase` appears once on the Stripe success page with value/currency.
+   With consent rejected, no Meta request is made. Existing users in the
+   dashboard/galleries must not load the pixel or see the banner.
 
 ## Deploy and rollback
 
-Production needs `ANALYTICS_ENABLED=true`, `GA4_MEASUREMENT_ID` and (optional)
-`GA4_API_SECRET`. Run `php artisan migrate --force` and verify the new columns
-and the Acquisition report.
+Production needs `ANALYTICS_ENABLED=true`, `GA4_MEASUREMENT_ID`, (optional)
+`GA4_API_SECRET` and `META_PIXEL_ID` (defaults to `1487622863478712`). Run
+`php artisan migrate --force` and verify the new columns and the Acquisition
+report.
 
 Rollback: set `ANALYTICS_ENABLED=false` and clear config cache. This stops all
-tracking immediately. `php artisan migrate:rollback --step=1` removes the
-attribution columns and loses the collected data; do it only if the feature is
-discarded.
+tracking immediately. To remove the Meta markers only, roll back the
+`add_meta_pixel_tracking_columns` migration after disabling tracking; it drops
+the one-time event markers and makes the events eligible again.
 
 ## Limitations
 
 - Consent is required; visitors who reject it are not tracked.
 - Safari limits JavaScript cookies to 7 days; `ps_aid` covers the gap.
 - Ad blockers may drop the client-side purchase; the Measurement Protocol job
-  is the backup.
+  is the backup for GA4 only.
 - Existing users before this release have no attribution and are excluded from
   the report.
-- Meta and Google Ads are not implemented. The stored `last` touch and click
-  ids are kept so they can be added later without a new migration.
+- Meta purchases are client-side only: a visitor who pays but closes the
+  browser before the success page does not send `Purchase`. Renewals are not
+  reported as `SubscriptionRenewal` yet.
+- Google Ads is not implemented. The stored `last` touch and click ids are
+  kept so it can be added later without a new migration.

@@ -55,6 +55,8 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
     {
         return [
             'email_verified_at' => 'datetime',
+            'meta_registration_pending_at' => 'datetime',
+            'meta_registration_completed_at' => 'datetime',
             'password' => 'hashed',
             'gallery_preferences' => 'array',
             'attr_at' => 'datetime',

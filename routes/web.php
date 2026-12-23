@@ -8,6 +8,7 @@ use App\Http\Controllers\GalleryUploadController;
 use App\Http\Controllers\InvoicePdfController;
 use App\Http\Controllers\InvoicePreviewController;
 use App\Http\Controllers\MagicLoginController;
+use App\Http\Controllers\MetaConsentController;
 use App\Http\Controllers\PublicInvoicePdfController;
 use App\Http\Controllers\SharedGalleryDownloadController;
 use App\Http\Controllers\SignatureImageController;
@@ -311,6 +312,7 @@ Route::livewire('/bookings/settings', 'pages::bookings.settings')
 Route::livewire('/portfolio', 'pages::portfolio')->name('portfolio')->middleware(['auth', 'verified']);
 Route::livewire('/public-profile', 'pages::public-profile')->name('public-profile')->middleware('auth');
 Route::livewire('/register', 'pages::register')->name('register')->middleware('guest');
+Route::post('/consent/meta', MetaConsentController::class)->name('consent.meta');
 Route::livewire('/subscribe', 'pages::subscribe')->name('subscribe');
 Route::livewire('/users', 'pages::users')->name('users')->middleware(['auth', 'verified', EnsureUserIsAdmin::class]);
 Route::livewire('/admin/stats', 'pages::admin.stats')->name('admin.stats')->middleware(['auth', 'verified', EnsureUserIsAdmin::class]);

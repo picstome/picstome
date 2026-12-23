@@ -21,6 +21,8 @@
     "A simplified invoice cannot exceed :limit euros. Issue a complete invoice instead.": "A simplified invoice cannot exceed :limit euros. Issue a complete invoice instead.",
     "Accent color": "Accent color",
     "Accept": "Accept",
+    "Reject": "Reject",
+    "We use Meta cookies to measure registrations and purchases from our ads.": "We use Meta cookies to measure registrations and purchases from our ads.",
     "Accept Payments": "Accept Payments",
     "Accepts payments \/ POS": "Accepts payments \/ POS",
     "Account": "Account",

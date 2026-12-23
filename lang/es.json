@@ -28,6 +28,8 @@
     "A simplified invoice cannot exceed :limit euros. Issue a complete invoice instead.": "Una factura simplificada no puede superar los :limit euros. Emite una factura completa en su lugar.",
     "Accent color": "Color primario",
     "Accept": "Aceptar",
+    "Reject": "Rechazar",
+    "We use Meta cookies to measure registrations and purchases from our ads.": "Usamos cookies de Meta para medir registros y compras procedentes de nuestros anuncios.",
     "Accept Payments": "Aceptar pagos",
     "Accepts payments / POS": "Acepta pagos / TPV",
     "Account": "Cuenta",
