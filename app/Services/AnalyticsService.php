@@ -67,6 +67,31 @@ class AnalyticsService
     }
 
     /**
+     * Marketing/ad consent shared with the marketing site.
+     *
+     * WordPress stores it as `ads`; `marketing` is accepted as an alias for
+     * newer CMP configurations. Null means the visitor has not chosen yet, so
+     * the app must ask before loading the Meta Pixel.
+     */
+    public function marketingConsent(Request $request): ?bool
+    {
+        $consent = $this->consent($request);
+
+        foreach (['ads', 'marketing'] as $key) {
+            if (array_key_exists($key, $consent)) {
+                return filter_var($consent[$key], FILTER_VALIDATE_BOOL);
+            }
+        }
+
+        return null;
+    }
+
+    public function hasMarketingConsent(Request $request): bool
+    {
+        return $this->marketingConsent($request) === true;
+    }
+
+    /**
      * GA4 client id from the first-party _ga cookie, shared across the
      * picstome.com subdomains. Used only by the server-side purchase backup.
      */

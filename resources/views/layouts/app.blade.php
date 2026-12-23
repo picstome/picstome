@@ -19,6 +19,7 @@
         <tallstackui:script />
         @vite('resources/css/app.css')
         @vite('resources/js/uploads.js')
+        @include('partials.analytics.meta-pixel')
 
         {{-- Routes and labels consumed by the persistent uploader. The
              `__gallery__` placeholder is replaced in JS with the gallery id. --}}
@@ -510,6 +511,8 @@
                 <x-upload-dock />
             @endpersist
         @endauth
+
+        @include('partials.analytics.meta-consent-banner')
 
         <x-toast />
     </body>

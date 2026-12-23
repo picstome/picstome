@@ -6,6 +6,7 @@ use App\Exceptions\InsufficientStorageException;
 use App\Models\Team;
 use App\Services\AttributionService;
 use App\Services\BlackFridayPromotion;
+use App\Services\MetaPixelService;
 use App\Services\PlanCatalog;
 use App\Services\PlanEligibilityService;
 use App\Services\ScheduledPlanChangeService;
@@ -69,6 +70,10 @@ trait HandlesPricingPage
             $this->statusMessage = __('Your subscription is being activated. This usually takes a few seconds.');
             $this->statusType = 'success';
             $this->purchase = $this->purchaseFromCheckout();
+
+            if ($this->purchase !== null) {
+                app(MetaPixelService::class)->rememberPurchase($this->team(), $this->purchase, request());
+            }
         }
 
         if (request()->string('checkout')->toString() === 'cancelled') {

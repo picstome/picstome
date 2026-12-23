@@ -79,6 +79,7 @@ class Team extends Model
         return [
             'personal_team' => 'boolean',
             'lifetime_at' => 'datetime',
+            'meta_purchase_tracked_at' => 'datetime',
             'bio' => PurifyHtmlOnGet::class,
             'other_social_links' => 'array',
             'portfolio_public_disabled' => 'boolean',
