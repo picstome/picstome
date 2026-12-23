@@ -106,7 +106,7 @@ new #[Layout('layouts.guest')] class extends Component
             </x-ts-text>
         </div>
 
-        <x-ts-input wire:model="name" :label="__('Name')" type="text" placeholder="Your name" />
+        <x-ts-input wire:model="name" :label="__('Name')" type="text" :placeholder="__('Your name')" />
 
         <x-ts-input wire:model="email" :label="__('Email')" type="email" placeholder="email@example.com" />
 
@@ -125,8 +125,14 @@ new #[Layout('layouts.guest')] class extends Component
             </x-slot:label>
         </x-checkbox>
 
-        <x-ts-button type="submit" variant="primary" class="w-full">
-            {{ __('Register') }}
-        </x-ts-button>
+        <div class="space-y-3">
+            <x-ts-button type="submit" variant="primary" class="w-full">
+                {{ __('Register') }}
+            </x-ts-button>
+
+            <x-ts-text size="sm" class="text-center">
+                {{ __("Free plan forever, no card required. We'll email you to verify your account and sign in.") }}
+            </x-ts-text>
+        </div>
     </form>
 </div>

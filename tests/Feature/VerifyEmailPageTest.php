@@ -144,6 +144,16 @@ describe('Email Verification', function () {
     });
 });
 
+it('uses a short verification button label', function () {
+    $user = User::factory()->unverified()->create();
+
+    app()->setLocale('es');
+    expect((new VerifyEmailNotification)->toMail($user)->actionText)->toBe('Verificar mi correo');
+
+    app()->setLocale('en');
+    expect((new VerifyEmailNotification)->toMail($user)->actionText)->toBe('Verify my email');
+});
+
 it('sends the verification email in the user language', function () {
     Notification::fake();
     app()->setLocale('es');

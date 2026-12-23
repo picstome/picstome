@@ -283,7 +283,7 @@ new class extends Component
                     <div class="space-y-4">
                         <x-ts-field>
                             <x-ts-label>{{ __('Title') }}</x-ts-label>
-                            <x-ts-input wire:model="addForm.title" type="text" placeholder="e.g. Instagram" />
+                            <x-ts-input wire:model="addForm.title" type="text" :placeholder="__('e.g. Instagram')" />
 
                         </x-ts-field>
 
@@ -317,7 +317,7 @@ new class extends Component
                     <div class="space-y-4">
                         <x-ts-field>
                             <x-ts-label>{{ __('Title') }}</x-ts-label>
-                            <x-ts-input wire:model="editForm.title" type="text" placeholder="e.g. Instagram" />
+                            <x-ts-input wire:model="editForm.title" type="text" :placeholder="__('e.g. Instagram')" />
 
                         </x-ts-field>
 
@@ -451,7 +451,7 @@ new class extends Component
                     <form wire:submit="saveSocialLinks" class="space-y-4">
                         <x-ts-field>
                             <x-ts-label>{{ __('Instagram') }}</x-ts-label>
-                            <x-ts-input wire:model="socialLinksForm.instagram" placeholder="username" />
+                            <x-ts-input wire:model="socialLinksForm.instagram" :placeholder="__('username')" />
                             <x-ts-description>{{ __('Enter your Instagram username (without @)') }}</x-ts-description>
 
                         </x-ts-field>
@@ -460,7 +460,7 @@ new class extends Component
                             <x-ts-label>{{ __('YouTube') }}</x-ts-label>
                             <x-ts-input
                                 wire:model="socialLinksForm.youtube"
-                                placeholder="channel/UC123 or @username"
+                                :placeholder="__('channel/UC123 or @username')"
                             />
                             <x-ts-description>
                                 {{ __('Enter your YouTube channel URL path or @username') }}
@@ -470,14 +470,14 @@ new class extends Component
 
                         <x-ts-field>
                             <x-ts-label>{{ __('Facebook') }}</x-ts-label>
-                            <x-ts-input wire:model="socialLinksForm.facebook" placeholder="username" />
+                            <x-ts-input wire:model="socialLinksForm.facebook" :placeholder="__('username')" />
                             <x-ts-description>{{ __('Enter your Facebook username or page name') }}</x-ts-description>
 
                         </x-ts-field>
 
                         <x-ts-field>
                             <x-ts-label>{{ __('X (Twitter)') }}</x-ts-label>
-                            <x-ts-input wire:model="socialLinksForm.x" placeholder="username" />
+                            <x-ts-input wire:model="socialLinksForm.x" :placeholder="__('username')" />
                             <x-ts-description>
                                 {{ __('Enter your X (Twitter) username (without @)') }}
                             </x-ts-description>
@@ -486,14 +486,14 @@ new class extends Component
 
                         <x-ts-field>
                             <x-ts-label>{{ __('TikTok') }}</x-ts-label>
-                            <x-ts-input wire:model="socialLinksForm.tiktok" placeholder="username" />
+                            <x-ts-input wire:model="socialLinksForm.tiktok" :placeholder="__('username')" />
                             <x-ts-description>{{ __('Enter your TikTok username (without @)') }}</x-ts-description>
 
                         </x-ts-field>
 
                         <x-ts-field>
                             <x-ts-label>{{ __('Twitch') }}</x-ts-label>
-                            <x-ts-input wire:model="socialLinksForm.twitch" placeholder="username" />
+                            <x-ts-input wire:model="socialLinksForm.twitch" :placeholder="__('username')" />
                             <x-ts-description>{{ __('Enter your Twitch username') }}</x-ts-description>
 
                         </x-ts-field>
@@ -510,7 +510,7 @@ new class extends Component
                             <div class="flex gap-2">
                                 <x-ts-input
                                     wire:model="socialLinksForm.other.label"
-                                    placeholder="Label"
+                                    :placeholder="__('Label')"
                                     class="flex-1"
                                 />
                                 <x-ts-input

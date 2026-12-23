@@ -76,7 +76,7 @@ return [
         'fields' => [
             ['key' => 'Verify Email Address', 'label' => 'Subject', 'type' => 'text'],
             ['key' => 'Please click the button below to verify your email address.', 'label' => 'Body', 'type' => 'textarea'],
-            ['key' => 'Verify Email Address', 'label' => 'Button', 'type' => 'text'],
+            ['key' => 'Verify my email', 'label' => 'Button', 'type' => 'text'],
             ['key' => 'If you did not create an account, no further action is required.', 'label' => 'Body', 'type' => 'textarea'],
         ],
     ],

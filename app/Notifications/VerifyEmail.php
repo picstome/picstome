@@ -78,7 +78,7 @@ class VerifyEmail extends Notification implements ShouldQueue
         return (new MailMessage)
             ->subject(__('Verify Email Address'))
             ->line(__('Please click the button below to verify your email address.'))
-            ->action(__('Verify Email Address'), $url)
+            ->action(__('Verify my email'), $url)
             ->line(__('If you did not create an account, no further action is required.'));
     }
 
