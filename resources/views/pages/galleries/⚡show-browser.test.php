@@ -860,6 +860,57 @@ test('face analysis assets stay lazy and uploads are blocked while a scan is unf
     $page->assertNoJavascriptErrors();
 })->group('browser');
 
+test('face scan ETA uses recent progress instead of total scan time', function () {
+    $gallery = Gallery::factory()->for($this->team)->create();
+
+    $this->actingAs($this->user);
+
+    $page = visit('/galleries/'.$gallery->id);
+
+    $result = waitForBrowserValue($page, <<<'JS'
+        return (async () => {
+            const manifest = await fetch('/build/manifest.json').then((response) => response.json());
+            const entry = manifest['resources/js/faces.js'];
+            if (! entry) return null;
+
+            const path = typeof entry === 'string' ? entry : entry.file;
+            await import('/build/' + path);
+
+            const store = window.Alpine.store('facescan');
+            const now = performance.now();
+
+            store.phase = 'analyzing';
+            store.serverState = { total: 200, resolved: 150, failed: 0, unassigned_faces: 0, people_count: 0, has_faces: false };
+            store.localProcessed = 0;
+            store.rateSamples = [
+                { at: now - 50000, resolved: 100 },
+                { at: now - 25000, resolved: 150 },
+            ];
+
+            const eta = store.etaLabel;
+            const percent = store.percent;
+
+            store.rateSamples = [{ at: now - 120000, resolved: 100 }];
+            store.serverState = { ...store.serverState, resolved: 160 };
+            store.recordProgress();
+
+            return {
+                eta,
+                percent,
+                samplesAfterGap: store.rateSamples.length,
+                etaAfterGap: store.etaLabel,
+            };
+        })();
+    JS, 10000);
+
+    expect($result['percent'])->toBe(75)
+        ->and($result['eta'])->toBe('~25s remaining')
+        ->and($result['samplesAfterGap'])->toBe(1)
+        ->and($result['etaAfterGap'])->toBe('');
+
+    $page->assertNoJavascriptErrors();
+})->group('browser');
+
 test('the owner multi-selects faces in the People tab and filters the photo grid', function () {
     $gallery = Gallery::factory()->for($this->team)->create();
     $photoA = Photo::factory()->for($gallery)->create(['name' => 'ana.jpg', 'status' => 'processed']);
