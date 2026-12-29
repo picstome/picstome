@@ -34,12 +34,6 @@ class CleanupTempFilesCommand extends Command
             return $failure;
         }
 
-        if (! config('picstome.temp_cleanup.enabled', true)) {
-            $this->info('Temporary file cleanup is disabled.');
-
-            return self::SUCCESS;
-        }
-
         $groups = $this->staleFilesByGroup();
         $total = 0;
         $totalBytes = 0;

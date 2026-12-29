@@ -73,13 +73,17 @@ test('users cannot download the team gallery of others', function () {
     $response->assertStatus(403);
 });
 
-test('the legacy streamed zip is used when archives are disabled', function () {
-    config()->set('picstome.gallery_archives.enabled', false);
-
+test('the favorites parameter creates a favorites archive', function () {
     $gallery = Gallery::factory()->for($this->team)->create(['name' => 'Example Gallery']);
-    $gallery->addPhoto(UploadedFile::fake()->image('photo1.jpg'));
+    $gallery->addPhoto(UploadedFile::fake()->image('photo1.jpg'))->toggleFavorite();
 
     actingAs($this->user)
-        ->get(route('galleries.download', $gallery))
-        ->assertDownload('example-gallery.zip');
+        ->get(route('galleries.download', ['gallery' => $gallery, 'favorites' => true]))
+        ->assertRedirect(route('galleries.show', ['gallery' => $gallery, 'activeTab' => 'download']));
+
+    $this->assertDatabaseHas('gallery_archives', [
+        'gallery_id' => $gallery->id,
+        'variant' => 'favorites',
+        'status' => 'pending',
+    ]);
 });

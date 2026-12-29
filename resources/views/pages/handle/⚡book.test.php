@@ -30,7 +30,6 @@ beforeEach(function () {
     $this->team = $this->user->currentTeam;
 
     config([
-        'picstome.bookings_feature_enabled' => true,
         'picstome.admin_emails' => [$this->user->email],
         'picstome.payments_fake' => true,
         'app.debug' => true,
@@ -143,12 +142,6 @@ it('ignores a month before today and an invalid month on the public calendar', f
         ->assertSet('month', '2026-06')
         ->call('goToMonth', 'garbage')
         ->assertSet('month', '2026-06');
-});
-
-it('is not available when the feature is disabled', function () {
-    config(['picstome.bookings_feature_enabled' => false]);
-
-    get('/@'.$this->team->handle.'/book')->assertNotFound();
 });
 
 it('preselects the deposit when the product asks for one', function () {

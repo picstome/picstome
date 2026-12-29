@@ -82,8 +82,6 @@ it('renders a repeated text watermark as an svg pattern in the lightbox', functi
 });
 
 it('renders a text watermark in the shared version comparison', function () {
-    config(['picstome.file_versions_enabled' => true]);
-
     textWatermarkTeam($this->team, 'Acme Watermark', 'Montserrat', 'lg');
 
     $gallery = Gallery::factory()->shared()->watermarked()->for($this->team)->create();

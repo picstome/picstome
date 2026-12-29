@@ -53,6 +53,9 @@ class ShareGalleryForm extends Form
     #[Validate('required|boolean')]
     public $annotationsEnabled = false;
 
+    #[Validate('required|boolean')]
+    public $peopleNamingEnabled = false;
+
     /**
      * Annotations are pinned comments: enabling them also enables comments.
      */
@@ -90,12 +93,15 @@ class ShareGalleryForm extends Form
             $this->limitedSelection = $gallery->is_share_selectable && $gallery->share_selection_limit;
             $this->passwordProtected = (bool) $gallery->share_password;
             $this->watermarked = (bool) $gallery->is_share_watermarked;
-            $this->versionsVisible = config('picstome.file_versions_enabled')
-                && (bool) $gallery->is_share_versions_visible;
+            $this->versionsVisible = (bool) $gallery->is_share_versions_visible;
             $this->descriptionEnabled = ! empty($gallery->share_description);
             $this->description = $gallery->share_description;
             $this->commentsEnabled = (bool) $gallery->are_comments_enabled;
             $this->annotationsEnabled = (bool) $gallery->are_annotations_enabled && $this->commentsEnabled;
+            $this->peopleNamingEnabled = (bool) (
+                Auth::user()?->canSeePeopleFeature()
+                && $gallery->share_clients_can_rename_people
+            );
 
             return;
         }
@@ -108,12 +114,15 @@ class ShareGalleryForm extends Form
         $this->limitedSelection = (bool) ($defaults['limited_selection'] ?? false);
         $this->passwordProtected = (bool) ($defaults['password_protected'] ?? false);
         $this->watermarked = (bool) ($defaults['watermarked'] ?? false);
-        $this->versionsVisible = config('picstome.file_versions_enabled')
-            && (bool) ($defaults['versions_visible'] ?? false);
+        $this->versionsVisible = (bool) ($defaults['versions_visible'] ?? false);
         $this->descriptionEnabled = (bool) ($defaults['description_enabled'] ?? false);
         $this->description = null;
         $this->commentsEnabled = (bool) ($defaults['comments_enabled'] ?? true);
         $this->annotationsEnabled = (bool) ($defaults['annotations_enabled'] ?? false) && $this->commentsEnabled;
+        $this->peopleNamingEnabled = (bool) (
+            Auth::user()?->canSeePeopleFeature()
+            && ($defaults['people_naming_enabled'] ?? false)
+        );
     }
 
     /**
@@ -133,11 +142,13 @@ class ShareGalleryForm extends Form
         // reflects the saved state after sharing.
         $this->annotationsEnabled = $annotationsEnabled;
 
-        $this->gallery->update([
+        $canNamePeople = (bool) Auth::user()?->canSeePeopleFeature();
+
+        $attributes = [
             'is_share_selectable' => $this->selectable,
             'is_share_downloadable' => $this->downloadable,
             'is_share_watermarked' => $this->watermarked,
-            'is_share_versions_visible' => config('picstome.file_versions_enabled') && $this->versionsVisible,
+            'is_share_versions_visible' => $this->versionsVisible,
             'share_selection_limit' => $this->limitedSelection
                 ? $this->selectionLimit
                 : null,
@@ -149,9 +160,15 @@ class ShareGalleryForm extends Form
                 : null,
             'are_comments_enabled' => $this->commentsEnabled,
             'are_annotations_enabled' => $annotationsEnabled,
-        ]);
+        ];
 
-        Auth::user()?->rememberShareGalleryDefaults([
+        if ($canNamePeople) {
+            $attributes['share_clients_can_rename_people'] = (bool) $this->peopleNamingEnabled;
+        }
+
+        $this->gallery->update($attributes);
+
+        $defaults = [
             'selectable' => (bool) $this->selectable,
             'downloadable' => (bool) $this->downloadable,
             'limited_selection' => (bool) $this->limitedSelection,
@@ -161,7 +178,13 @@ class ShareGalleryForm extends Form
             'description_enabled' => (bool) $this->descriptionEnabled,
             'comments_enabled' => (bool) $this->commentsEnabled,
             'annotations_enabled' => $annotationsEnabled,
-            'versions_visible' => config('picstome.file_versions_enabled') && (bool) $this->versionsVisible,
-        ]);
+            'versions_visible' => (bool) $this->versionsVisible,
+        ];
+
+        if ($canNamePeople) {
+            $defaults['people_naming_enabled'] = (bool) $this->peopleNamingEnabled;
+        }
+
+        Auth::user()?->rememberShareGalleryDefaults($defaults);
     }
 }

@@ -83,6 +83,7 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
             'description_enabled' => false,
             'comments_enabled' => true,
             'annotations_enabled' => false,
+            'people_naming_enabled' => false,
             'versions_visible' => false,
         ], $this->gallery_preferences['share_gallery_defaults'] ?? []);
     }
@@ -206,12 +207,17 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
     }
 
     /**
-     * Whether bookings are available. The former admin-only rollout is gone;
-     * the only remaining control is the operational kill switch.
+     * Whether this user can use the Gallery People / face grouping feature.
+     * The rollout switch lets it be tested by admins before opening it up.
      */
-    public function canSeeBookingsFeature(): bool
+    public function canSeePeopleFeature(): bool
     {
-        return (bool) config('picstome.bookings_feature_enabled', true);
+        if (! config('picstome.faces_feature_enabled', true)) {
+            return false;
+        }
+
+        return ! config('picstome.faces_feature_admin_only', true)
+            || $this->isAdministrator();
     }
 
     /**

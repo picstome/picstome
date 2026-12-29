@@ -141,11 +141,7 @@ it('can toggle stripe_test_mode', function () {
     expect($team->stripe_test_mode)->toBeFalse();
 });
 
-it('saves Bizum settings independently from the booking feature flags', function () {
-    config([
-        'picstome.bookings_feature_enabled' => false,
-    ]);
-
+it('saves Bizum settings independently from the booking settings', function () {
     $user = User::factory()->withPersonalTeam()->create();
     $team = $user->currentTeam;
 
@@ -175,7 +171,6 @@ it('requires a phone when Bizum is enabled', function () {
 
 it('uses the same Bizum configuration as the booking settings', function () {
     config([
-        'picstome.bookings_feature_enabled' => true,
         'picstome.admin_emails' => ['admin@example.com'],
     ]);
 

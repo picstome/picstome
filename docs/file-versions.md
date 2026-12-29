@@ -156,16 +156,10 @@ Version tiles for videos show a film icon instead of a broken `<img>`: no
 poster frames are generated. Restore and delete are unchanged and remain
 owner-only; shared visitors compare read-only.
 
-## Feature flag and rollback
+## Rollback and cleanup
 
-`PICSTOME_FILE_VERSIONS_ENABLED=false` is the emergency deprecation mode. It:
-
-- hides the versions UI for owners and shared galleries;
-- ignores `is_share_versions_visible`;
-- blocks new versions from web and FTP uploads;
-- keeps existing history and files intact.
-
-To remove history explicitly, use the dry-run-first command:
+File versioning is always enabled. To remove history explicitly, use the
+dry-run-first command:
 
 ```bash
 php artisan photos:collapse-versions
@@ -262,6 +256,6 @@ php artisan test --compact tests/Feature/ProcessPhotoTest.php
 php artisan test --compact tests/Feature/DeleteFromDiskTest.php
 php artisan test --compact tests/Feature/RecalculateStoredSizesCommandTest.php
 php artisan test --compact tests/Feature/CollapsePhotoVersionsCommandTest.php
-php artisan test --compact tests/Feature/FileVersionsFeatureFlagTest.php
+php artisan test --compact tests/Feature/FileVersionsTest.php
 php artisan test --compact resources/views/pages/shares/photos/
 ```

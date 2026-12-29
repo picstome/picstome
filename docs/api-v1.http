@@ -104,7 +104,7 @@ Content-Type: image/jpeg
 #   "path": "1a2b3c4d:q3Wz7TnB5xKpR2mYvL8sCjH4dGAe6-metadmlkZW8ubXA0-.mp4",
 #   "expires_in": 3600 }
 # Errors: validation_error 422, unknown_gallery 404, not_member 403,
-# unsupported_type 422, invalid_filename 422, versions_disabled 422,
+# unsupported_type 422, invalid_filename 422,
 # file_too_large 413, storage_quota_exceeded 413.
 POST {{baseUrl}}/api/v1/photos/sign
 Authorization: Bearer {{token}}
@@ -131,7 +131,7 @@ Content-Type: video/mp4
 # The temporary object is only deleted once complete has inspected the file:
 # on success (moved into the gallery), on upload_integrity_error, on
 # invalid_video / invalid_image, on the upload-rule rejections
-# (unsupported_type, invalid_filename, versions_disabled, file_too_large,
+# (unsupported_type, invalid_filename, file_too_large,
 # storage_quota_exceeded) and on storage_error. After those failures the client
 # must sign and upload again.
 # Early exits return before the file is touched, so the temporary object stays
@@ -144,7 +144,7 @@ Content-Type: video/mp4
 # Errors: validation_error 422, invalid_upload 422, upload_missing 422,
 # upload_integrity_error 422, invalid_video 422, invalid_image 422,
 # unknown_gallery 404, not_member 403, unsupported_type 422,
-# invalid_filename 422, versions_disabled 422, file_too_large 413,
+# invalid_filename 422, file_too_large 413,
 # storage_quota_exceeded 413, storage_error 503.
 POST {{baseUrl}}/api/v1/photos/complete
 Authorization: Bearer {{token}}

@@ -44,7 +44,6 @@ class GalleryUploadController extends Controller
             'duplicates' => $uploads->duplicateNames($gallery, $request->input('names', [])),
             'remaining_storage_bytes' => $uploads->remainingStorageBytes($gallery),
             'extensions' => config('picstome.upload_extensions'),
-            'file_versions_enabled' => (bool) config('picstome.file_versions_enabled'),
         ]);
     }
 

@@ -18,7 +18,6 @@ beforeEach(function () {
     $this->team = $this->user->currentTeam;
 
     config([
-        'picstome.bookings_feature_enabled' => true,
         'picstome.admin_emails' => [$this->user->email],
         'picstome.payments_fake' => true,
         'app.debug' => true,
@@ -60,10 +59,4 @@ it('hides inactive products', function () {
         ->assertSuccessful()
         ->assertSee('Active session')
         ->assertDontSee('Sunset session');
-});
-
-it('is not available when the feature is disabled', function () {
-    config(['picstome.bookings_feature_enabled' => false]);
-
-    get('/@'.$this->team->handle.'/products')->assertNotFound();
 });

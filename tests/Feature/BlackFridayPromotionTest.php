@@ -11,8 +11,6 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     config([
-        'promotions.black_friday.enabled' => true,
-        'promotions.black_friday.force' => false,
         'promotions.black_friday.starts_at' => '2026-11-16 00:00:00',
         'promotions.black_friday.ends_at' => '2026-12-01 00:00:00',
         'promotions.black_friday.timezone' => 'Europe/Madrid',
@@ -71,17 +69,23 @@ it('is active from the start until one minute before the end', function () {
     expect($promotion->isActive())->toBeFalse();
 });
 
-it('can be forced in testing before the start date', function () {
-    config(['promotions.black_friday.force' => true]);
-    $this->travelTo('2026-11-01 00:00:00');
+it('is inactive before the start date', function () {
+    $this->travelTo('2026-11-15 22:00:00');
 
-    expect(app(BlackFridayPromotion::class)->isActive())->toBeTrue();
+    expect(app(BlackFridayPromotion::class)->isActive())->toBeFalse();
 });
 
-it('is disabled when the flag is off', function () {
-    config(['promotions.black_friday.enabled' => false]);
-    $this->travelTo('2026-11-20 00:00:00');
+it('uses the configured start and end dates', function () {
+    config([
+        'promotions.black_friday.starts_at' => '2026-01-01 00:00:00',
+        'promotions.black_friday.ends_at' => '2026-01-02 00:00:00',
+        'promotions.black_friday.timezone' => 'UTC',
+    ]);
 
+    $this->travelTo('2026-01-01 12:00:00');
+    expect(app(BlackFridayPromotion::class)->isActive())->toBeTrue();
+
+    $this->travelTo('2026-01-03 00:00:00');
     expect(app(BlackFridayPromotion::class)->isActive())->toBeFalse();
 });
 

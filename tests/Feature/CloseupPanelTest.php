@@ -36,7 +36,8 @@ it('always renders the closeup panel on the owner viewer', function () {
         ->assertSeeHtml('x-on:closeup-closed.window="active = false"')
         ->assertSeeHtml('aria-pressed="true"')
         ->assertSeeHtml('aria-pressed="false"')
-        ->assertSeeHtml('data-closeup-close');
+        ->assertSeeHtml('data-closeup-close')
+        ->assertSee('PicstomeFaceDetectionModuleUrl', false);
 });
 
 it('never renders the closeup panel or its trigger on the shared viewer', function () {
@@ -47,7 +48,8 @@ it('never renders the closeup panel or its trigger on the shared viewer', functi
         ->assertOk()
         ->assertDontSeeHtml('data-closeup-panel')
         ->assertDontSeeHtml('data-closeup-open')
-        ->assertDontSee('Alpine.data(\'closeupPanel\'');
+        ->assertDontSee('Alpine.data(\'closeupPanel\'')
+        ->assertDontSee('PicstomeFaceDetectionModuleUrl', false);
 });
 
 it('has no closeup option in the share form or the gallery model', function () {
@@ -61,6 +63,22 @@ it('has no closeup option in the share form or the gallery model', function () {
     expect($component->instance()->shareForm)->not->toHaveProperty('closeupEnabled')
         ->and($gallery->getFillable())->not->toContain('is_closeup_enabled')
         ->and(array_keys($this->user->shareGalleryDefaults()))->not->toContain('closeup_enabled');
+});
+
+it('re-measures the rating when another face is selected in the closeup panel', function () {
+    $gallery = Gallery::factory()->for($this->team)->create();
+    $photo = Photo::factory()->for($gallery)->create();
+
+    $html = actingAs($this->user)
+        ->get(route('galleries.photos.show', ['gallery' => $gallery, 'photo' => $photo]))
+        ->assertOk()
+        ->getContent();
+
+    expect($html)
+        ->toContain('this.measureSelected(index)')
+        ->toContain('measureSelected(this.selected, true)')
+        ->not->toContain('this.measure(ratingFrom ?? source, faces[0])')
+        ->not->toContain('this.rating = { sharp');
 });
 
 it('feeds the panel the untouched original url for sharpness and zoom', function () {

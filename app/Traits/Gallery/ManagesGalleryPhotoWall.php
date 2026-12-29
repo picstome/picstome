@@ -13,6 +13,9 @@ use Livewire\Attributes\On;
  */
 trait ManagesGalleryPhotoWall
 {
+    /** Cards per batch in the People tab. */
+    public int $peoplePhotoLimit = self::PHOTO_PAGE_SIZE;
+
     #[On('photo-favorited')]
     public function getFavorites(): void
     {
@@ -30,7 +33,7 @@ trait ManagesGalleryPhotoWall
      */
     public function updated(string $property): void
     {
-        if (in_array($property, ['ratingFilter', 'favoritesOnly', 'sortField', 'sortDirection'], true)) {
+        if (in_array($property, ['ratingFilter', 'favoritesOnly', 'sortField', 'sortDirection', 'personIds'], true)) {
             $this->resetPhotoLimits();
         }
     }
@@ -71,6 +74,7 @@ trait ManagesGalleryPhotoWall
         $this->activeTab = 'all';
         $this->favoritesOnly = false;
         $this->ratingFilter = null;
+        $this->personIds = [];
 
         $this->resetPhotoLimits();
     }
@@ -81,12 +85,20 @@ trait ManagesGalleryPhotoWall
      */
     public function showTab(string $tab): void
     {
-        if (! in_array($tab, ['all', 'commented', 'archived', 'sync', 'download'], true)) {
+        if (! in_array($tab, ['all', 'people', 'commented', 'archived', 'sync', 'download'], true)) {
+            return;
+        }
+
+        if ($tab === 'people' && ! $this->canUsePeopleFeature) {
             return;
         }
 
         $this->activeTab = $tab;
         $this->favoritesOnly = false;
+
+        if ($tab !== 'people') {
+            $this->personIds = [];
+        }
 
         $this->resetPhotoLimits();
     }
@@ -95,6 +107,7 @@ trait ManagesGalleryPhotoWall
     {
         $this->ratingFilter = null;
         $this->favoritesOnly = false;
+        $this->personIds = [];
 
         $this->resetPhotoLimits();
     }
@@ -128,6 +141,7 @@ trait ManagesGalleryPhotoWall
         $this->favoritePhotoLimit = GalleryPhotoQuery::PAGE_SIZE;
         $this->commentedPhotoLimit = GalleryPhotoQuery::PAGE_SIZE;
         $this->archivedPhotoLimit = GalleryPhotoQuery::PAGE_SIZE;
+        $this->peoplePhotoLimit = GalleryPhotoQuery::PAGE_SIZE;
 
         $this->forgetPhotoCollections();
     }
@@ -140,6 +154,10 @@ trait ManagesGalleryPhotoWall
             $this->filteredPhotoIds,
             $this->filteredPhotoCount,
             $this->allPhotos,
+            $this->peoplePhotoIds,
+            $this->peoplePhotos,
+            $this->peoplePhotoCount,
+            $this->peopleQuery,
             $this->favoriteIds,
             $this->favoriteNames,
             $this->commentedIds,
@@ -148,6 +166,8 @@ trait ManagesGalleryPhotoWall
             $this->archivedPhotos,
             $this->totalArchived,
             $this->mediaCounts,
+            $this->people,
+            $this->faceScanState,
         );
 
         $this->fallBackFromEmptyArchivedTab();
@@ -220,6 +240,45 @@ trait ManagesGalleryPhotoWall
         }
 
         return $this->photoQuery->idsFor($this->gallery, 'all');
+    }
+
+    /**
+     * Query used by the People tab. An empty selection shows every photo;
+     * multiple selected people must all appear in the photo.
+     */
+    #[Computed]
+    public function peopleQuery(): GalleryPhotoQuery
+    {
+        return GalleryPhotoQuery::fromArray([
+            'people' => $this->personIds,
+            'sort' => $this->sortField,
+            'direction' => $this->sortDirection,
+        ]);
+    }
+
+    /**
+     * @return Collection<int, int>
+     */
+    #[Computed]
+    public function peoplePhotoIds(): Collection
+    {
+        if ($this->personIds === []) {
+            return $this->photoIds;
+        }
+
+        return $this->peopleQuery->idsFor($this->gallery, 'all');
+    }
+
+    #[Computed]
+    public function peoplePhotos()
+    {
+        return $this->gallery->photosInOrder($this->peoplePhotoIds->take($this->peoplePhotoLimit));
+    }
+
+    #[Computed]
+    public function peoplePhotoCount(): int
+    {
+        return $this->peoplePhotoIds->count();
     }
 
     #[Computed]
@@ -333,6 +392,7 @@ trait ManagesGalleryPhotoWall
         match ($tab) {
             'commented' => $this->commentedPhotoLimit += GalleryPhotoQuery::PAGE_SIZE,
             'archived' => $this->archivedPhotoLimit += GalleryPhotoQuery::PAGE_SIZE,
+            'people' => $this->peoplePhotoLimit += GalleryPhotoQuery::PAGE_SIZE,
             default => $this->allPhotoLimit += GalleryPhotoQuery::PAGE_SIZE,
         };
 

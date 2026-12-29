@@ -10,5 +10,6 @@ enum GalleryTab: string
     case All = 'all';
     case Favorited = 'favorited';
     case Commented = 'commented';
+    case People = 'people';
     case Archived = 'archived';
 }

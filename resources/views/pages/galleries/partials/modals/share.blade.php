@@ -17,12 +17,10 @@
                 x-bind:disabled="$wire.shareForm.watermarked"
             />
 
-            @if (config('picstome.file_versions_enabled'))
-                <x-ts-switch
-                    wire:model="shareForm.versionsVisible"
-                    :label="__('Visitors can view and compare versions')"
-                />
-            @endif
+            <x-ts-switch
+                wire:model="shareForm.versionsVisible"
+                :label="__('Visitors can view and compare versions')"
+            />
 
             <x-ts-switch wire:model="shareForm.selectable" :label="__('Visitors can select photos')" />
 
@@ -66,6 +64,15 @@
                 data-test="share-annotations-toggle"
                 x-on:change="if ($event.target.checked) $wire.set('shareForm.commentsEnabled', true)"
             />
+
+            @if (auth()->user()?->canSeePeopleFeature())
+                <x-ts-switch
+                    wire:model="shareForm.peopleNamingEnabled"
+                    :label="__('Visitors can rename people')"
+                    :description="__('Visitors can change the names of people shown in the People tab. They cannot merge or remove people.')"
+                    data-test="share-people-naming-toggle"
+                />
+            @endif
 
             <div x-show="$wire.shareForm.descriptionEnabled">
                 <x-ts-textarea

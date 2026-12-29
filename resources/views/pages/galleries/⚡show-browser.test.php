@@ -1,7 +1,9 @@
 <?php
 
 use App\Models\Gallery;
+use App\Models\GalleryPerson;
 use App\Models\Photo;
+use App\Models\PhotoFace;
 use App\Models\Photoshoot;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -13,6 +15,8 @@ use function Pest\Laravel\withoutDefer;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    config(['picstome.faces_feature_admin_only' => false]);
+
     withoutDefer();
 
     $this->user = User::factory()->withPersonalTeam()->create();
@@ -783,4 +787,274 @@ test('the gallery header starts directly inside the app padding and only shows t
     JS, 10000);
 
     expect($mobileBackVisible)->toBe(1);
+})->group('browser');
+
+test('face analysis assets stay lazy and uploads are blocked while a scan is unfinished', function () {
+    $gallery = Gallery::factory()->for($this->team)->create();
+    Photo::factory()->for($gallery)->create(['status' => 'processed']);
+
+    $this->actingAs($this->user);
+
+    $page = visit('/galleries/'.$gallery->id);
+
+    $initial = waitForBrowserValue($page, <<<'JS'
+        if (! window.PicstomeUploadsConfig || ! window.PicstomeFacesConfig) return null;
+        if (! window.PicstomeUploads) return null;
+
+        return {
+            facesLoaded: Boolean(window.PicstomeFaces),
+            loader: typeof window.loadPicstomeFaces,
+            mountChildren: document.querySelector('#face-scan-mount')?.children.length ?? -1,
+            dock: document.querySelectorAll('[data-test="face-scan-dock"]').length,
+            strip: document.querySelectorAll('[data-people-strip]').length,
+        };
+    JS, 10000);
+
+    expect($initial['facesLoaded'])->toBeFalse()
+        ->and($initial['loader'])->toBe('function')
+        ->and($initial['mountChildren'])->toBe(0)
+        ->and($initial['dock'])->toBe(0)
+        ->and($initial['strip'])->toBe(0);
+
+    // The detection strip only exists inside the People tab.
+    $page->click('[data-people-tab]');
+
+    $tab = waitForBrowserValue($page, <<<'JS'
+        if (! document.querySelector('[data-gallery-people]')?.offsetParent) return null;
+        if (! document.querySelector('[data-test="detect-people-button"]')) return null;
+
+        return { ready: true };
+    JS, 10000);
+
+    expect($tab['ready'])->toBeTrue();
+
+    $blocked = waitForBrowserValue($page, <<<JS
+        const uploads = window.Alpine.store('uploads');
+        uploads.faceScanBusy = true;
+        uploads.faceScanGalleryId = '{$gallery->id}';
+
+        const transfer = new DataTransfer();
+        transfer.items.add(new File(['x'], 'blocked.jpg', { type: 'image/jpeg' }));
+        const before = window.PicstomeUploads.entries.length;
+        window.PicstomeUploads.enqueue(transfer.files, { galleryId: '{$gallery->id}', galleryName: 'Test' });
+
+        return { before, after: window.PicstomeUploads.entries.length };
+    JS, 10000);
+
+    expect($blocked['after'])->toBe($blocked['before']);
+
+    // Conversely, an active upload disables the People tab scan button.
+    $disabled = waitForBrowserValue($page, <<<JS
+        window.Alpine.store('uploads').faceScanBusy = false;
+        window.Alpine.store('uploads').entries.push({ id: 9001, status: 'uploading', progress: 10, size: 100, galleryId: {$gallery->id}, name: 'x.jpg' });
+
+        return new Promise((resolve) => {
+            queueMicrotask(() => resolve({
+                disabled: document.querySelector('[data-test="detect-people-button"]')?.disabled === true,
+            }));
+        });
+    JS, 10000);
+
+    expect($disabled['disabled'])->toBeTrue();
+
+    $page->assertNoJavascriptErrors();
+})->group('browser');
+
+test('the owner multi-selects faces in the People tab and filters the photo grid', function () {
+    $gallery = Gallery::factory()->for($this->team)->create();
+    $photoA = Photo::factory()->for($gallery)->create(['name' => 'ana.jpg', 'status' => 'processed']);
+    $photoB = Photo::factory()->for($gallery)->create(['name' => 'other.jpg', 'status' => 'processed']);
+    $photoBoth = Photo::factory()->for($gallery)->create(['name' => 'both.jpg', 'status' => 'processed']);
+    $ana = GalleryPerson::factory()->for($gallery)->create(['name' => 'Ana']);
+    $bob = GalleryPerson::factory()->for($gallery)->create(['name' => 'Bob', 'position' => 2]);
+    PhotoFace::factory()->for($photoA)->create(['gallery_id' => $gallery->id, 'person_id' => $ana->id]);
+    PhotoFace::factory()->for($photoB)->create(['gallery_id' => $gallery->id, 'person_id' => $bob->id]);
+    PhotoFace::factory()->for($photoBoth)->create(['gallery_id' => $gallery->id, 'person_id' => $ana->id]);
+    PhotoFace::factory()->for($photoBoth)->create(['gallery_id' => $gallery->id, 'person_id' => $bob->id]);
+
+    $this->actingAs($this->user);
+
+    $page = visit('/galleries/'.$gallery->id);
+
+    $page->click('[data-people-tab]');
+
+    $page->assertSee('Ana')
+        ->assertSee('Bob');
+
+    $page->click('[data-person-filter="'.$ana->id.'"]');
+
+    $first = waitForBrowserValue($page, <<<JS
+        const raw = document.querySelector('[data-people-strip]')?.closest('[data-gallery-panel]');
+        const cards = raw ? raw.querySelectorAll('[data-photo-card]') : [];
+
+        if (cards.length !== 2) return null;
+
+        return {
+            cards: cards.length,
+            url: decodeURIComponent(window.location.search),
+            ana: document.querySelector('[data-person-filter="{$ana->id}"]')?.getAttribute('aria-pressed'),
+            summary: document.querySelector('[data-people-summary]')?.textContent.replace(/\s+/g, ' ').trim(),
+        };
+    JS, 10000);
+
+    expect($first['cards'])->toBe(2)
+        ->and($first['url'])->toContain('people[0]='.$ana->id)
+        ->and($first['ana'])->toBe('true')
+        ->and($first['summary'])->toContain('2 photos found with: Ana');
+
+    $page->click('[data-person-filter="'.$bob->id.'"]');
+
+    $both = waitForBrowserValue($page, <<<JS
+        const raw = document.querySelector('[data-people-strip]')?.closest('[data-gallery-panel]');
+        const cards = raw ? raw.querySelectorAll('[data-photo-card]') : [];
+
+        if (cards.length !== 1) return null;
+
+        return {
+            cards: cards.length,
+            url: decodeURIComponent(window.location.search),
+            bob: document.querySelector('[data-person-filter="{$bob->id}"]')?.getAttribute('aria-pressed'),
+            summary: document.querySelector('[data-people-summary]')?.textContent.replace(/\s+/g, ' ').trim(),
+        };
+    JS, 10000);
+
+    expect($both['cards'])->toBe(1)
+        ->and($both['url'])->toContain('people[0]='.$ana->id)
+        ->and($both['url'])->toContain('people[1]='.$bob->id)
+        ->and($both['bob'])->toBe('true')
+        ->and($both['summary'])->toContain('1 photo found with: Ana, Bob');
+
+    $page->click('[data-person-filter="all"]');
+
+    $cleared = waitForBrowserValue($page, <<<'JS'
+        const raw = document.querySelector('[data-people-strip]')?.closest('[data-gallery-panel]');
+        const cards = raw ? raw.querySelectorAll('[data-photo-card]') : [];
+
+        if (cards.length !== 3) return null;
+
+        return { cards: cards.length, url: decodeURIComponent(window.location.search) };
+    JS, 10000);
+
+    expect($cleared['cards'])->toBe(3)
+        ->and($cleared['url'])->not->toContain('people[');
+
+    $page->assertNoJavascriptErrors();
+})->group('browser');
+
+test('the owner pages inside a multi-person selection and returns to the same People filter', function () {
+    $gallery = Gallery::factory()->for($this->team)->create();
+    $photoA = Photo::factory()->for($gallery)->create(['name' => 'a.jpg', 'status' => 'processed']);
+    $photoB = Photo::factory()->for($gallery)->create(['name' => 'b.jpg', 'status' => 'processed']);
+    $photoC = Photo::factory()->for($gallery)->create(['name' => 'c.jpg', 'status' => 'processed']);
+    $ana = GalleryPerson::factory()->for($gallery)->create(['name' => 'Ana']);
+    $bob = GalleryPerson::factory()->for($gallery)->create(['name' => 'Bob', 'position' => 2]);
+
+    foreach ([[$photoA, [$ana, $bob]], [$photoB, [$ana, $bob]], [$photoC, [$ana]]] as [$photo, $people]) {
+        foreach ($people as $person) {
+            PhotoFace::factory()->for($photo)->create([
+                'gallery_id' => $gallery->id,
+                'person_id' => $person->id,
+            ]);
+        }
+    }
+
+    $this->actingAs($this->user);
+
+    $page = visit('/galleries/'.$gallery->id);
+    $page->click('[data-people-tab]');
+    $page->click('[data-person-filter="'.$ana->id.'"]');
+
+    waitForBrowserValue($page, <<<'JS'
+        const panel = document.querySelector('[data-people-strip]')?.closest('[data-gallery-panel]');
+
+        return panel?.querySelectorAll('[data-photo-card]').length === 3 ? 1 : null;
+    JS, 10000);
+
+    $page->click('[data-person-filter="'.$bob->id.'"]');
+
+    $both = waitForBrowserValue($page, <<<'JS'
+        const panel = document.querySelector('[data-people-strip]')?.closest('[data-gallery-panel]');
+        const cards = panel?.querySelectorAll('[data-photo-card]') ?? [];
+
+        if (cards.length !== 2) return null;
+
+        return {
+            url: decodeURIComponent(window.location.search),
+            ids: Array.from(cards).map((card) => Number(card.dataset.photoId)).sort((a, b) => a - b),
+        };
+    JS, 10000);
+
+    expect($both['url'])->toContain('people[0]='.$ana->id)
+        ->and($both['url'])->toContain('people[1]='.$bob->id)
+        ->and($both['ids'])->toBe([$photoA->id, $photoB->id]);
+
+    // Open the first filtered photo from the People grid.
+    $page->script(<<<'JS'
+        document
+            .querySelector('[data-people-strip]')
+            .closest('[data-gallery-panel]')
+            .querySelector('[data-photo-card] a')
+            .click();
+    JS);
+
+    $viewer = waitForBrowserValue($page, <<<'JS'
+        const back = document.querySelector('[data-photo-back]');
+        const next = document.querySelector('[x-ref="next"]');
+        const position = document.querySelector('[data-photo-position]');
+
+        if (! back || ! next || ! position || ! window.location.pathname.includes('/photos/')) return null;
+
+        return {
+            position: position.textContent.trim(),
+            next: next.getAttribute('href'),
+            back: back.getAttribute('href'),
+        };
+    JS, 10000);
+
+    expect($viewer['position'])->toBe('1 / 2')
+        ->and($viewer['next'])->toContain('navigatePeople=1&people%5B0%5D='.$ana->id.'&people%5B1%5D='.$bob->id)
+        ->and($viewer['next'])->not->toContain('&amp;');
+
+    // Paging next must stay inside the two-photo selection.
+    $page->script("document.querySelector('[x-ref=\"next\"]').click()");
+
+    $nextViewer = waitForBrowserValue($page, <<<'JS'
+        const position = document.querySelector('[data-photo-position]');
+        const back = document.querySelector('[data-photo-back]');
+
+        if (! position || ! back || position.textContent.trim() !== '2 / 2') return null;
+
+        return { back: back.getAttribute('href') };
+    JS, 10000);
+
+    expect($nextViewer['back'])->toContain('activeTab=people')
+        ->and($nextViewer['back'])->toContain('people%5B0%5D='.$ana->id)
+        ->and($nextViewer['back'])->toContain('people%5B1%5D='.$bob->id)
+        ->and($nextViewer['back'])->toContain('photo='.$photoB->id);
+
+    // The Gallery button returns to the same tab and multi-face selection.
+    $page->click('[data-photo-back]');
+
+    $returned = waitForBrowserValue($page, <<<JS
+        const panel = document.querySelector('[data-people-strip]')?.closest('[data-gallery-panel]');
+        const cards = panel?.querySelectorAll('[data-photo-card]') ?? [];
+
+        if (! panel || cards.length !== 2) return null;
+
+        return {
+            url: decodeURIComponent(window.location.search),
+            ids: Array.from(cards).map((card) => Number(card.dataset.photoId)).sort((a, b) => a - b),
+            ana: document.querySelector('[data-person-filter="{$ana->id}"]')?.getAttribute('aria-pressed'),
+            bob: document.querySelector('[data-person-filter="{$bob->id}"]')?.getAttribute('aria-pressed'),
+        };
+    JS, 10000);
+
+    expect($returned['url'])->toContain('activeTab=people')
+        ->and($returned['url'])->toContain('people[0]='.$ana->id)
+        ->and($returned['url'])->toContain('people[1]='.$bob->id)
+        ->and($returned['ids'])->toBe([$photoA->id, $photoB->id])
+        ->and($returned['ana'])->toBe('true')
+        ->and($returned['bob'])->toBe('true');
+
+    $page->assertNoJavascriptErrors();
 })->group('browser');

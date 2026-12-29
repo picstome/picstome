@@ -159,16 +159,6 @@ new class extends Component
         return Auth::user()->currentTeam;
     }
 
-    /**
-     * Bookings are available to every photographer; only the kill switch
-     * hides the agenda.
-     */
-    #[Computed]
-    public function canSeeBookings(): bool
-    {
-        return (bool) Auth::user()?->canSeeBookingsFeature();
-    }
-
     #[Computed]
     public function bookingTimezone(): string
     {
@@ -185,10 +175,6 @@ new class extends Component
     #[Computed]
     public function pendingBookings()
     {
-        if (! $this->canSeeBookings) {
-            return collect();
-        }
-
         return app(FinanceOverviewService::class)->pendingBookings($this->team, 5);
     }
 
@@ -632,7 +618,7 @@ new class extends Component
                 </section>
             @endif
 
-            @if ($this->canSeeBookings && $this->pendingBookings->isNotEmpty())
+            @if ($this->pendingBookings->isNotEmpty())
                 <section>
                     <div class="flex flex-wrap items-end justify-between gap-3">
                         <div>

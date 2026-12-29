@@ -6,6 +6,7 @@ use App\Models\PhotoVersion;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 
@@ -16,10 +17,10 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     Storage::fake('s3');
-    config(['picstome.file_versions_enabled' => false]);
+    Queue::fake();
 });
 
-it('hides the owner version UI when disabled', function () {
+it('shows the owner version UI', function () {
     $user = User::factory()->withPersonalTeam()->create();
     $gallery = Gallery::factory()->for($user->currentTeam)->create();
     $photo = Photo::factory()->for($gallery)->create(['version_count' => 2]);
@@ -33,11 +34,11 @@ it('hides the owner version UI when disabled', function () {
     actingAs($user)
         ->get(route('galleries.photos.show', [$gallery, $photo]))
         ->assertOk()
-        ->assertDontSee('Compare versions')
-        ->assertDontSee('Versions (');
+        ->assertSee('Versions (2)')
+        ->assertSee('data-photo-versions', false);
 });
 
-it('hides version comparison in shared galleries when disabled', function () {
+it('shows version comparison in shared galleries when the setting is enabled', function () {
     $gallery = Gallery::factory()->shared()->create([
         'ulid' => '0123ABC',
         'is_share_versions_visible' => true,
@@ -52,20 +53,30 @@ it('hides version comparison in shared galleries when disabled', function () {
 
     get('/shares/0123ABC/photos/1')
         ->assertOk()
-        ->assertDontSee('Compare versions');
+        ->assertSee('data-photo-versions', false);
 });
 
-it('blocks creating versions at the model layer when disabled', function () {
-    $gallery = Gallery::factory()->create();
-    $photo = Photo::factory()->for($gallery)->create(['version_count' => 1]);
+it('creates versions at the model layer', function () {
+    $user = User::factory()->withPersonalTeam()->create();
+    $gallery = Gallery::factory()->for($user->currentTeam)->create();
+    $photo = Photo::factory()->for($gallery)->create([
+        'name' => 'photo1.jpg',
+        'source_name' => 'photo1.jpg',
+        'path' => 'galleries/photo1.jpg',
+        'version_count' => 1,
+    ]);
+    Storage::disk('s3')->put('galleries/photo1.jpg', 'old-version');
 
-    expect(fn () => $gallery->addVersion(
+    $updated = $gallery->addVersion(
         UploadedFile::fake()->image('photo1.jpg'),
         $photo,
-    ))->toThrow(RuntimeException::class, 'File versions are currently disabled.');
+    );
+
+    expect($updated->version_count)->toBe(2)
+        ->and(PhotoVersion::where('photo_id', $photo->id)->count())->toBe(1);
 });
 
-it('does not persist the shared versions option when disabled', function () {
+it('persists the shared versions option', function () {
     $user = User::factory()->withPersonalTeam()->create();
     $gallery = Gallery::factory()->for($user->currentTeam)->create();
 
@@ -76,5 +87,5 @@ it('does not persist the shared versions option when disabled', function () {
         ], 'share')
         ->assertHasNoErrors();
 
-    expect($gallery->fresh()->is_share_versions_visible)->toBeFalse();
+    expect($gallery->fresh()->is_share_versions_visible)->toBeTrue();
 });

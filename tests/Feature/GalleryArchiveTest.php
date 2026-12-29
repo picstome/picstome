@@ -303,15 +303,22 @@ it('does not generate a zip when the gallery is viewed', function () {
     Queue::assertNothingPushed();
 });
 
-it('falls back to the legacy streamed download when archives are disabled', function () {
-    config()->set('picstome.gallery_archives.enabled', false);
-
+it('always queues an archive for an owner download', function () {
     $gallery = Gallery::factory()->for($this->team)->create(['name' => 'Example Gallery']);
     $gallery->addPhoto(UploadedFile::fake()->image('photo1.jpg'));
 
     actingAs($this->user)
         ->get(route('galleries.download', $gallery))
-        ->assertDownload('example-gallery.zip');
+        ->assertRedirect(route('galleries.show', [
+            'gallery' => $gallery,
+            'activeTab' => 'download',
+        ]));
+
+    $this->assertDatabaseHas('gallery_archives', [
+        'gallery_id' => $gallery->id,
+        'variant' => 'all',
+        'status' => 'pending',
+    ]);
 });
 
 it('redirects shared downloads to the shared gallery download tab while preparing', function () {

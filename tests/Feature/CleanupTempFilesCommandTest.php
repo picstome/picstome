@@ -15,7 +15,6 @@ beforeEach(function () {
     }
 
     config([
-        'picstome.temp_cleanup.enabled' => true,
         'picstome.temp_cleanup.upload_path' => $this->uploadPath,
         'picstome.temp_cleanup.upload_max_age_hours' => 24,
         'picstome.temp_cleanup.archive_max_age_hours' => 6,

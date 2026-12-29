@@ -175,12 +175,11 @@ temp files behind. Raise that timeout (and the web server/proxy timeouts) above
 the largest expected upload; `set_time_limit(300)` in the Livewire component
 does not override FPM's request timeout.
 
-## Feature flag and rollback
+## Rollback
 
-`PICSTOME_GALLERY_ARCHIVES_ENABLED=false` makes the download controllers use the
-legacy `Gallery::download()` streamed ZIP. The Download tab shows a direct
-download button instead of preparing an archive. The `gallery_archives` table is
-additive, so it can remain in place during a rollback.
+Gallery downloads always go through on-demand archives. The old streamed ZIP
+fallback and its feature flag have been removed. The `gallery_archives` table is
+additive, so it can remain in place if the application code is rolled back.
 
 ## Operations
 
@@ -205,7 +204,6 @@ The feature tests fake S3 and the queue. They cover:
 - fingerprint reuse and invalidation on photo/gallery changes;
 - owner/shared routes, password protection and presigned URLs;
 - owner/shared Download tab information and owner actions;
-- the legacy feature flag;
 - the prune command and storage accounting.
 
 Run `vendor/bin/pint --dirty` and `composer test` before publishing.

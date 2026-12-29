@@ -41,7 +41,6 @@ beforeEach(function () {
     $this->team->markOnboarded();
 
     config([
-        'picstome.bookings_feature_enabled' => true,
         'picstome.admin_emails' => [$this->user->email],
         'picstome.payments_fake' => true,
     ]);

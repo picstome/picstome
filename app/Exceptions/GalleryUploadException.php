@@ -23,8 +23,6 @@ class GalleryUploadException extends RuntimeException
 
     public const INVALID_VIDEO = 'invalid_video';
 
-    public const VERSIONS_DISABLED = 'versions_disabled';
-
     public const STORAGE_QUOTA = 'storage_quota';
 
     public const FILE_TOO_LARGE = 'file_too_large';

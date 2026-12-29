@@ -11,6 +11,8 @@ use function Pest\Laravel\withoutDefer;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    config(['picstome.faces_feature_admin_only' => false]);
+
     withoutDefer();
 
     $this->user = User::factory()->withPersonalTeam()->create();
@@ -137,6 +139,29 @@ describe('Gallery Sharing', function () {
             ], 'share');
 
         expect($gallery->fresh()->share_password)->toBeNull();
+    });
+
+    it('can enable and disable clients renaming people and remembers the default', function () {
+        $gallery = Gallery::factory()->for($this->team)->create();
+
+        Livewire::actingAs($this->user)->test('pages::galleries.show', ['gallery' => $gallery])
+            ->submit([
+                'shareForm.peopleNamingEnabled' => true,
+            ], 'share')
+            ->assertHasNoErrors();
+
+        expect($gallery->fresh()->share_clients_can_rename_people)->toBeTrue()
+            ->and($this->user->fresh()->shareGalleryDefaults()['people_naming_enabled'])->toBeTrue();
+
+        Livewire::actingAs($this->user)->test('pages::galleries.show', ['gallery' => $gallery->fresh()])
+            ->assertSet('shareForm.peopleNamingEnabled', true)
+            ->submit([
+                'shareForm.peopleNamingEnabled' => false,
+            ], 'share')
+            ->assertHasNoErrors();
+
+        expect($gallery->fresh()->share_clients_can_rename_people)->toBeFalse()
+            ->and($this->user->fresh()->shareGalleryDefaults()['people_naming_enabled'])->toBeFalse();
     });
 
     it('can enable and disable photo comments for a shared gallery', function () {

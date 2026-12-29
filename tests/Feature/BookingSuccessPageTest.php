@@ -22,7 +22,6 @@ beforeEach(function () {
     $this->team->update(['handle' => 'estudionorte']);
 
     config([
-        'picstome.bookings_feature_enabled' => true,
         'picstome.admin_emails' => [$this->user->email],
     ]);
 

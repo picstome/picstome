@@ -146,7 +146,7 @@ it('lists the selected names that already exist in the gallery', function () {
         ['names' => ['photo1.jpg', 'photo2.jpg', 'a`id`.jpg', 'photo1.jpg']],
     )->assertOk()
         ->assertJsonPath('duplicates', ['photo1.jpg', 'a`id`.jpg'])
-        ->assertJsonStructure(['duplicates', 'remaining_storage_bytes', 'extensions', 'file_versions_enabled']);
+        ->assertJsonStructure(['duplicates', 'remaining_storage_bytes', 'extensions']);
 });
 
 it('returns statuses only for photos in the current gallery', function () {

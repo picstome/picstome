@@ -35,9 +35,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
-use ZipStream\ZipStream;
 
 class Gallery extends Model
 {
@@ -54,6 +52,7 @@ class Gallery extends Model
             'is_share_downloadable' => 'boolean',
             'is_share_watermarked' => 'boolean',
             'is_share_versions_visible' => 'boolean',
+            'share_clients_can_rename_people' => 'boolean',
             'is_public' => 'boolean',
             'daily_shoot_date' => 'date',
             'keep_original_size' => 'boolean',
@@ -68,6 +67,16 @@ class Gallery extends Model
             'cover_focal_x' => 'float',
             'cover_focal_y' => 'float',
         ];
+    }
+
+    /**
+     * Gallery People is currently rolled out per gallery owner. Admins can
+     * test both the owner view and the public shared view on their galleries;
+     * other photographers' galleries stay on the classic tabs.
+     */
+    public function ownerCanSeePeopleFeature(): bool
+    {
+        return (bool) ($this->team?->owner?->canSeePeopleFeature() ?? false);
     }
 
     protected function sharePassword(): Attribute
@@ -209,6 +218,26 @@ class Gallery extends Model
     public function favorites()
     {
         return $this->photos()->favorited();
+    }
+
+    /**
+     * Gallery-scoped people detected by the browser face scanner.
+     *
+     * @return HasMany<GalleryPerson, $this>
+     */
+    public function people(): HasMany
+    {
+        return $this->hasMany(GalleryPerson::class);
+    }
+
+    /**
+     * Detected faces across the gallery.
+     *
+     * @return HasMany<PhotoFace, $this>
+     */
+    public function faces(): HasMany
+    {
+        return $this->hasMany(PhotoFace::class);
     }
 
     /**
@@ -406,73 +435,12 @@ class Gallery extends Model
 
     /**
      * Photos a download may contain: processed (or skipped) and never archived.
-     *
-     * The archive builder already applies these filters; the legacy streamed
-     * ZIP used to iterate every row, so a client with the link could receive
-     * photos the photographer had archived or had not finished processing.
      */
     public function downloadablePhotos(bool $favorites = false): HasMany
     {
         $photos = $favorites ? $this->favorites() : $this->photos();
 
         return $photos->ready()->notArchived();
-    }
-
-    public function download($favorites = false)
-    {
-        $zipName = Str::of($this->name)->slug()->append('.zip');
-
-        $headers = [
-            'Content-Disposition' => "attachment; filename=\"{$zipName}\"",
-            'Content-Type' => 'application/octet-stream',
-        ];
-
-        $photos = $this->downloadablePhotos($favorites);
-
-        set_time_limit(1200); // 20 minutes
-
-        return new StreamedResponse(fn () => $this->getPhotosZipStream($photos->cursor(), $zipName), 200, $headers);
-    }
-
-    protected function getPhotosZipStream($photos, $zipName)
-    {
-        $zip = new ZipStream(outputName: $zipName);
-
-        $photos->each(function ($photo) use ($zip) {
-            $disk = $photo->diskOrDefault();
-
-            if ($photo->raw_path) {
-                $pathInfo = pathinfo($photo->name);
-                $jpgFilename = $pathInfo['filename'].'.jpg';
-
-                $jpgStream = Storage::disk($disk)->readStream($photo->path);
-
-                if (is_resource($jpgStream)) {
-                    $zip->addFileFromStream($jpgFilename, $jpgStream);
-                    fclose($jpgStream);
-                }
-
-                $rawStream = Storage::disk($disk)->readStream($photo->raw_path);
-
-                if (is_resource($rawStream)) {
-                    $zip->addFileFromStream($photo->name, $rawStream);
-                    fclose($rawStream);
-                }
-
-                return;
-            }
-
-            $stream = Storage::disk($disk)->readStream($photo->path);
-
-            if (is_resource($stream)) {
-                $zip->addFileFromStream($photo->name, $stream);
-                fclose($stream);
-            }
-        });
-
-        $zip->finish();
-
-        return $zip;
     }
 
     public function addPhoto(UploadedFile $photo): Photo
@@ -505,14 +473,10 @@ class Gallery extends Model
 
     /**
      * Add a new version of an existing logical photo, retaining all previous
-     * files on disk as PhotoVersion rows. Disabled when the feature flag is off.
+     * files on disk as PhotoVersion rows.
      */
     public function addVersion(UploadedFile $photo, Photo $existing): Photo
     {
-        if (! config('picstome.file_versions_enabled')) {
-            throw new \RuntimeException('File versions are currently disabled.');
-        }
-
         $team = $this->team;
 
         $photoSize = $photo->getSize();
@@ -915,10 +879,6 @@ class Gallery extends Model
 
     public function addVersionFromStoredPath(Photo $existing, string $path, string $clientName, int $size): Photo
     {
-        if (! config('picstome.file_versions_enabled')) {
-            throw new \RuntimeException('File versions are currently disabled.');
-        }
-
         $team = $this->team;
 
         if ($team->storage_limit !== null && ! $team->canStoreFile($size)) {

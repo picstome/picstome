@@ -7,7 +7,6 @@ use App\Models\GalleryArchive;
 use App\Services\GalleryArchiveService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Public shared-gallery download.
@@ -22,13 +21,9 @@ class SharedGalleryDownloadController extends Controller
         Request $request,
         Gallery $gallery,
         GalleryArchiveService $service,
-    ): RedirectResponse|StreamedResponse {
+    ): RedirectResponse {
         abort_unless($gallery->is_shared, 404);
         abort_unless($gallery->is_share_downloadable, 401);
-
-        if (! $service->enabled()) {
-            return $gallery->download($request->boolean('favorites'));
-        }
 
         $archive = $service->findOrCreate(
             $gallery,

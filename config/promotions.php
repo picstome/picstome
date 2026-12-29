@@ -4,14 +4,6 @@ return [
 
     'black_friday' => [
 
-        'enabled' => (bool) env('BLACK_FRIDAY_ENABLED', false),
-
-        /**
-         * Local/testing escape hatch. It lets the team preview the campaign
-         * before the public start date. It is ignored outside local/testing.
-         */
-        'force' => (bool) env('BLACK_FRIDAY_FORCE', false),
-
         'starts_at' => env('BLACK_FRIDAY_STARTS_AT', '2026-11-16 00:00:00'),
         'ends_at' => env('BLACK_FRIDAY_ENDS_AT', '2026-12-01 00:00:00'),
         'timezone' => env('BLACK_FRIDAY_TIMEZONE', 'Europe/Madrid'),

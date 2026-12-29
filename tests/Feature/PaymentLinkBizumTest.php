@@ -31,11 +31,7 @@ beforeEach(function () {
     ]);
 });
 
-it('offers Bizum even when the booking feature flags are disabled', function () {
-    config([
-        'picstome.bookings_feature_enabled' => false,
-    ]);
-
+it('offers Bizum as a payment method', function () {
     $this->team->update([
         'bizum_enabled' => true,
         'bizum_phone' => '600123123',

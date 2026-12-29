@@ -16,10 +16,10 @@ no flag, no client exposure.
 ## Opening behaviour
 
 - **Nothing runs until the trigger is pressed.** Before the click there is
-  0 bytes of MediaPipe traffic and no extra image request: the panel only holds
-  an Alpine data object, the detector/WASM/model are imported from `detect()`,
-  which is only reached from the button. Verified in the browser: 0 MediaPipe
-  requests before the click, 6 after it.
+  no detector/WASM/model traffic and no extra image request: the panel only
+  holds an Alpine data object, and the shared YuNet detector plus the MediaPipe
+  FaceLandmarker are imported from `detect()`, which is only reached from the
+  button. Verified in the browser: 0 detector requests before the click.
 - The trigger is `<x-closeup-panel-button>`, docked in the photo dock and
   hidden below `md` (desktop only, matching the panel).
 - The same `C` shortcut opens and closes it; keys pressed inside inputs,
@@ -129,16 +129,23 @@ faint smiles 0.19–0.30, neutral 0.00–0.04).
 - Object URLs are revoked when replaced and on `destroy()`, so a long culling
   session does not leak memory.
 
-## Face detection (FOSS)
+## Face detection (FOSS, shared with the People tab)
 
-- **MediaPipe Tasks Vision FaceDetector, Apache License 2.0** (free and open
-  source), pinned at **1.2.2**. `0.10.21` throws internal errors with the
-  full-range model; `0.10.31` does not exist on jsDelivr.
-- Model: **`blaze_face_full_range`** at confidence 0.5. It detected 12/12 of
-  the studio samples, while `short_range` (built for extreme close-ups) missed
-  3 of them. `short_range` at 0.3 is kept as a fallback for faces that overflow
-  the frame.
-- Detection runs on a 1280 px downscale of the preview, never on the original.
+- Detection uses the **same YuNet detector** as the gallery People scanner, via
+  `resources/js/face-detection.js` (ONNX Runtime Web). One implementation,
+  model URL and NMS pipeline serve both features (DRY); YuNet is MIT licensed
+  (OpenCV Zoo, `face_detection_yunet_2023mar.onnx`).
+- The owner viewer passes the built `closeup-face-detection.js` URL in
+  `window.PicstomeFaceDetectionModuleUrl`; the closeup script dynamically
+  imports it only on the first detection. The shared module loads ONNX Runtime
+  and YuNet on demand, so the People scanner never bundles a second detector.
+- Detection runs on the 640×640 YuNet input (the shared module handles the
+  resize and maps boxes/landmarks back to the preview), never on the original.
+  YuNet detects small group faces and extreme close-ups where the old
+  full-range MediaPipe detector missed most of a group.
+- **MediaPipe Tasks Vision FaceLandmarker** (Apache License 2.0, pinned at
+  1.2.2) remains for eye blink and expression measurement only; its ESM/WASM
+  and model URLs live in `FACE_ASSETS` in the same shared module.
 - The factory lives in `resources/views/partials/closeup-panel-script.blade.php`
   and is included from the `@script` of the owner viewer. It is cached as
   `window.closeupPanelFactory`, so Livewire's script re-run after
