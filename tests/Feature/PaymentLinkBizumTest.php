@@ -141,6 +141,8 @@ it('shows the instructions to the client', function () {
 });
 
 it('confirms a pending Bizum, creates the invoice and notifies the client', function () {
+    $this->travelTo('2026-12-26 10:00:00');
+
     $payment = Payment::factory()->for($this->team)->pendingManual()->create([
         'amount' => 10000,
         'currency' => 'eur',
