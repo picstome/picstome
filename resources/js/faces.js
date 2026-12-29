@@ -15,6 +15,7 @@
 const STORAGE_KEY = 'picstome-faces-active-scan';
 const UNFINISHED_PHASES = ['preparing', 'analyzing', 'clustering', 'paused'];
 const POLL_INTERVAL = 1500;
+const RATE_WINDOW_MS = 60000;
 
 // Worker and pending promises stay outside Alpine's reactive proxy. Proxying a
 // Worker or a Map breaks its internal slots and would also make every job
@@ -143,8 +144,7 @@ function createFaceScanStore() {
         pausedRequested: false,
         cancelRequested: false,
 
-        rateStartedAt: null,
-        rateStartResolved: 0,
+        rateSamples: [],
 
         get totalCount() {
             return Number(this.serverState?.total ?? 0);
@@ -236,12 +236,21 @@ function createFaceScanStore() {
         },
 
         get etaLabel() {
-            if (this.phase !== 'analyzing' || this.rateStartedAt === null) {
+            if (this.phase !== 'analyzing' || this.rateSamples.length < 2) {
                 return '';
             }
 
-            const elapsedSeconds = (performance.now() - this.rateStartedAt) / 1000;
-            const processed = this.resolvedCount - this.rateStartResolved;
+            const cutoff = performance.now() - RATE_WINDOW_MS;
+            const samples = this.rateSamples.filter((sample) => sample.at >= cutoff);
+
+            if (samples.length < 2) {
+                return '';
+            }
+
+            const first = samples[0];
+            const last = samples[samples.length - 1];
+            const elapsedSeconds = (last.at - first.at) / 1000;
+            const processed = last.resolved - first.resolved;
 
             if (elapsedSeconds < 2 || processed < 2) {
                 return '';
@@ -590,7 +599,7 @@ function createFaceScanStore() {
             this.notice = null;
             this.pausedRequested = false;
             this.cancelRequested = false;
-            this.rateStartedAt = null;
+            this.rateSamples = [];
             clearMarker();
         },
 
@@ -820,7 +829,7 @@ function createFaceScanStore() {
                 this.running = false;
                 this.pausedRequested = false;
                 this.cancelRequested = false;
-                this.rateStartedAt = null;
+                this.rateSamples = [];
             }
         },
 
@@ -867,10 +876,7 @@ function createFaceScanStore() {
                 }
 
                 this.localProcessed = results.length;
-
-                if (this.rateStartedAt === null) {
-                    this.resetRate();
-                }
+                this.recordProgress();
             }
 
             if (results.length > 0) {
@@ -884,7 +890,7 @@ function createFaceScanStore() {
                 });
                 this.serverState = response.state;
                 this.localProcessed = 0;
-                this.rateStartResolved = this.resolvedCount;
+                this.recordProgress();
             }
 
             if (fatalError) {
@@ -920,8 +926,31 @@ function createFaceScanStore() {
         },
 
         resetRate() {
-            this.rateStartedAt = performance.now();
-            this.rateStartResolved = this.resolvedCount;
+            this.rateSamples = [{ at: performance.now(), resolved: this.resolvedCount }];
+        },
+
+        recordProgress() {
+            if (this.phase !== 'analyzing') {
+                return;
+            }
+
+            const now = performance.now();
+            const resolved = this.resolvedCount;
+            const last = this.rateSamples[this.rateSamples.length - 1];
+
+            if (last?.resolved === resolved) {
+                return;
+            }
+
+            if (last && now - last.at > RATE_WINDOW_MS) {
+                this.rateSamples = [];
+            }
+
+            this.rateSamples.push({ at: now, resolved });
+
+            const cutoff = now - RATE_WINDOW_MS;
+            const recent = this.rateSamples.filter((sample) => sample.at >= cutoff);
+            this.rateSamples = recent.length >= 2 ? recent : this.rateSamples.slice(-1);
         },
     };
 }
