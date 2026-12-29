@@ -36,7 +36,7 @@
         "Tests\\Feature\\DeleteInvoiceCommandTest": 4.3905,
         "Tests\\Feature\\EmailCatalogTest": 0.1289,
         "Tests\\Feature\\FakePaymentsTest": 0.5292,
-        "Tests\\Feature\\FileVersionsFeatureFlagTest": 1.2942,
+        "Tests\\Feature\\FileVersionsTest": 1.2942,
         "Tests\\Feature\\FtpAccountTest": 0.6152,
         "Tests\\Feature\\FtpInboxIngestorTest": 0.2277,
         "Tests\\Feature\\FtpQuotaPauseTest": 0.4545,

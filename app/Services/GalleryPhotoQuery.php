@@ -38,6 +38,8 @@ final readonly class GalleryPhotoQuery
         public bool $favoritesOnly = false,
         public string $sort = 'name',
         public string $direction = 'asc',
+        /** @var list<int> */
+        public array $people = [],
     ) {}
 
     /**
@@ -60,11 +62,24 @@ final readonly class GalleryPhotoQuery
             ? $input['direction']
             : self::defaultDirection($sort);
 
+        $rawPeople = $input['people'] ?? [];
+        $rawPeople = is_array($rawPeople) ? $rawPeople : explode(',', (string) $rawPeople);
+        $people = [];
+
+        foreach ($rawPeople as $value) {
+            $id = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+
+            if ($id !== false) {
+                $people[$id] = $id;
+            }
+        }
+
         return new self(
             rating: $rating === false ? null : $rating,
             favoritesOnly: filter_var($input['favorites'] ?? false, FILTER_VALIDATE_BOOLEAN),
             sort: $sort,
             direction: $direction,
+            people: array_values($people),
         );
     }
 
@@ -81,13 +96,14 @@ final readonly class GalleryPhotoQuery
     /**
      * Compact query string for tile links, the viewer URL and the Back link.
      *
-     * @return array<string, int|string>
+     * @return array<string, int|string|list<int>>
      */
     public function toQuery(): array
     {
         return array_filter([
             'rating' => $this->rating,
             'favorites' => $this->favoritesOnly ? 1 : null,
+            'people' => $this->people !== [] ? array_values($this->people) : null,
             'sort' => $this->sort === 'name' ? null : $this->sort,
             'direction' => $this->direction === self::defaultDirection($this->sort) ? null : $this->direction,
         ], fn ($value) => $value !== null);
@@ -95,7 +111,7 @@ final readonly class GalleryPhotoQuery
 
     public function hasFilters(): bool
     {
-        return $this->rating !== null || $this->favoritesOnly;
+        return $this->rating !== null || $this->favoritesOnly || $this->people !== [];
     }
 
     /**
@@ -167,11 +183,16 @@ final readonly class GalleryPhotoQuery
             $query->whereNotNull('favorited_at');
         }
 
-        if ($this->rating === null) {
-            return;
+        if ($this->rating !== null) {
+            $query->where('rating', $this->rating);
         }
 
-        $query->where('rating', $this->rating);
+        // Multiple selected people mean ALL of them must appear in the photo.
+        foreach ($this->people as $personId) {
+            $query->whereHas('faces', fn (Builder $faces) => $faces
+                ->where('person_id', $personId)
+                ->where('is_ignored', false));
+        }
     }
 
     protected function applyOrder(Builder $query): void
@@ -214,6 +235,7 @@ final readonly class GalleryPhotoQuery
             $tab,
             $this->rating,
             $this->favoritesOnly,
+            $this->people,
             $this->sort,
             $this->direction,
         ]));

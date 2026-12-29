@@ -53,7 +53,7 @@
             'photo' => $photo,
             'navigateCommented' => $asCommented ? true : null,
             'navigateFavorites' => $asFavorite ? true : null,
-        ]),
+        ] + $viewQuery),
     };
 
     $ownerPointerAttributes = $isOwner
@@ -163,13 +163,13 @@
              top-right free for the rating. --}}
         @if (
             (($photo->comments_count ?? 0) > 0)
-            || (config('picstome.file_versions_enabled') && $photo->hasStoredVersions() && ($isOwner || $gallery->is_share_versions_visible))
+            || ($photo->hasStoredVersions() && ($isOwner || $gallery->is_share_versions_visible))
         )
             <div class="absolute top-1.5 left-1.5 z-10 flex items-center gap-1">
                 {{-- Current file + retained versions. Never `version_count`:
                      that is a sequence counter that keeps growing after
                      versions are deleted, so it would show a stale number. --}}
-                @if (config('picstome.file_versions_enabled') && $photo->hasStoredVersions() && ($isOwner || $gallery->is_share_versions_visible))
+                @if ($photo->hasStoredVersions() && ($isOwner || $gallery->is_share_versions_visible))
                     <x-ts-badge icon="rectangle-stack" size="sm" color="zinc" variant="solid">
                         {{ $photo->versionTotalCount() }}
                     </x-ts-badge>

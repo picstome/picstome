@@ -47,6 +47,7 @@ trait RevealsGalleryPhoto
         match ($this->activeTab) {
             GalleryTab::Favorited->value => $this->favoritePhotoLimit = max($this->favoritePhotoLimit, $requiredLimit),
             GalleryTab::Commented->value => $this->commentedPhotoLimit = max($this->commentedPhotoLimit, $requiredLimit),
+            GalleryTab::People->value => $this->peoplePhotoLimit = max($this->peoplePhotoLimit, $requiredLimit),
             default => $this->allPhotoLimit = max($this->allPhotoLimit, $requiredLimit),
         };
     }
@@ -63,6 +64,7 @@ trait RevealsGalleryPhoto
         return match ($tab) {
             GalleryTab::Favorited->value => $this->favoriteIds,
             GalleryTab::Commented->value => $this->commentedIds,
+            GalleryTab::People->value => $this->peoplePhotoIds,
             default => $this->photoIds,
         };
     }

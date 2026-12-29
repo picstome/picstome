@@ -30,10 +30,24 @@
                 </x-ts-callout>
             @endif
 
+            {{-- Face analysis uses the photographer's machine too; uploading
+                 while it is unfinished is blocked until the scan completes or
+                 is cancelled. --}}
+            <div
+                x-show="$store.uploads.faceScanBusy"
+                x-cloak
+                class="flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200"
+                data-upload-blocked-by-faces
+            >
+                <x-icon name="exclamation-triangle" class="mt-0.5 size-4 shrink-0" />
+                <p>{{ __('Finish or cancel the face analysis before uploading photos.') }}</p>
+            </div>
+
             {{-- The queue lives in the persistent upload dock (layout), so this
                  modal is only the file chooser. It closes as soon as the files
                  are handed over to the uploader. --}}
             <x-ts-input
+                x-bind:disabled="$store.uploads.faceScanBusy"
                 x-on:change="
                     const files = $event.target.files;
                     if (files && files.length > 0) {

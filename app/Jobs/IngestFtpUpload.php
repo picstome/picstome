@@ -97,16 +97,9 @@ class IngestFtpUpload implements ShouldBeUnique, ShouldQueue
         // the file is known to be a supported photo that fits the quota, so
         // junk or blocked uploads never spawn empty shoot galleries.
         $gallery = $account->resolveActiveGallery();
-        $createdGallery = $gallery->wasRecentlyCreated;
 
-        $photo = $gallery->withPhotoIdentityLock(Gallery::identityKey($name), function () use ($gallery, $disk, $name, $size): ?Photo {
+        $photo = $gallery->withPhotoIdentityLock(Gallery::identityKey($name), function () use ($gallery, $disk, $name, $size): Photo {
             $existingPhoto = $gallery->findLogicalPhotoBySourceName($name);
-
-            if ($existingPhoto && ! config('picstome.file_versions_enabled')) {
-                Log::warning("FTP upload {$this->path} skipped: file versions are disabled.");
-
-                return null;
-            }
 
             $targetPath = $gallery->storage_path.'/'.Str::ulid().'-'.$name;
 
@@ -116,14 +109,6 @@ class IngestFtpUpload implements ShouldBeUnique, ShouldQueue
                 ? $gallery->addVersionFromStoredPath($existingPhoto, $targetPath, $name, $size)
                 : $gallery->addPhotoFromStoredPath($targetPath, $name, $size);
         });
-
-        if (! $photo) {
-            if ($createdGallery && $gallery->photos()->doesntExist()) {
-                $gallery->delete();
-            }
-
-            return;
-        }
 
         PhotoAdded::dispatch($photo);
 

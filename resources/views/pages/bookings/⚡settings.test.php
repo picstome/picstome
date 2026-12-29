@@ -18,7 +18,6 @@ beforeEach(function () {
     $this->team = $this->user->currentTeam;
 
     config([
-        'picstome.bookings_feature_enabled' => true,
         'picstome.admin_emails' => [$this->user->email],
     ]);
 });
@@ -147,12 +146,6 @@ it('saves a product colour', function () {
         ->assertHasNoErrors();
 
     expect($this->team->products()->sole()->color)->toBe('coral');
-});
-
-it('is hidden when the kill switch is off', function () {
-    config(['picstome.bookings_feature_enabled' => false]);
-
-    actingAs($this->user)->get('/bookings/settings')->assertRedirect(route('bookings.coming-soon'));
 });
 
 it('saves the weekly schedule', function () {

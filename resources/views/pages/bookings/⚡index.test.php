@@ -27,7 +27,6 @@ beforeEach(function () {
     $this->team = $this->user->currentTeam;
 
     config([
-        'picstome.bookings_feature_enabled' => true,
         'picstome.admin_emails' => [$this->user->email],
     ]);
 
@@ -47,12 +46,6 @@ beforeEach(function () {
         'duration_minutes' => 60,
         'price' => 20000,
     ]);
-});
-
-it('is hidden when the kill switch is off', function () {
-    config(['picstome.bookings_feature_enabled' => false]);
-
-    actingAs($this->user)->get('/bookings')->assertRedirect(route('bookings.coming-soon'));
 });
 
 it('shows the bookings of the visible month', function () {

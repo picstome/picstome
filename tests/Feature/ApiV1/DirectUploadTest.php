@@ -1,9 +1,9 @@
 <?php
 
 use App\Events\PhotoAdded;
-use App\Exceptions\GalleryUploadException;
 use App\Models\Gallery;
 use App\Models\Photo;
+use App\Models\PhotoVersion;
 use App\Models\User;
 use App\Services\ExternalPhotoUploadService;
 use App\Services\GalleryUploadService;
@@ -144,9 +144,7 @@ describe('with a sync token', function () {
             ->assertJsonPath('direct', true);
     });
 
-    it('refuses to sign a new version when file versions are disabled', function () {
-        config(['picstome.file_versions_enabled' => false]);
-
+    it('signs new versions without an additional feature flag', function () {
         $photo = Photo::factory()->for($this->gallery)->create([
             'name' => 'photo1.jpg',
             'source_name' => 'photo1.jpg',
@@ -158,8 +156,9 @@ describe('with a sync token', function () {
             'filename' => 'photo1.jpg',
             'size' => 1024,
             'hash' => str_repeat('d', 64),
-        ])->assertStatus(422)
-            ->assertJsonPath('code', GalleryUploadException::VERSIONS_DISABLED);
+        ])->assertOk()
+            ->assertJsonPath('unchanged', false)
+            ->assertJsonPath('direct', true);
     });
 
     it('answers direct false when uploads are not on S3', function () {
@@ -502,9 +501,7 @@ describe('complete', function () {
         ])->assertNotFound()->assertJsonPath('code', 'unknown_gallery');
     });
 
-    it('rejects a new version when file versions are disabled', function () {
-        config(['picstome.file_versions_enabled' => false]);
-
+    it('completes a new version without an additional feature flag', function () {
         $photo = Photo::factory()->for($this->gallery)->create([
             'name' => 'clip.mp4',
             'source_name' => 'clip.mp4',
@@ -520,9 +517,12 @@ describe('complete', function () {
             'path' => $path,
             'size' => strlen($video),
             'hash' => str_repeat('c', 64),
-        ])->assertStatus(422)->assertJsonPath('code', GalleryUploadException::VERSIONS_DISABLED);
+        ])->assertCreated()
+            ->assertJsonPath('id', (string) $photo->id)
+            ->assertJsonPath('version_count', 2);
 
-        expect(FileUploadConfiguration::storage()->files(FileUploadConfiguration::path()))->toBe([]);
+        expect(FileUploadConfiguration::storage()->files(FileUploadConfiguration::path()))->toBe([])
+            ->and(PhotoVersion::where('photo_id', $photo->id)->count())->toBe(1);
     });
 
     it('rejects an invalid size or gallery id', function (array $payload) {

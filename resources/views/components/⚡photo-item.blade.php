@@ -139,7 +139,7 @@ new class extends Component
     @endif
 
     {{-- Current file + retained versions, never the sequence counter. --}}
-    @if (config('picstome.file_versions_enabled') && $photo->hasStoredVersions())
+    @if ($photo->hasStoredVersions())
         <div class="absolute top-1.5 right-1.5 z-10 flex">
             <x-ts-badge icon="rectangle-stack" size="sm" color="zinc" variant="solid">
                 {{ $photo->versionTotalCount() }}

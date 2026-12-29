@@ -16,19 +16,7 @@ class BlackFridayPromotion
 {
     public function isActive(): bool
     {
-        $config = config('promotions.black_friday', []);
-
-        if (! ($config['enabled'] ?? false)) {
-            return false;
-        }
-
-        // Previewing the campaign before its public start date is only allowed
-        // locally. Production always follows the configured window.
-        if (($config['force'] ?? false) && app()->environment(['local', 'testing'])) {
-            return true;
-        }
-
-        $timezone = $config['timezone'] ?? config('app.timezone', 'UTC');
+        $timezone = config('promotions.black_friday.timezone', config('app.timezone', 'UTC'));
         $now = now($timezone);
 
         return $now->greaterThanOrEqualTo($this->startsAt())

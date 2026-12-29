@@ -27,27 +27,6 @@
 --}}
 if (! window.closeupPanelFactory) {
     window.closeupPanelFactory = ({ previewUrl, originalUrl, imageUrl, fullUrl }) => {
-        const VERSION = '1.2.2'
-        const ESM = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VERSION}/+esm`
-        const WASM = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VERSION}/wasm`
-
-        // Full range is the right model for portraits at normal shooting
-        // distance: it detected 12/12 of the studio samples, while short
-        // range missed 3 of them. Short range is only a last-resort fallback
-        // for extreme close-ups, where a face can overflow the frame.
-        const MODELS = {
-            full: 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_full_range/float16/1/blaze_face_full_range.tflite',
-            short: 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite',
-        }
-
-        // The detector only finds the face box. Eyes need landmarks, so the
-        // landmarker model runs on the face crop: it is what makes "is the
-        // subject blinking" measurable instead of a guess.
-        const LANDMARKER_MODEL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task'
-
-        const CONFIDENCE = 0.5
-        const FALLBACK_CONFIDENCE = 0.3
-        const DETECT_MAX = 1280
         const THUMB_MAX = 112
         const LANDMARK_MAX = 640
         const CROP_PADDING = 0.25
@@ -89,24 +68,22 @@ if (! window.closeupPanelFactory) {
         // once culling starts, every next photo should open with it ready.
         const STORAGE_KEY = 'picstome-closeup-open'
 
+        let faceModulePromise = null
         let detectorPromise = null
-        let fallbackPromise = null
         let landmarkerPromise = null
 
-        const buildDetector = (model, confidence) => (async () => {
-            const { FilesetResolver, FaceDetector } = await import(ESM)
-            const vision = await FilesetResolver.forVisionTasks(WASM)
+        // Rating state belongs to the currently selected face. Kept in the
+        // closure so switching thumbnails can lazily measure each face and
+        // ignore results from a slower, no-longer-selected request.
+        let ratingSourceImage = null
+        let ratingCache = new Map()
+        let ratingRequest = 0
 
-            return FaceDetector.createFromOptions(vision, {
-                baseOptions: { modelAssetPath: MODELS[model] },
-                runningMode: 'IMAGE',
-                minDetectionConfidence: confidence,
-                minSuppressionThreshold: 0.3,
-            })
-        })()
+        // One shared detection module for Closeup and the gallery People scan:
+        // both use YuNet through ONNX Runtime Web.
+        const faceModule = () => (faceModulePromise ??= import(window.PicstomeFaceDetectionModuleUrl))
 
-        const detector = () => (detectorPromise ??= buildDetector('full', CONFIDENCE))
-        const fallbackDetector = () => (fallbackPromise ??= buildDetector('short', FALLBACK_CONFIDENCE))
+        const detector = () => (detectorPromise ??= faceModule().then(({ createYuNetDetector }) => createYuNetDetector()))
 
         /**
          * Face landmarker, used only to measure the eyes. Loaded on the first
@@ -115,11 +92,12 @@ if (! window.closeupPanelFactory) {
          * a direct "are the eyes shut" signal instead of a guess.
          */
         const landmarker = () => (landmarkerPromise ??= (async () => {
-            const { FilesetResolver, FaceLandmarker } = await import(ESM)
-            const vision = await FilesetResolver.forVisionTasks(WASM)
+            const { FACE_ASSETS } = await faceModule()
+            const { FilesetResolver, FaceLandmarker } = await import(FACE_ASSETS.mediapipe_esm)
+            const vision = await FilesetResolver.forVisionTasks(FACE_ASSETS.mediapipe_wasm)
 
             return FaceLandmarker.createFromOptions(vision, {
-                baseOptions: { modelAssetPath: LANDMARKER_MODEL },
+                baseOptions: { modelAssetPath: FACE_ASSETS.face_landmarker_model },
                 runningMode: 'IMAGE',
                 numFaces: 1,
                 outputFaceBlendshapes: true,
@@ -707,32 +685,20 @@ if (! window.closeupPanelFactory) {
              * preview is already in the browser cache, so this pass is instant.
              */
             async findFaces(preview) {
-                const scale = Math.min(1, DETECT_MAX / Math.max(preview.naturalWidth, preview.naturalHeight))
-                const detectCanvas = canvasFrom(preview, 0, 0, preview.naturalWidth, preview.naturalHeight,
-                    preview.naturalWidth * scale, preview.naturalHeight * scale)
-
-                const normalize = (result) => (result.detections ?? []).map((detection, index) => {
-                    const box = detection.boundingBox
-
-                    return {
-                        x: (box.originX ?? 0) / detectCanvas.width,
-                        y: (box.originY ?? 0) / detectCanvas.height,
-                        w: (box.width ?? 0) / detectCanvas.width,
-                        h: (box.height ?? 0) / detectCanvas.height,
-                        label: `Face ${index + 1}`,
-                    }
-                })
-
                 try {
-                    const faces = normalize((await detector()).detect(detectCanvas.canvas))
+                    const faces = await (await detector()).detect(
+                        preview,
+                        preview.naturalWidth,
+                        preview.naturalHeight,
+                    )
 
-                    if (faces.length > 0) {
-                        return faces
-                    }
-
-                    // Full range misses extreme close-ups where the face
-                    // overflows the frame; short range picks those up.
-                    return normalize((await fallbackDetector()).detect(detectCanvas.canvas))
+                    return faces.map((face, index) => ({
+                        x: face.x / preview.naturalWidth,
+                        y: face.y / preview.naturalHeight,
+                        w: face.w / preview.naturalWidth,
+                        h: face.h / preview.naturalHeight,
+                        label: `Face ${index + 1}`,
+                    }))
                 } catch (exception) {
                     this.error = 'detector-unavailable'
 
@@ -779,10 +745,52 @@ if (! window.closeupPanelFactory) {
                 this.source = origin
                 this.faces = prepared
                 this.selected = Math.min(this.selected, prepared.length - 1)
+                ratingSourceImage = ratingFrom ?? source
+                ratingCache = new Map()
 
-                await this.measure(ratingFrom ?? source, faces[0])
+                await this.measureSelected(this.selected, true)
 
                 this.state = 'ready'
+            },
+
+            /**
+             * Measure the selected face and expose its rating. Results are
+             * cached per face for the current pass; selecting another face
+             * while a slower measurement is in flight never overwrites the
+             * rating of the newly selected face.
+             */
+            async measureSelected(index, force = false) {
+                const face = this.faces[index]
+
+                if (! face || ! ratingSourceImage) {
+                    this.rating = null
+
+                    return
+                }
+
+                const request = ++ratingRequest
+
+                if (! force) {
+                    const cached = ratingCache.get(index)
+
+                    if (cached) {
+                        this.rating = cached
+
+                        return
+                    }
+                }
+
+                const rating = await this.measure(ratingSourceImage, face)
+
+                if (request !== ratingRequest) {
+                    return
+                }
+
+                ratingCache.set(index, rating)
+
+                if (this.selected === index) {
+                    this.rating = rating
+                }
             },
 
             /**
@@ -853,7 +861,7 @@ if (! window.closeupPanelFactory) {
                     ? { ...sharpness(band.context, band.width, band.height, SHARPNESS_RANGE), zone: 'eyes' }
                     : { ...sharpness(core.context, core.width, core.height, FACE_SHARPNESS_RANGE), zone: 'face' }
 
-                this.rating = { sharp, exposure: light, eyes, signs, overall: overall(sharp, light, eyes) }
+                return { sharp, exposure: light, eyes, signs, overall: overall(sharp, light, eyes) }
             },
 
             retry() {
@@ -862,7 +870,12 @@ if (! window.closeupPanelFactory) {
             },
 
             select(index) {
+                if (index < 0 || index >= this.faces.length || index === this.selected) {
+                    return
+                }
+
                 this.selected = index
+                this.measureSelected(index)
             },
 
             get selectedFace() {

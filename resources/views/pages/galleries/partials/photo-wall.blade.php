@@ -9,6 +9,8 @@
                     <x-gallery-tabs
                         :favorites-count="$this->totalFavorites"
                         :selection-limit="$gallery->share_selection_limit"
+                        :show-people="$this->canUsePeopleFeature"
+                        :people-count="$this->canUsePeopleFeature ? $this->totalPeople : 0"
                         :comments-count="$this->totalComments()"
                         :show-sync="$this->syncEnabled"
                         :show-download="true"
@@ -109,6 +111,49 @@
                 </div>
             @endif
         </div>
+        @if ($this->canUsePeopleFeature && $activeTab === 'people')
+            <div class="pt-1" data-gallery-panel>
+                <x-gallery-people
+                    :people="$this->people"
+                    :$gallery
+                    :active-person-ids="$personIds"
+                    :can-manage="true"
+                    :face-scan-state="$this->faceScanState"
+                    :photo-count="$this->peoplePhotoCount"
+                />
+
+                @if ($this->peoplePhotoCount > 0)
+                    <div wire:key="people-photos-{{ implode('-', $personIds) }}-{{ $this->queryKey }}" class="mt-3">
+                        <x-photo-masonry
+                            :photos="$this->peoplePhotos"
+                            :$gallery
+                            context="owner"
+                            html-id-prefix="people"
+                            :view-query="['navigatePeople' => 1] + $this->peopleQuery->toQuery()"
+                        />
+
+                        <x-auto-load-more
+                            method="loadMore"
+                            :args="['people']"
+                            :has-more="$this->peoplePhotoCount > $this->peoplePhotos->count()"
+                        />
+                    </div>
+                @elseif ($personIds !== [])
+                    <div class="flex flex-col items-center justify-center py-14" data-people-empty>
+                        <span class="bg-brand-green/10 text-brand-green mb-4 grid size-14 place-items-center rounded-2xl">
+                            <x-icon name="user-group" class="size-7" />
+                        </span>
+                        <x-ts-heading size="lg" level="3">{{ __('No photos contain all selected people') }}</x-ts-heading>
+                        <x-ts-text class="mt-2 mb-6 max-w-80 text-center">
+                            {{ __('Clear the selection or pick fewer faces to see more photos.') }}
+                        </x-ts-text>
+                        <x-ts-button wire:click="clearPersonFilter" variant="primary" icon="x-mark">
+                            {{ __('Clear selection') }}
+                        </x-ts-button>
+                    </div>
+                @endif
+            </div>
+        @endif
         @if ($activeTab === 'commented')
             <div class="pt-1" data-gallery-panel>
                 <x-photo-masonry :photos="$this->commentedPhotos" :$gallery context="owner" html-id-prefix="commented" :as-commented="true" />

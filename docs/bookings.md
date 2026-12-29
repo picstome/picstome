@@ -3,15 +3,14 @@
 Booking/reservation module for photographers: products, availability, public
 booking pages, card and Bizum payments, invoices, reminders and agenda.
 
-## Feature flags
+## Configuration
 
 Bookings are available to every photographer and appear on the public biolink
-when the team has active products. The former admin-only and public-profile
-rollout flags were removed once the feature was announced.
+when the team has active products. The former rollout and kill-switch flags
+were removed.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PICSTOME_BOOKINGS_FEATURE_ENABLED` | `true` | Kill switch. `false` hides bookings from everyone during an incident. |
 | `PICSTOME_BOOKINGS_HOLD_MINUTES` | `15` | How long an unpaid card booking keeps its slot. |
 | `PICSTOME_BOOKINGS_BIZUM_EXPIRY_HOURS` | `24` | How long a Bizum booking waits for the photographer. |
 

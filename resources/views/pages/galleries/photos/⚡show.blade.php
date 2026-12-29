@@ -50,6 +50,13 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
     #[Url]
     public $navigateArchived = false;
 
+    /** Paging through the filtered People tab. */
+    #[Url]
+    public $navigatePeople = false;
+
+    #[Url(as: 'people')]
+    public array $personIds = [];
+
     /**
      * The owner wall's filter and sort, carried from the tile link so rating,
      * next/previous and the Back link all use the exact list the photographer
@@ -69,11 +76,26 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
 
     public bool $adjustingCover = false;
 
+    /**
+     * Paging through the filtered People tab is only available while the
+     * admin-only Gallery People feature is enabled for this photographer.
+     */
+    #[Computed]
+    public function canUsePeopleFeature(): bool
+    {
+        return (bool) Auth::user()?->canSeePeopleFeature();
+    }
+
     public function mount(Photo $photo)
     {
         $this->photo = $photo;
 
         $this->authorize('view', $this->photo);
+
+        if (! $this->canUsePeopleFeature) {
+            $this->navigatePeople = false;
+            $this->personIds = [];
+        }
 
         $ids = $this->currentIds;
 
@@ -89,6 +111,7 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
         return GalleryPhotoQuery::fromArray([
             'rating' => $this->ratingFilter,
             'favorites' => $this->favoritesOnly,
+            'people' => $this->personIds,
             'sort' => $this->sortField,
             'direction' => $this->sortDirection,
         ]);
@@ -108,6 +131,7 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
             filter_var($this->navigateFavorites, FILTER_VALIDATE_BOOLEAN) => 'favorited',
             filter_var($this->navigateCommented, FILTER_VALIDATE_BOOLEAN) => 'commented',
             filter_var($this->navigateArchived, FILTER_VALIDATE_BOOLEAN) => 'archived',
+            filter_var($this->navigatePeople, FILTER_VALIDATE_BOOLEAN) && $this->canUsePeopleFeature => 'people',
             default => 'all',
         };
 
@@ -287,9 +311,15 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
      */
     protected function galleryUrlWithoutPhoto(): string
     {
+        $query = $this->photoQuery->toQuery();
+
+        if (filter_var($this->navigatePeople, FILTER_VALIDATE_BOOLEAN) && $this->canUsePeopleFeature) {
+            $query['activeTab'] = 'people';
+        }
+
         return route('galleries.show', [
             'gallery' => $this->photo->gallery_id,
-        ] + $this->photoQuery->toQuery());
+        ] + $query);
     }
 
     public function delete()
@@ -323,6 +353,7 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
             'navigateFavorites' => filter_var($this->navigateFavorites, FILTER_VALIDATE_BOOLEAN) ? true : null,
             'navigateCommented' => filter_var($this->navigateCommented, FILTER_VALIDATE_BOOLEAN) ? true : null,
             'navigateArchived' => filter_var($this->navigateArchived, FILTER_VALIDATE_BOOLEAN) ? true : null,
+            'navigatePeople' => filter_var($this->navigatePeople, FILTER_VALIDATE_BOOLEAN) && $this->canUsePeopleFeature ? true : null,
         ]) + $this->photoQuery->toQuery();
 
         return route('galleries.photos.show', [
@@ -445,8 +476,10 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
         $favorites = filter_var($this->navigateFavorites, FILTER_VALIDATE_BOOLEAN);
         $commented = filter_var($this->navigateCommented, FILTER_VALIDATE_BOOLEAN);
         $archived = filter_var($this->navigateArchived, FILTER_VALIDATE_BOOLEAN);
+        $people = filter_var($this->navigatePeople, FILTER_VALIDATE_BOOLEAN) && $this->canUsePeopleFeature;
 
         $tab = match (true) {
+            $people => 'people',
             $commented => 'commented',
             $archived => 'archived',
             default => null,
@@ -462,6 +495,7 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
         ]) + $this->photoQuery->toQuery();
 
         $anchor = match (true) {
+            $people => 'people-',
             $commented => 'commented-',
             $archived => 'archived-',
             default => 'photo-',
@@ -1064,7 +1098,7 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
                  arrow-key shortcuts keep navigating. --}}
             @if ($previous)
                 <x-dock-button
-                    href="{{ $this->viewerUrl($previous) }}"
+                    :href="$this->viewerUrl($previous)"
                     icon="chevron-left"
                     :label="__('Previous photo')"
                     hint="←"
@@ -1075,7 +1109,7 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
 
             @if ($next)
                 <x-dock-button
-                    href="{{ $this->viewerUrl($next) }}"
+                    :href="$this->viewerUrl($next)"
                     icon="chevron-right"
                     :label="__('Next photo')"
                     hint="→"
@@ -1155,9 +1189,7 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
 
             <x-dock-divider />
 
-            @if (config('picstome.file_versions_enabled'))
-                <livewire:photo-versions :photo="$photo" :manageable="true" />
-            @endif
+            <livewire:photo-versions :photo="$photo" :manageable="true" />
 
             @if ($photo->path && $photo->raw_path)
                 <x-dropdown position="top-end">
@@ -1287,6 +1319,7 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
 
 @script
     <script>
+        window.PicstomeFaceDetectionModuleUrl = @js(\Illuminate\Support\Facades\Vite::asset('resources/js/closeup-face-detection.js'));
         @include('partials.closeup-panel-script')
     </script>
 @endscript

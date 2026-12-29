@@ -103,12 +103,20 @@ test('a ready shared archive redirects to a presigned storage url', function () 
     expect($archive->refresh()->downloads_count)->toBe(1);
 });
 
-test('the legacy streamed shared zip is used when archives are disabled', function () {
-    config()->set('picstome.gallery_archives.enabled', false);
-
+test('a shared favorites download queues a favorites archive', function () {
     $gallery = Gallery::factory()->shared()->downloadable()->create(['ulid' => '1234ABC', 'name' => 'Example Gallery']);
-    $gallery->addPhoto(UploadedFile::fake()->image('photo1.jpg'));
+    $gallery->addPhoto(UploadedFile::fake()->image('photo1.jpg'))->toggleFavorite();
 
-    get(route('shares.download', $gallery))
-        ->assertDownload('example-gallery.zip');
+    get(route('shares.download', ['gallery' => $gallery, 'favorites' => true]))
+        ->assertRedirect(route('shares.show', [
+            'gallery' => $gallery,
+            'slug' => $gallery->slug,
+            'activeTab' => 'download',
+        ]));
+
+    $this->assertDatabaseHas('gallery_archives', [
+        'gallery_id' => $gallery->id,
+        'variant' => 'favorites',
+        'status' => 'pending',
+    ]);
 });

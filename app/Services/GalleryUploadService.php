@@ -201,13 +201,6 @@ class GalleryUploadService
             );
         }
 
-        if ($existing !== null && $action === self::ACTION_VERSION && ! config('picstome.file_versions_enabled')) {
-            throw new GalleryUploadException(
-                GalleryUploadException::VERSIONS_DISABLED,
-                __('File versions are currently unavailable.'),
-            );
-        }
-
         $replacedSize = $action === self::ACTION_REPLACE && $existing
             ? ($existing->stored_size ?: $existing->size)
             : 0;

@@ -2,18 +2,26 @@
 
 use App\Models\FtpAccount;
 use App\Models\Gallery;
+use App\Models\GalleryPerson;
 use App\Models\Photo;
+use App\Services\GalleryPeopleService;
+use App\Services\GalleryPhotoQuery;
+use App\Traits\InteractsWithTallStackModals;
 use App\Traits\RevealsGalleryPhoto;
 use App\Traits\SummarizesGalleryTabs;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Url;
 use Livewire\Component;
+use TallStackUi\Traits\Interactions;
 
 new #[Layout('layouts.guest')] class extends Component
 {
+    use Interactions;
+    use InteractsWithTallStackModals;
     use RevealsGalleryPhoto;
     use SummarizesGalleryTabs;
 
@@ -28,6 +36,17 @@ new #[Layout('layouts.guest')] class extends Component
     #[Url]
     public $activeTab = 'all';
 
+    /** Selected faces in the client-facing People tab (?people[]=…). */
+    #[Url(as: 'people')]
+    public array $personIds = [];
+
+    public int $peoplePhotoLimit = 60;
+
+    /** Client-side person rename modal state (only when the share allows it). */
+    public ?int $renamingPersonId = null;
+
+    public string $renamingPersonName = '';
+
     /**
      * Whether the photographer is currently routing camera uploads here.
      * The client page only polls for new photos while this is true.
@@ -39,7 +58,9 @@ new #[Layout('layouts.guest')] class extends Component
         abort_unless($gallery->is_shared, 404);
         abort_if($gallery->slug !== $slug, 404);
 
-        $this->gallery->loadMissing(['coverPhoto.gallery', 'team']);
+        $this->gallery->loadMissing(['coverPhoto.gallery', 'team.owner']);
+
+        $this->normalizePeopleFilter();
 
         $this->remoteMode = FtpAccount::query()
             ->where('team_id', $gallery->team_id)
@@ -48,6 +69,208 @@ new #[Layout('layouts.guest')] class extends Component
             ->exists();
 
         $this->revealRequestedPhoto();
+    }
+
+    #[Computed]
+    public function canUsePeopleFeature(): bool
+    {
+        return $this->gallery->ownerCanSeePeopleFeature();
+    }
+
+    protected function normalizePeopleFilter(): void
+    {
+        if (! $this->canUsePeopleFeature) {
+            $this->personIds = [];
+
+            if ($this->activeTab === 'people') {
+                $this->activeTab = 'all';
+            }
+
+            return;
+        }
+
+        $valid = $this->people
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        $selected = array_values(array_intersect(array_map('intval', $this->personIds), $valid));
+        sort($selected);
+        $this->personIds = $selected;
+
+        if ($this->personIds !== []) {
+            $this->activeTab = 'people';
+        }
+
+        if ($this->activeTab === 'people' && $this->people->isEmpty()) {
+            $this->activeTab = 'all';
+        }
+    }
+
+    /**
+     * Switch tabs on the server so conditionally rendered panels (People)
+     * are actually mounted; hidden tabs alone are not enough for that panel.
+     */
+    public function showTab(string $tab): void
+    {
+        if (! in_array($tab, ['all', 'people', 'commented', 'favorited', 'download'], true)) {
+            return;
+        }
+
+        if ($tab === 'people' && (! $this->canUsePeopleFeature || $this->totalPeople === 0)) {
+            return;
+        }
+
+        $this->activeTab = $tab;
+
+        if ($tab !== 'people') {
+            $this->personIds = [];
+        }
+
+        $this->peoplePhotoLimit = 60;
+        $this->forgetPhotoCollections();
+    }
+
+    /**
+     * @return Collection<int, GalleryPerson>
+     */
+    #[Computed]
+    public function people(): Collection
+    {
+        if (! $this->canUsePeopleFeature) {
+            return new Collection;
+        }
+
+        return app(GalleryPeopleService::class)->peopleForGallery($this->gallery);
+    }
+
+    #[Computed]
+    public function totalPeople(): int
+    {
+        return $this->people->count();
+    }
+
+    /**
+     * Toggle one face in the multi-select filter. Clients can only filter;
+     * names and grouping are managed by the photographer.
+     */
+    public function filterByPerson(int $personId): void
+    {
+        abort_unless($this->canUsePeopleFeature, 403);
+
+        if (! $this->people->contains(fn (GalleryPerson $person) => (int) $person->id === $personId)) {
+            return;
+        }
+
+        $selected = array_map('intval', $this->personIds);
+
+        if (in_array($personId, $selected, true)) {
+            $selected = array_values(array_diff($selected, [$personId]));
+        } else {
+            $selected[] = $personId;
+        }
+
+        sort($selected);
+        $this->personIds = array_values(array_unique($selected));
+        $this->activeTab = 'people';
+        $this->peoplePhotoLimit = 60;
+        $this->forgetPhotoCollections();
+    }
+
+    public function clearPersonFilter(): void
+    {
+        $this->personIds = [];
+        $this->peoplePhotoLimit = 60;
+        $this->forgetPhotoCollections();
+    }
+
+    /**
+     * Check against fresh state so unsharing or disabling the switch cuts off
+     * rename requests immediately, even on an already-open shared page.
+     */
+    protected function clientPersonRenameEnabled(): bool
+    {
+        $gallery = Gallery::query()
+            ->with('team.owner')
+            ->find($this->gallery->id);
+
+        return $gallery !== null
+            && $gallery->is_shared
+            && (bool) $gallery->share_clients_can_rename_people
+            && $gallery->ownerCanSeePeopleFeature();
+    }
+
+    public function openPersonRenamer(int $personId): void
+    {
+        abort_unless($this->clientPersonRenameEnabled(), 403);
+
+        $person = $this->people->first(fn (GalleryPerson $person) => (int) $person->id === $personId);
+
+        if (! $person) {
+            return;
+        }
+
+        $this->renamingPersonId = (int) $person->id;
+        $this->renamingPersonName = (string) ($person->name ?? '');
+        $this->resetValidation();
+        $this->openModal('rename-person');
+    }
+
+    public function closePersonRenamer(): void
+    {
+        $this->renamingPersonId = null;
+        $this->renamingPersonName = '';
+        $this->closeModal('rename-person');
+    }
+
+    public function saveClientPersonName(): void
+    {
+        abort_unless($this->clientPersonRenameEnabled(), 403);
+
+        if ($this->renamingPersonId === null) {
+            return;
+        }
+
+        $this->renamingPersonName = trim($this->renamingPersonName);
+
+        $this->validate([
+            'renamingPersonName' => ['required', 'string', 'max:100'],
+        ], [
+            'renamingPersonName.required' => __('Enter a name.'),
+        ]);
+
+        $limiterKey = 'share-person-rename:'.$this->gallery->id.':'.request()->ip();
+
+        if (RateLimiter::tooManyAttempts($limiterKey, 10)) {
+            $this->addError(
+                'renamingPersonName',
+                __('Too many name changes. Try again in :seconds seconds.', [
+                    'seconds' => RateLimiter::availableIn($limiterKey),
+                ]),
+            );
+
+            return;
+        }
+
+        RateLimiter::hit($limiterKey, 60);
+
+        $person = $this->gallery->people()
+            ->whereKey($this->renamingPersonId)
+            ->whereHas('faces', fn ($query) => $query->where('is_ignored', false))
+            ->first();
+
+        if (! $person) {
+            $this->closePersonRenamer();
+
+            return;
+        }
+
+        app(GalleryPeopleService::class)->rename($person, $this->renamingPersonName);
+
+        unset($this->people, $this->totalPeople);
+
+        $this->closePersonRenamer();
+        $this->toast()->success(__('Person renamed.'))->send();
     }
 
     #[On('photo-favorited')]
@@ -90,6 +313,12 @@ new #[Layout('layouts.guest')] class extends Component
             $this->commentedPhotos,
             $this->mediaCounts,
             $this->coverImage,
+            $this->people,
+            $this->totalPeople,
+            $this->peoplePhotoIds,
+            $this->peoplePhotos,
+            $this->peoplePhotoCount,
+            $this->peopleQuery,
         );
     }
 
@@ -127,6 +356,37 @@ new #[Layout('layouts.guest')] class extends Component
     public function photoIds(): \Illuminate\Support\Collection
     {
         return $this->gallery->readyPhotoIds();
+    }
+
+    #[Computed]
+    public function peopleQuery(): GalleryPhotoQuery
+    {
+        return GalleryPhotoQuery::fromArray(['people' => $this->personIds]);
+    }
+
+    /**
+     * @return \Illuminate\Support\Collection<int, int>
+     */
+    #[Computed]
+    public function peoplePhotoIds(): \Illuminate\Support\Collection
+    {
+        if ($this->personIds === []) {
+            return $this->gallery->readyPhotoIds();
+        }
+
+        return $this->peopleQuery->idsFor($this->gallery, 'all');
+    }
+
+    #[Computed]
+    public function peoplePhotos()
+    {
+        return $this->gallery->photosInOrder($this->peoplePhotoIds->take($this->peoplePhotoLimit));
+    }
+
+    #[Computed]
+    public function peoplePhotoCount(): int
+    {
+        return $this->peoplePhotoIds->count();
     }
 
     #[Computed]
@@ -195,6 +455,7 @@ new #[Layout('layouts.guest')] class extends Component
         match ($tab) {
             'favorited' => $this->favoritePhotoLimit += 60,
             'commented' => $this->commentedPhotoLimit += 60,
+            'people' => $this->peoplePhotoLimit += 60,
             default => $this->allPhotoLimit += 60,
         };
 
@@ -279,6 +540,8 @@ new #[Layout('layouts.guest')] class extends Component
                 :selection-limit="$gallery->share_selection_limit"
                 :comments-count="$this->totalComments()"
                 :show-favorites="$gallery->is_share_selectable"
+                :show-people="$this->totalPeople > 0"
+                :people-count="$this->totalPeople"
                 :show-comments="$gallery->are_comments_enabled"
                 :show-download="$gallery->is_share_downloadable"
                 :active-tab="$activeTab"
@@ -290,14 +553,60 @@ new #[Layout('layouts.guest')] class extends Component
     @if ($this->totalPhotos > 0)
         <div class="mt-8">
             <div x-show="$wire.activeTab === 'all'" class="pt-1" data-gallery-panel>
-                    <x-photo-masonry :photos="$this->allPhotos" :$gallery context="shared" html-id-prefix="photo" />
+                    <div wire:key="shared-all">
+                        <x-photo-masonry :photos="$this->allPhotos" :$gallery context="shared" html-id-prefix="photo" />
 
-                    <x-auto-load-more
-                        method="loadMore"
-                        :args="['all']"
-                        :has-more="$this->totalPhotos > $this->allPhotos->count()"
-                    />
+                        <x-auto-load-more
+                            method="loadMore"
+                            :args="['all']"
+                            :has-more="$this->totalPhotos > $this->allPhotos->count()"
+                        />
+                    </div>
                 </div>
+                @if ($this->canUsePeopleFeature && $activeTab === 'people')
+                    <div class="pt-1" data-gallery-panel>
+                        @if ($this->totalPeople > 0)
+                            <div wire:key="shared-people-{{ implode('-', $personIds) }}">
+                                <x-gallery-people
+                                    :people="$this->people"
+                                    :$gallery
+                                    :active-person-ids="$personIds"
+                                    :can-manage="false"
+                                    :can-rename="$this->canUsePeopleFeature && (bool) $gallery->share_clients_can_rename_people"
+                                    :photo-count="$this->peoplePhotoCount"
+                                />
+
+                                @if ($this->peoplePhotoCount > 0)
+                                    <div wire:key="shared-people-photos-{{ implode('-', $personIds) }}" class="mt-3">
+                                        <x-photo-masonry
+                                            :photos="$this->peoplePhotos"
+                                            :$gallery
+                                            context="shared"
+                                            html-id-prefix="people"
+                                            :view-query="['navigatePeople' => 1] + $this->peopleQuery->toQuery()"
+                                        />
+
+                                        <x-auto-load-more
+                                            method="loadMore"
+                                            :args="['people']"
+                                            :has-more="$this->peoplePhotoCount > $this->peoplePhotos->count()"
+                                        />
+                                    </div>
+                                @elseif ($personIds !== [])
+                                    <div class="flex flex-col items-center justify-center py-14" data-people-empty>
+                                        <x-ts-heading size="lg" level="3">{{ __('No photos contain all selected people') }}</x-ts-heading>
+                                        <x-ts-text class="mt-2 mb-6 max-w-80 text-center">
+                                            {{ __('Clear the selection or pick fewer faces to see more photos.') }}
+                                        </x-ts-text>
+                                        <x-ts-button wire:click="clearPersonFilter" variant="primary" icon="x-mark">
+                                            {{ __('Clear selection') }}
+                                        </x-ts-button>
+                                    </div>
+                                @endif
+                            </div>
+                        @endif
+                    </div>
+                @endif
             <div x-show="$wire.activeTab === 'commented'" class="pt-1" data-gallery-panel>
                     <x-photo-masonry :photos="$this->commentedPhotos" :$gallery context="shared" html-id-prefix="commented" :as-commented="true" />
 
@@ -357,6 +666,35 @@ new #[Layout('layouts.guest')] class extends Component
     @endsubscribed
 
     <x-selection-limit-modal :limit="$gallery->share_selection_limit" />
+
+    @if ($this->canUsePeopleFeature && $gallery->share_clients_can_rename_people)
+        <x-ts-modal name="rename-person" class="w-full sm:max-w-md">
+            <form wire:submit="saveClientPersonName" class="space-y-5" data-client-rename-form>
+                <div>
+                    <x-ts-heading size="lg">{{ __('Rename person') }}</x-ts-heading>
+                    <x-ts-subheading>{{ __('Choose a name for this person.') }}</x-ts-subheading>
+                </div>
+
+                <x-ts-input
+                    wire:model="renamingPersonName"
+                    :label="__('Name')"
+                    :placeholder="__('For example, Ana')"
+                    maxlength="100"
+                    data-client-rename-input
+                />
+                <x-ts-error name="renamingPersonName" />
+
+                <div class="flex justify-end gap-2">
+                    <x-ts-button type="button" variant="subtle" wire:click="closePersonRenamer">
+                        {{ __('Cancel') }}
+                    </x-ts-button>
+                    <x-ts-button type="submit" variant="primary" icon="check" data-client-rename-save>
+                        {{ __('Save name') }}
+                    </x-ts-button>
+                </div>
+            </form>
+        </x-ts-modal>
+    @endif
 </div>
 @script
     <script>

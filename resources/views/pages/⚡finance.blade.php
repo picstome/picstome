@@ -28,16 +28,6 @@ new class extends Component
         return strtoupper((string) ($this->team->stripe_currency ?: 'EUR'));
     }
 
-    /**
-     * The booking tool is still admin-only, so its block is hidden until the
-     * flag is published.
-     */
-    #[Computed]
-    public function canSeeBookings(): bool
-    {
-        return (bool) Auth::user()?->canSeeBookingsFeature();
-    }
-
     #[Computed]
     public function revenue30Days(): string
     {
@@ -92,23 +82,7 @@ new class extends Component
     #[Computed]
     public function pendingBookings(): Collection
     {
-        if (! $this->canSeeBookings) {
-            return collect();
-        }
-
         return app(FinanceOverviewService::class)->pendingBookings($this->team);
-    }
-
-    /**
-     * When bookings are disabled by the kill switch, everyone gets the
-     * unavailable page instead of the agenda.
-     */
-    #[Computed]
-    public function bookingsUrl(): string
-    {
-        return $this->canSeeBookings
-            ? route('bookings')
-            : route('bookings.coming-soon');
     }
 
     #[Computed]
@@ -172,12 +146,12 @@ new class extends Component
             />
         </a>
 
-        <a href="{{ $this->bookingsUrl }}" wire:navigate class="block h-full">
+        <a href="{{ route('bookings') }}" wire:navigate class="block h-full">
             <x-stat-card
                 class="h-full"
                 :label="__('Bookings')"
-                :value="$this->canSeeBookings ? $this->pendingBookings->count() : __('Temporarily unavailable')"
-                :hint="$this->canSeeBookings ? __('Waiting for payment or Bizum') : __('Online bookings are temporarily unavailable')"
+                :value="$this->pendingBookings->count()"
+                :hint="__('Waiting for payment or Bizum')"
             />
         </a>
     </div>
@@ -242,15 +216,13 @@ new class extends Component
                         {{ __('Invoice settings') }}
                     </x-ts-button>
 
-                    <x-ts-button :href="$this->bookingsUrl" wire:navigate icon="calendar-days" variant="primary" class="justify-start!">
+                    <x-ts-button :href="route('bookings')" wire:navigate icon="calendar-days" variant="primary" class="justify-start!">
                         {{ __('Bookings') }}
                     </x-ts-button>
 
-                    @if ($this->canSeeBookings)
-                        <x-ts-button :href="route('bookings.settings')" wire:navigate icon="adjustments-horizontal" variant="secondary" class="justify-start!">
-                            {{ __('Booking settings') }}
-                        </x-ts-button>
-                    @endif
+                    <x-ts-button :href="route('bookings.settings')" wire:navigate icon="adjustments-horizontal" variant="secondary" class="justify-start!">
+                        {{ __('Booking settings') }}
+                    </x-ts-button>
 
                     <x-ts-button :href="route('branding.payments')" wire:navigate icon="credit-card" variant="secondary" class="justify-start!">
                         {{ __('Stripe and payments') }}
@@ -260,10 +232,7 @@ new class extends Component
         </aside>
     </div>
 
-    <div @class([
-        'mt-6 grid gap-6',
-        'lg:grid-cols-2' => $this->canSeeBookings,
-    ])>
+    <div class="mt-6 grid gap-6 lg:grid-cols-2">
         <x-ts-card :heading="__('Unpaid invoices')">
             @if ($this->unpaidInvoices->isEmpty())
                 <x-ts-text variant="subtle" size="sm">
@@ -311,8 +280,7 @@ new class extends Component
             @endif
         </x-ts-card>
 
-        @if ($this->canSeeBookings)
-            <x-ts-card :heading="__('Pending bookings')">
+        <x-ts-card :heading="__('Pending bookings')">
                 @if ($this->pendingBookings->isEmpty())
                     <x-ts-text variant="subtle" size="sm">
                         {{ __('No bookings are waiting for payment.') }}
@@ -355,6 +323,5 @@ new class extends Component
                     </div>
                 @endif
             </x-ts-card>
-        @endif
     </div>
 </div>

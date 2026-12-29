@@ -20,9 +20,6 @@ it('requires authentication', function () {
 });
 
 it('shows revenue, invoice and booking figures', function () {
-    config([
-        'picstome.bookings_feature_enabled' => true,
-    ]);
 
     $user = User::factory()->withPersonalTeam()->create();
     $team = $user->currentTeam;
@@ -65,19 +62,6 @@ it('shows revenue, invoice and booking figures', function () {
         ->assertSee('Family session')
         ->assertSeeHtml('btn-ink')
         ->assertSeeHtml('btn-coral');
-});
-
-it('hides the booking block when bookings are disabled', function () {
-    config(['picstome.bookings_feature_enabled' => false]);
-
-    $user = User::factory()->withPersonalTeam()->create();
-
-    Livewire::actingAs($user)
-        ->test('pages::finance')
-        ->assertSee('Temporarily unavailable')
-        ->assertSee(route('bookings.coming-soon'))
-        ->assertDontSee('Pending bookings')
-        ->assertDontSee('Open the agenda');
 });
 
 it('links the dashboard revenue card to the finance page', function () {

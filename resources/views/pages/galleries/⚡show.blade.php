@@ -3,6 +3,7 @@
 use App\Livewire\Forms\GalleryForm;
 use App\Livewire\Forms\ShareGalleryForm;
 use App\Models\Gallery;
+use App\Traits\Gallery\ManagesGalleryPeople;
 use App\Traits\Gallery\ManagesGalleryPhotos;
 use App\Traits\Gallery\ManagesGalleryPhotoWall;
 use App\Traits\Gallery\ManagesGallerySharing;
@@ -21,6 +22,7 @@ new class extends Component
 {
     use Interactions;
     use InteractsWithTallStackModals;
+    use ManagesGalleryPeople;
     use ManagesGalleryPhotos;
     use ManagesGalleryPhotoWall;
     use ManagesGallerySharing;
@@ -105,6 +107,8 @@ new class extends Component
             $this->favoritesOnly = true;
         }
 
+        $this->normalizePeopleFilter();
+
         // The Archived tab only exists while something is archived. A stale
         // link (`?activeTab=archived` after a restore, or browser back) would
         // otherwise render an empty gallery, so fall back to All photos.
@@ -156,6 +160,7 @@ new class extends Component
         return match ($tab) {
             'commented' => $this->commentedIds,
             'archived' => $this->archivedIds,
+            'people' => $this->peoplePhotoIds,
             default => $this->filteredPhotoIds,
         };
     }
@@ -174,6 +179,8 @@ new class extends Component
     data-gallery-id="{{ $gallery->id }}"
     data-gallery-name="{{ $gallery->name }}"
     x-on:open-cover-focus.window="$wire.adjustingCover = true"
+    x-on:gallery-faces-updated.window="if ($event.detail?.galleryId === {{ $gallery->id }}) { $wire.$refresh() }"
+    x-on:facescan-show-people.window="if ($event.detail?.galleryId === {{ $gallery->id }}) { $wire.showPeople(); setTimeout(() => document.getElementById('gallery-people')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 400) }"
     x-on:dragover.window="onDragOver($event)"
     x-on:dragleave.window="onDragLeave($event)"
     x-on:drop.window="onDrop($event)"
@@ -288,6 +295,14 @@ new class extends Component
                     />
                 @endif
 
+                @if ($this->canUsePeopleFeature && $this->facesNeedWork)
+                    <x-dropdown.items
+                        :text="__('Detect people')"
+                        icon="user-group"
+                        x-on:click="show = false; window.loadPicstomeFaces({{ $gallery->id }}, {{ Illuminate\Support\Js::from($gallery->name) }})"
+                        data-detect-people-menu
+                    />
+                @endif
                 <x-dropdown.items
                     :text="__('Camera upload')"
                     icon="camera"
@@ -340,9 +355,15 @@ new class extends Component
                 </x-ts-modal-trigger>
             @endif
 
-            <x-ts-modal-trigger name="add-photos">
-                <x-ts-button variant="primary">{{ __('Add media') }}</x-ts-button>
-            </x-ts-modal-trigger>
+            <span
+                x-data
+                x-bind:class="$store.uploads.faceScanBusy ? 'pointer-events-none opacity-50' : ''"
+                x-bind:aria-disabled="$store.uploads.faceScanBusy ? 'true' : 'false'"
+            >
+                <x-ts-modal-trigger name="add-photos">
+                    <x-ts-button variant="primary">{{ __('Add media') }}</x-ts-button>
+                </x-ts-modal-trigger>
+            </span>
         </div>
     </x-page-header>
 
@@ -353,11 +374,65 @@ new class extends Component
     @include('pages.galleries.partials.modals.live-upload')
     @include('pages.galleries.partials.modals.edit')
     @include('pages.galleries.partials.modals.favorites')
+    @if ($this->canUsePeopleFeature)
+        @include('pages.galleries.partials.modals.person')
+    @endif
     @include('pages.galleries.partials.modals.confirmations')
+
+    {{-- Inert markup for the persistent face-scan dock. faces.js is imported
+         on demand and clones this once into the layout mount. --}}
+    @if ($this->canUsePeopleFeature)
+        <template id="face-scan-dock-template">
+            <x-face-scan-dock />
+        </template>
+    @endif
 </div>
 
 @script
     <script>
+        @if ($this->canUsePeopleFeature)
+            // Face analysis is a heavy, opt-in feature: none of its JS, worker
+            // or ML models load until the photographer starts or resumes a scan.
+            window.PicstomeFacesConfig = {
+                modelVersion: @js(config('faces.model_version')),
+                batchSize: {{ (int) config('faces.batch_size', 5) }},
+                csrfToken: @js(csrf_token()),
+                routes: {
+                    gallery: @js(route('galleries.show', ['gallery' => '__gallery__'])),
+                    state: @js(route('galleries.faces.state', ['gallery' => '__gallery__'])),
+                    claim: @js(route('galleries.faces.claim', ['gallery' => '__gallery__'])),
+                    results: @js(route('galleries.faces.results', ['gallery' => '__gallery__'])),
+                    retry: @js(route('galleries.faces.retry-failed', ['gallery' => '__gallery__'])),
+                    clusterData: @js(route('galleries.faces.cluster-data', ['gallery' => '__gallery__'])),
+                    clusters: @js(route('galleries.faces.clusters', ['gallery' => '__gallery__'])),
+                },
+                labels: @js([
+                    'preparing' => __('Preparing face models…'),
+                    'preparingHint' => __('Downloading models the first time'),
+                    'analyzing' => __('Analyzing faces…'),
+                    'clustering' => __('Grouping people…'),
+                    'grouping' => __('Grouping'),
+                    'paused' => __('Face analysis paused'),
+                    'done' => __('Face analysis complete'),
+                    'failed' => __('Face analysis failed'),
+                    'remaining' => __('~:time remaining'),
+                    'blockedByUploads' => __('Finish the uploads before analyzing faces.'),
+                    'finishCurrent' => __('Finish or cancel the current face analysis first.'),
+                    'blockedByFaces' => __('Finish or cancel the face analysis before uploading photos.'),
+                ]),
+            };
+
+            window.loadPicstomeFaces = async (galleryId, galleryName = '') => {
+                await import(@js(\Illuminate\Support\Facades\Vite::asset('resources/js/faces.js')));
+                await window.PicstomeFaces.start(galleryId, galleryName);
+            };
+
+            window.retryPicstomeFaces = async (galleryId, galleryName = '') => {
+                await import(@js(\Illuminate\Support\Facades\Vite::asset('resources/js/faces.js')));
+                await window.PicstomeFaces.retryFailedFor(galleryId, galleryName);
+            };
+        @endif
+
         @include('partials.photo-masonry-script')
 
         document.addEventListener('livewire:navigated', () => {
@@ -399,7 +474,7 @@ new class extends Component
             },
 
             onDragOver(event) {
-                if (! this.hasFiles(event)) {
+                if (! this.hasFiles(event) || window.PicstomeFaces?.blocksUploads) {
                     return;
                 }
 
@@ -420,6 +495,12 @@ new class extends Component
 
                 event.preventDefault();
                 this.dragActive = false;
+
+                if (window.PicstomeFaces?.blocksUploads) {
+                    window.PicstomeFaces.blockUploadAttempt();
+
+                    return;
+                }
 
                 const files = event.dataTransfer?.files;
                 const galleryId = this.$el.dataset.galleryId;

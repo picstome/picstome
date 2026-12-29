@@ -3,20 +3,18 @@
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
+use function Pest\Laravel\actingAs;
+
 uses(RefreshDatabase::class);
 
-it('hides bookings when the kill switch is off', function () {
-    config(['picstome.bookings_feature_enabled' => false]);
+it('makes bookings available to every photographer', function () {
+    $user = User::factory()->withPersonalTeam()->create();
 
-    $user = User::factory()->create();
-
-    expect($user->canSeeBookingsFeature())->toBeFalse();
+    actingAs($user)->get('/bookings')->assertSuccessful();
 });
 
-it('shows bookings to every photographer when the kill switch is on', function () {
-    config(['picstome.bookings_feature_enabled' => true]);
+it('no longer exposes the temporary coming-soon page', function () {
+    $user = User::factory()->withPersonalTeam()->create();
 
-    $user = User::factory()->create();
-
-    expect($user->canSeeBookingsFeature())->toBeTrue();
+    actingAs($user)->get('/bookings/coming-soon')->assertNotFound();
 });

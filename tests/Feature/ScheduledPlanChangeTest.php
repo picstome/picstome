@@ -23,12 +23,12 @@ afterEach(function () {
 });
 
 beforeEach(function () {
+    $this->travelTo('2026-11-20 00:00:00');
+
     config([
         'plans.currency' => 'EUR',
         'plans.tiers.100gb.price_ids.monthly' => 'price_100_monthly',
         'plans.tiers.100gb.price_ids.annual' => 'price_100_annual',
-        'promotions.black_friday.enabled' => true,
-        'promotions.black_friday.force' => true,
         'promotions.black_friday.coupons.annual' => 'coupon_annual_20',
     ]);
 });

@@ -4,6 +4,7 @@ use App\Http\Controllers\BookingCalendarController;
 use App\Http\Controllers\ContractPdfController;
 use App\Http\Controllers\ExternalAuthorizationController;
 use App\Http\Controllers\GalleryDownloadController;
+use App\Http\Controllers\GalleryFaceScanController;
 use App\Http\Controllers\GalleryUploadController;
 use App\Http\Controllers\InvoicePdfController;
 use App\Http\Controllers\InvoicePreviewController;
@@ -15,7 +16,7 @@ use App\Http\Controllers\SignatureImageController;
 use App\Http\Controllers\Webhooks\SftpgoWebhookController;
 use App\Http\Controllers\Webhooks\StripeConnectWebhookController;
 use App\Http\Controllers\YearInReviewPhotoController;
-use App\Http\Middleware\EnsureBookingsFeature;
+use App\Http\Middleware\EnsureGalleryPeopleFeature;
 use App\Http\Middleware\EnsureUserIsAdmin;
 use App\Http\Middleware\NoIndex;
 use App\Http\Middleware\PasswordProtectGallery;
@@ -191,6 +192,23 @@ Route::get('/galleries/{gallery}/uploads/status', [GalleryUploadController::clas
     ->name('galleries.uploads.status')
     ->middleware(['auth', 'verified', Sample::rate(0.01)]);
 
+Route::middleware(['auth', 'verified', EnsureGalleryPeopleFeature::class, 'can:update,gallery'])->prefix('/galleries/{gallery}/faces')->group(function () {
+    Route::get('/state', [GalleryFaceScanController::class, 'state'])->name('galleries.faces.state');
+    Route::post('/claim', [GalleryFaceScanController::class, 'claim'])
+        ->name('galleries.faces.claim')
+        ->middleware('throttle:600,1');
+    Route::post('/results', [GalleryFaceScanController::class, 'results'])
+        ->name('galleries.faces.results')
+        ->middleware('throttle:600,1');
+    Route::post('/retry-failed', [GalleryFaceScanController::class, 'retryFailed'])
+        ->name('galleries.faces.retry-failed')
+        ->middleware('throttle:60,1');
+    Route::get('/cluster-data', [GalleryFaceScanController::class, 'clusterData'])->name('galleries.faces.cluster-data');
+    Route::post('/clusters', [GalleryFaceScanController::class, 'clusters'])
+        ->name('galleries.faces.clusters')
+        ->middleware('throttle:60,1');
+});
+
 Route::get('/galleries/{gallery}/download', GalleryDownloadController::class)
     ->name('galleries.download')
     ->middleware(['auth', 'verified', 'can:view,gallery']);
@@ -201,7 +219,6 @@ Route::get('/galleries/{gallery}/download/{archive:ulid}', [GalleryDownloadContr
 Route::livewire('/galleries/{gallery}/photos/{photo}', 'pages::galleries.photos.show')->name('galleries.photos.show')->middleware(['auth', 'verified']);
 
 Route::get('/galleries/{gallery}/photos/{photo}/versions/{version}/download', function (Gallery $gallery, Photo $photo, PhotoVersion $version) {
-    abort_unless(config('picstome.file_versions_enabled'), 404);
     abort_unless($photo->gallery_id === $gallery->id, 404);
     abort_unless($version->photo_id === $photo->id, 404);
     abort_unless($gallery->team->is(Auth::user()->currentTeam), 403);
@@ -298,17 +315,13 @@ Route::get('/authorize/cancel', [ExternalAuthorizationController::class, 'cancel
 
 Route::livewire('/payments', 'pages::payments')->name('payments')->middleware(['auth', 'verified']);
 
-Route::livewire('/bookings/coming-soon', 'pages::bookings.coming-soon')
-    ->name('bookings.coming-soon')
-    ->middleware(['auth', 'verified']);
-
 Route::livewire('/bookings', 'pages::bookings.index')
     ->name('bookings')
-    ->middleware(['auth', 'verified', EnsureBookingsFeature::class]);
+    ->middleware(['auth', 'verified']);
 
 Route::livewire('/bookings/settings', 'pages::bookings.settings')
     ->name('bookings.settings')
-    ->middleware(['auth', 'verified', EnsureBookingsFeature::class]);
+    ->middleware(['auth', 'verified']);
 Route::livewire('/portfolio', 'pages::portfolio')->name('portfolio')->middleware(['auth', 'verified']);
 Route::livewire('/public-profile', 'pages::public-profile')->name('public-profile')->middleware('auth');
 Route::livewire('/register', 'pages::register')->name('register')->middleware('guest');

@@ -8,13 +8,12 @@ use App\Services\GalleryArchiveService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Owner-facing full-gallery download.
  *
- * When archives are enabled the request returns a presigned S3 URL once the
- * ZIP is ready, or redirects to the gallery Download tab while it is built.
+ * The request returns a presigned S3 URL once the ZIP is ready, or redirects
+ * to the gallery Download tab while it is built.
  */
 class GalleryDownloadController extends Controller
 {
@@ -22,11 +21,7 @@ class GalleryDownloadController extends Controller
         Request $request,
         Gallery $gallery,
         GalleryArchiveService $service,
-    ): RedirectResponse|StreamedResponse {
-        if (! $service->enabled()) {
-            return $gallery->download($request->boolean('favorites'));
-        }
-
+    ): RedirectResponse {
         $archive = $service->findOrCreate(
             $gallery,
             $request->boolean('favorites') ? 'favorites' : 'all',

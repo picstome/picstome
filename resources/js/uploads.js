@@ -94,13 +94,16 @@ function createUploader() {
         oversized: [],
         unsupported: [],
         activeUploads: 0,
+        // Mirrored from the face-scan store so every page reacts to a running
+        // scan without needing faces.js loaded. See faces.js bootFaces().
+        faceScanBusy: false,
+        faceScanGalleryId: null,
         maxParallelUploads: 10,
         // Each file makes two requests (sign + complete) against a shared
         // `throttle:300,1` per user; 140 leaves room for retries.
         maxUploadsPerMinute: 140,
         uploadTimestamps: [],
         remainingByGallery: {},
-        fileVersionsEnabled: Boolean(config().fileVersionsEnabled),
         samples: [],
         speed: 0,
         eta: null,
@@ -320,6 +323,15 @@ function createUploader() {
                 return;
             }
 
+            // Uploads and face analysis both use the photographer's CPU; only
+            // one may be unfinished at a time. The dock records the block so
+            // callers that bypass the disabled buttons still get feedback.
+            if (this.faceScanBusy) {
+                window.PicstomeFaces?.blockUploadAttempt();
+
+                return;
+            }
+
             if (this.entries.length > 0 && this.pendingEntries.length === 0) {
                 this.resetBatch();
             }
@@ -436,7 +448,6 @@ function createUploader() {
             results.filter(Boolean).forEach((payload) => {
                 (payload.duplicates ?? []).forEach((name) => duplicates.add(name));
                 this.remainingByGallery[galleryId] = payload.remaining_storage_bytes ?? null;
-                this.fileVersionsEnabled = Boolean(payload.file_versions_enabled);
             });
 
             batch.forEach((entry) => {

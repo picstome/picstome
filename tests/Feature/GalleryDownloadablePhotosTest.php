@@ -4,7 +4,7 @@ use App\Models\Gallery;
 use App\Models\Photo;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Queue;
 
 uses(RefreshDatabase::class);
 
@@ -13,7 +13,7 @@ beforeEach(function () {
     $this->team = $this->user->currentTeam;
 });
 
-it('excludes pending and archived photos from the legacy download', function () {
+it('excludes pending and archived photos from downloads', function () {
     $gallery = Gallery::factory()->for($this->team)->create();
 
     $ready = Photo::factory()->for($gallery)->create(['status' => 'processed']);
@@ -42,23 +42,22 @@ it('limits the favorites download variant to ready non-archived photos', functio
         ->toBe([$ready->id]);
 });
 
-it('streams the legacy zip without a pending or archived file', function () {
-    config()->set('picstome.gallery_archives.enabled', false);
-
-    Storage::fake('s3');
+it('queues an archive for a gallery download', function () {
+    Queue::fake();
 
     $gallery = Gallery::factory()->for($this->team)->create(['name' => 'Example Gallery']);
-    $ready = Photo::factory()->for($gallery)->create(['status' => 'processed']);
-
-    Storage::disk('s3')->put($ready->path, 'ready-bytes');
-    Storage::disk('s3')->put(
-        Photo::factory()->for($gallery)->create(['status' => 'pending'])->path,
-        'pending-bytes',
-    );
+    Photo::factory()->for($gallery)->create(['status' => 'processed']);
 
     $response = $this->actingAs($this->user)->get(route('galleries.download', $gallery));
 
-    expect($response->isSuccessful())->toBeTrue()
-        ->and($response->baseResponse->headers->get('content-disposition'))
-        ->toContain('example-gallery.zip');
+    $response->assertRedirect(route('galleries.show', [
+        'gallery' => $gallery,
+        'activeTab' => 'download',
+    ]));
+
+    $this->assertDatabaseHas('gallery_archives', [
+        'gallery_id' => $gallery->id,
+        'variant' => 'all',
+        'status' => 'pending',
+    ]);
 });

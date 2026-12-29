@@ -13,6 +13,8 @@ uses(RefreshDatabase::class);
 beforeEach(function () {
     app()->setLocale('es');
 
+    $this->travelTo('2026-11-20 00:00:00');
+
     config([
         'plans.currency' => 'EUR',
         'plans.tiers.100gb.price_ids.monthly' => 'price_100_monthly',
@@ -22,8 +24,6 @@ beforeEach(function () {
         'plans.tiers.250gb.price_ids.annual' => 'price_250_annual',
         'plans.tiers.1tb.price_ids.monthly' => 'price_1tb_monthly',
         'plans.tiers.1tb.price_ids.annual' => 'price_1tb_annual',
-        'promotions.black_friday.enabled' => true,
-        'promotions.black_friday.force' => true,
         'promotions.black_friday.coupons.monthly.100gb' => 'coupon_1eur_100',
         'promotions.black_friday.coupons.monthly.250gb' => 'coupon_1eur_250',
         'promotions.black_friday.coupons.monthly.1tb' => 'coupon_5eur_1tb',
@@ -136,7 +136,6 @@ it('uses the annual coupon for an annual checkout', function () {
 
 it('does not add a discount when the campaign is over', function () {
     $this->travelTo('2026-12-02 00:00:00');
-    config(['promotions.black_friday.force' => false]);
 
     $client = fakeCheckoutStripe();
     $team = checkoutTeam();

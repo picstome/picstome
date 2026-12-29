@@ -29,7 +29,6 @@ return [
      * after the configured TTL.
      */
     'gallery_archives' => [
-        'enabled' => (bool) env('PICSTOME_GALLERY_ARCHIVES_ENABLED', true),
         'disk' => env('PICSTOME_GALLERY_ARCHIVES_DISK'),
         'ttl_days' => (int) env('PICSTOME_GALLERY_ARCHIVES_TTL_DAYS', 7),
         'url_ttl_minutes' => (int) env('PICSTOME_GALLERY_ARCHIVES_URL_TTL_MINUTES', 60),
@@ -52,7 +51,6 @@ return [
      * killed worker. Recent files are never touched because they may be active.
      */
     'temp_cleanup' => [
-        'enabled' => (bool) env('PICSTOME_TEMP_CLEANUP_ENABLED', true),
         'upload_path' => env('PICSTOME_TEMP_CLEANUP_UPLOAD_PATH', sys_get_temp_dir()),
         'upload_max_age_hours' => (int) env('PICSTOME_TEMP_CLEANUP_UPLOAD_MAX_AGE_HOURS', 24),
         'archive_max_age_hours' => (int) env('PICSTOME_TEMP_CLEANUP_ARCHIVE_MAX_AGE_HOURS', 6),
@@ -128,12 +126,12 @@ return [
     'sync_feature_admin_only' => (bool) env('PICSTOME_SYNC_FEATURE_ADMIN_ONLY', true),
 
     /**
-     * Booking system kill switch. Bookings are public for every photographer
-     * and appear on the public profile once the team has active products.
-     * Set ENABLED=false to hide the feature during an incident without a
-     * deploy.
+     * Gallery People / face grouping feature flags. While admin-only, only
+     * galleries owned by administrators expose the People tab, scan UI and
+     * client-renaming controls. Set ADMIN_ONLY=false to roll it out.
      */
-    'bookings_feature_enabled' => (bool) env('PICSTOME_BOOKINGS_FEATURE_ENABLED', true),
+    'faces_feature_enabled' => (bool) env('PICSTOME_FACES_FEATURE_ENABLED', true),
+    'faces_feature_admin_only' => (bool) env('PICSTOME_FACES_FEATURE_ADMIN_ONLY', true),
 
     /**
      * File extensions accepted by the gallery upload dialog. Single source of
@@ -182,12 +180,6 @@ return [
         'lg' => ['label' => 'Big', 'short' => 'L', 'px' => 38],
         'xl' => ['label' => 'Super Big', 'short' => 'XL', 'px' => 52],
     ],
-
-    /**
-     * Enable file versioning. Disabling it hides version UI and blocks new
-     * versions without deleting existing history.
-     */
-    'file_versions_enabled' => env('PICSTOME_FILE_VERSIONS_ENABLED', true),
 
     /**
      * How often an open gallery page checks for newly ingested photos.

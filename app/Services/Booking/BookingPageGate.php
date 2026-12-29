@@ -31,19 +31,11 @@ class BookingPageGate
     }
 
     /**
-     * Feature flag, photographer access, products and at least one payment
-     * method. The monthly allowance is checked separately.
+     * Owner access, products and at least one payment method. The monthly
+     * allowance is checked separately.
      */
     private function isConfigured(Team $team): bool
     {
-        if (! config('picstome.bookings_feature_enabled', true)) {
-            return false;
-        }
-
-        if (! $team->owner?->canSeeBookingsFeature()) {
-            return false;
-        }
-
         if (! $team->products()->active()->exists()) {
             return false;
         }

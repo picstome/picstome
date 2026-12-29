@@ -27,6 +27,8 @@
     'commentsCount' => 0,
     'archivedCount' => 0,
     'showFavorites' => true,
+    'showPeople' => false,
+    'peopleCount' => 0,
     'showComments' => true,
     'showSync' => false,
     'downloadUrl' => null,
@@ -49,6 +51,10 @@
         ])
         : __('Favorites (:selected)', ['selected' => $favoritesCount]);
 
+    $peopleLabel = $peopleCount > 0
+        ? __('People (:count)', ['count' => $peopleCount])
+        : __('People');
+
     $commentsLabel = $commentsCount > 0
         ? __('Comments (:count)', ['count' => $commentsCount])
         : __('Comments');
@@ -67,17 +73,15 @@
 
     // When Favorites is a filter instead of a panel, its button toggles the
     // filter on the All photos grid and the two buttons share the active state.
-    $allClick = $favoritesAsFilter ? '$wire.showAllPhotos()' : '$wire.activeTab = \'all\'';
+    $allClick = $favoritesAsFilter ? '$wire.showAllPhotos()' : '$wire.showTab(\'all\')';
     $allCurrent = $favoritesAsFilter
         ? '$wire.activeTab === \'all\' && ! $wire.favoritesOnly'
         : '$wire.activeTab === \'all\'';
-    $favoritesClick = $favoritesAsFilter ? '$wire.showFavorites()' : '$wire.activeTab = \'favorited\'';
+    $favoritesClick = $favoritesAsFilter ? '$wire.showFavorites()' : '$wire.showTab(\'favorited\')';
     $favoritesCurrent = $favoritesAsFilter
         ? '$wire.activeTab === \'all\' && $wire.favoritesOnly'
         : '$wire.activeTab === \'favorited\'';
-    $tabClick = fn (string $tab): string => $favoritesAsFilter
-        ? '$wire.showTab(\''.$tab.'\')'
-        : '$wire.activeTab = \''.$tab.'\'';
+    $tabClick = fn (string $tab): string => '$wire.showTab(\''.$tab.'\')';
 @endphp
 
 <nav
@@ -143,6 +147,21 @@
                 </button>
             </x-ts-modal-trigger>
         @endif
+    @endif
+
+    @if ($showPeople)
+        <button
+            type="button"
+            @click="{{ $tabClick('people') }}; $dispatch('gallery-tab-changed')"
+            x-bind:data-current="$wire.activeTab === 'people'"
+            class="{{ $tabClassFor('people') }}"
+            aria-label="{{ $peopleLabel }}"
+            x-tooltip="{{ $peopleLabel }}"
+            data-people-tab
+        >
+            <x-icon name="user-group" class="size-5" />
+            <span class="max-sm:sr-only">{{ $peopleLabel }}</span>
+        </button>
     @endif
 
     @if ($showComments)

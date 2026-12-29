@@ -121,7 +121,6 @@
                     <div class="mt-2 flex flex-wrap gap-2">
                         <button
                             type="button"
-                            x-show="$store.uploads.fileVersionsEnabled"
                             class="rounded-md bg-amber-900 px-2.5 py-1 font-medium text-amber-50 transition hover:bg-amber-800"
                             x-on:click="$store.uploads.resolveAllConflicts('version')"
                         >
@@ -231,7 +230,6 @@
                             <div x-show="entry.status === 'conflict'" class="mt-1.5 flex flex-wrap gap-1.5">
                                 <button
                                     type="button"
-                                    x-show="$store.uploads.fileVersionsEnabled"
                                     class="rounded-md bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white transition hover:bg-zinc-700 dark:bg-white dark:text-zinc-900 dark:hover:bg-white/80"
                                     x-on:click="$store.uploads.resolveConflict(entry, 'version')"
                                 >

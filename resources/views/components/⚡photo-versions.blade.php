@@ -32,7 +32,7 @@ new class extends Component
 
     /**
      * Build the current + historical version list used by the comparison UI.
-     * Query work is skipped entirely when versioning is disabled or absent.
+     * Query work is skipped entirely when the photo has no stored versions.
      *
      * Items describe both media types: images carry `image_url`/`thumbnail_url`
      * for the zoom-and-pan comparison, videos carry `video_url` for the
@@ -42,10 +42,6 @@ new class extends Component
     #[Computed]
     public function versions()
     {
-        if (! config('picstome.file_versions_enabled')) {
-            return collect();
-        }
-
         // Gate on stored rows, not on `version_count`: the sequence counter
         // stays high after versions are deleted, so it cannot tell whether
         // there is anything left to compare.
@@ -211,7 +207,6 @@ new class extends Component
      */
     protected function ensureCanManage(): void
     {
-        abort_unless(config('picstome.file_versions_enabled'), 403);
         abort_unless($this->manageable, 403);
         abort_unless(Auth::check(), 403);
         abort_unless($this->photo->gallery->team->is(Auth::user()->currentTeam), 403);

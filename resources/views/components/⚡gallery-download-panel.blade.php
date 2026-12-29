@@ -73,12 +73,6 @@ new class extends Component
     }
 
     #[Computed]
-    public function enabled(): bool
-    {
-        return app(GalleryArchiveService::class)->enabled();
-    }
-
-    #[Computed]
     public function archive(): ?GalleryArchive
     {
         if ($this->archiveId === null) {
@@ -115,10 +109,6 @@ new class extends Component
     {
         $this->ensureAccess();
 
-        if (! $this->enabled) {
-            return;
-        }
-
         if ($this->shared && ! $this->sharedRateLimitAllows()) {
             $this->addError('archive', __('Too many download requests. Please wait a moment.'));
 
@@ -145,10 +135,6 @@ new class extends Component
     public function openPrepareModal(string $action = 'prepare'): void
     {
         $this->ensureAccess();
-
-        if (! $this->enabled) {
-            return;
-        }
 
         $this->pendingAction = $action === 'regenerate' ? 'regenerate' : 'prepare';
         $this->openModal('download-confirm');
@@ -333,51 +319,96 @@ new class extends Component
         </x-ts-callout-text>
     </x-ts-callout>
 
-    @if (! $this->enabled)
-        <x-ts-callout variant="warning" icon="exclamation-triangle">
-            <x-ts-callout-text>
-                {{ __('Automatic ZIP preparation is temporarily disabled. You can still download the gallery directly.') }}
-            </x-ts-callout-text>
-        </x-ts-callout>
+    @php
+        $archive = $this->archive;
+        $ready = $archive?->isReady() ?? false;
+        $expired = $archive?->isExpired() ?? false;
+        $failed = $archive?->isFailed() ?? false;
+        $building = $archive?->isBuilding() ?? false;
+        $pending = $archive?->isPending() ?? false;
+        $total = $ready ? $archive->photos_total : $count;
+        $processed = $archive?->photos_processed ?? 0;
+        $skipped = $archive?->photos_skipped ?? 0;
+        $images = $ready ? $archive->images_count : $imagesCount;
+        $videos = $ready ? $archive->videos_count : $videosCount;
+        $pdfs = $ready ? $archive->pdfs_count : $pdfsCount;
+        $progressTotal = $archive?->photos_total ?: $count;
+        $completedItems = $processed + $skipped;
+        $packing = $building && $progressTotal > 0 && $completedItems >= $progressTotal;
+        $progress = $progressTotal > 0 ? min(100, (int) round($completedItems / $progressTotal * 100)) : 0;
+    @endphp
 
-        <x-ts-button
-            :href="$shared ? route('shares.download', ['gallery' => $gallery]) : route('galleries.download', ['gallery' => $gallery])"
-            variant="primary"
-            icon="cloud-arrow-down"
-        >
-            {{ __('Download ZIP') }}
-        </x-ts-button>
+    @if ($shared)
+        <div class="rounded-xl border border-zinc-200 p-4 dark:border-white/10">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-x-1.5 text-sm font-semibold">
+                    <span>{{ $images }} {{ $images === 1 ? __('image') : __('images') }}</span>
+                    <span class="text-zinc-400">·</span>
+                    <span>{{ $videos }} {{ $videos === 1 ? __('video') : __('videos') }}</span>
+                    <span class="text-zinc-400">·</span>
+                    <span>{{ $pdfs }} {{ __('PDF') }}</span>
+                </div>
+
+                @if ($ready)
+                    <x-ts-badge color="green" inset>{{ __('Ready') }}</x-ts-badge>
+                @elseif ($building || $pending)
+                    <x-ts-badge color="amber" inset>{{ $pending ? __('Queued') : ($packing ? __('Packing') : __('Preparing')) }}</x-ts-badge>
+                @elseif ($failed)
+                    <x-ts-badge color="red" inset>{{ __('Failed') }}</x-ts-badge>
+                @elseif ($expired)
+                    <x-ts-badge color="zinc" inset>{{ __('Expired') }}</x-ts-badge>
+                @else
+                    <x-ts-badge color="zinc" inset>{{ __('Not generated') }}</x-ts-badge>
+                @endif
+            </div>
+
+            <div class="mt-1 text-sm text-zinc-500">
+                {{ $ready ? $archive->formattedSize() : $size }}
+                @if (! $ready)
+                    <span>({{ __('approx.') }})</span>
+                @endif
+                @if ($ready && $archive->expires_at)
+                    <span>· {{ __('Available until :date', ['date' => $archive->expires_at->translatedFormat('j M Y')]) }}</span>
+                @endif
+            </div>
+
+            @if ($ready && $skipped > 0)
+                <div class="mt-1 text-xs text-amber-600 dark:text-amber-400">
+                    {{ __(':count skipped', ['count' => $skipped]) }}
+                </div>
+            @endif
+        </div>
     @else
-        @php
-            $archive = $this->archive;
-            $ready = $archive?->isReady() ?? false;
-            $expired = $archive?->isExpired() ?? false;
-            $failed = $archive?->isFailed() ?? false;
-            $building = $archive?->isBuilding() ?? false;
-            $pending = $archive?->isPending() ?? false;
-            $total = $ready ? $archive->photos_total : $count;
-            $processed = $archive?->photos_processed ?? 0;
-            $skipped = $archive?->photos_skipped ?? 0;
-            $images = $ready ? $archive->images_count : $imagesCount;
-            $videos = $ready ? $archive->videos_count : $videosCount;
-            $pdfs = $ready ? $archive->pdfs_count : $pdfsCount;
-            $progressTotal = $archive?->photos_total ?: $count;
-            $completedItems = $processed + $skipped;
-            $packing = $building && $progressTotal > 0 && $completedItems >= $progressTotal;
-            $progress = $progressTotal > 0 ? min(100, (int) round($completedItems / $progressTotal * 100)) : 0;
-        @endphp
-
-        @if ($shared)
+        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <div class="rounded-xl border border-zinc-200 p-4 dark:border-white/10">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                    <div class="flex flex-wrap items-center gap-x-1.5 text-sm font-semibold">
-                        <span>{{ $images }} {{ $images === 1 ? __('image') : __('images') }}</span>
-                        <span class="text-zinc-400">·</span>
-                        <span>{{ $videos }} {{ $videos === 1 ? __('video') : __('videos') }}</span>
-                        <span class="text-zinc-400">·</span>
-                        <span>{{ $pdfs }} {{ __('PDF') }}</span>
+                <div class="text-xs font-medium text-zinc-500">{{ __('Contents') }}</div>
+                <div class="mt-1 flex flex-wrap items-center gap-x-1.5 text-sm font-semibold">
+                    <span>{{ $images }} {{ $images === 1 ? __('image') : __('images') }}</span>
+                    <span class="text-zinc-400">·</span>
+                    <span>{{ $videos }} {{ $videos === 1 ? __('video') : __('videos') }}</span>
+                    <span class="text-zinc-400">·</span>
+                    <span>{{ $pdfs }} {{ __('PDF') }}</span>
+                </div>
+                @if ($ready && $skipped > 0)
+                    <div class="mt-1 text-xs text-amber-600 dark:text-amber-400">
+                        {{ __(':count skipped', ['count' => $skipped]) }}
                     </div>
+                @endif
+            </div>
 
+            <div class="rounded-xl border border-zinc-200 p-4 dark:border-white/10">
+                <div class="text-xs font-medium text-zinc-500">{{ __('Size') }}</div>
+                <div class="mt-1 text-sm font-semibold">
+                    {{ $ready ? $archive->formattedSize() : $size }}
+                    @if (! $ready)
+                        <span class="font-normal text-zinc-500">({{ __('approx.') }})</span>
+                    @endif
+                </div>
+            </div>
+
+            <div class="rounded-xl border border-zinc-200 p-4 dark:border-white/10">
+                <div class="text-xs font-medium text-zinc-500">{{ __('Status') }}</div>
+                <div class="mt-1">
                     @if ($ready)
                         <x-ts-badge color="green" inset>{{ __('Ready') }}</x-ts-badge>
                     @elseif ($building || $pending)
@@ -390,159 +421,99 @@ new class extends Component
                         <x-ts-badge color="zinc" inset>{{ __('Not generated') }}</x-ts-badge>
                     @endif
                 </div>
-
-                <div class="mt-1 text-sm text-zinc-500">
-                    {{ $ready ? $archive->formattedSize() : $size }}
-                    @if (! $ready)
-                        <span>({{ __('approx.') }})</span>
-                    @endif
-                    @if ($ready && $archive->expires_at)
-                        <span>· {{ __('Available until :date', ['date' => $archive->expires_at->translatedFormat('j M Y')]) }}</span>
-                    @endif
-                </div>
-
-                @if ($ready && $skipped > 0)
-                    <div class="mt-1 text-xs text-amber-600 dark:text-amber-400">
-                        {{ __(':count skipped', ['count' => $skipped]) }}
-                    </div>
-                @endif
             </div>
-        @else
-            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                <div class="rounded-xl border border-zinc-200 p-4 dark:border-white/10">
-                    <div class="text-xs font-medium text-zinc-500">{{ __('Contents') }}</div>
-                    <div class="mt-1 flex flex-wrap items-center gap-x-1.5 text-sm font-semibold">
-                        <span>{{ $images }} {{ $images === 1 ? __('image') : __('images') }}</span>
-                        <span class="text-zinc-400">·</span>
-                        <span>{{ $videos }} {{ $videos === 1 ? __('video') : __('videos') }}</span>
-                        <span class="text-zinc-400">·</span>
-                        <span>{{ $pdfs }} {{ __('PDF') }}</span>
-                    </div>
-                    @if ($ready && $skipped > 0)
-                        <div class="mt-1 text-xs text-amber-600 dark:text-amber-400">
-                            {{ __(':count skipped', ['count' => $skipped]) }}
-                        </div>
-                    @endif
-                </div>
+        </div>
 
-                <div class="rounded-xl border border-zinc-200 p-4 dark:border-white/10">
-                    <div class="text-xs font-medium text-zinc-500">{{ __('Size') }}</div>
-                    <div class="mt-1 text-sm font-semibold">
-                        {{ $ready ? $archive->formattedSize() : $size }}
-                        @if (! $ready)
-                            <span class="font-normal text-zinc-500">({{ __('approx.') }})</span>
-                        @endif
-                    </div>
+        @if ($archive && ($ready || $expired || $failed))
+            <div class="grid gap-2 rounded-xl border border-zinc-200 p-4 text-sm dark:border-white/10 sm:grid-cols-2">
+                <div>
+                    <span class="text-zinc-500">{{ __('Generated') }}:</span>
+                    {{ $archive->completed_at?->translatedFormat('j M Y, H:i') ?? '—' }}
                 </div>
-
-                <div class="rounded-xl border border-zinc-200 p-4 dark:border-white/10">
-                    <div class="text-xs font-medium text-zinc-500">{{ __('Status') }}</div>
-                    <div class="mt-1">
-                        @if ($ready)
-                            <x-ts-badge color="green" inset>{{ __('Ready') }}</x-ts-badge>
-                        @elseif ($building || $pending)
-                            <x-ts-badge color="amber" inset>{{ $pending ? __('Queued') : ($packing ? __('Packing') : __('Preparing')) }}</x-ts-badge>
-                        @elseif ($failed)
-                            <x-ts-badge color="red" inset>{{ __('Failed') }}</x-ts-badge>
-                        @elseif ($expired)
-                            <x-ts-badge color="zinc" inset>{{ __('Expired') }}</x-ts-badge>
-                        @else
-                            <x-ts-badge color="zinc" inset>{{ __('Not generated') }}</x-ts-badge>
-                        @endif
-                    </div>
+                <div>
+                    <span class="text-zinc-500">{{ __('Expires') }}:</span>
+                    {{ $archive->expires_at?->translatedFormat('j M Y, H:i') ?? '—' }}
+                </div>
+                <div>
+                    <span class="text-zinc-500">{{ __('Downloads') }}:</span>
+                    {{ $archive->downloads_count }}
+                </div>
+                <div>
+                    <span class="text-zinc-500">{{ __('Last download') }}:</span>
+                    {{ $archive->last_downloaded_at?->translatedFormat('j M Y, H:i') ?? '—' }}
                 </div>
             </div>
+        @endif
+    @endif
 
-            @if ($archive && ($ready || $expired || $failed))
-                <div class="grid gap-2 rounded-xl border border-zinc-200 p-4 text-sm dark:border-white/10 sm:grid-cols-2">
-                    <div>
-                        <span class="text-zinc-500">{{ __('Generated') }}:</span>
-                        {{ $archive->completed_at?->translatedFormat('j M Y, H:i') ?? '—' }}
-                    </div>
-                    <div>
-                        <span class="text-zinc-500">{{ __('Expires') }}:</span>
-                        {{ $archive->expires_at?->translatedFormat('j M Y, H:i') ?? '—' }}
-                    </div>
-                    <div>
-                        <span class="text-zinc-500">{{ __('Downloads') }}:</span>
-                        {{ $archive->downloads_count }}
-                    </div>
-                    <div>
-                        <span class="text-zinc-500">{{ __('Last download') }}:</span>
-                        {{ $archive->last_downloaded_at?->translatedFormat('j M Y, H:i') ?? '—' }}
-                    </div>
+    @if ($building || $pending)
+        <div class="space-y-2">
+            @if ($pending)
+                <div class="flex items-center gap-2 text-sm text-zinc-500">
+                    <x-icon name="arrow-path" class="size-4 animate-spin" />
+                    <span>{{ __('Waiting to start…') }}</span>
                 </div>
-            @endif
-        @endif
-
-        @if ($building || $pending)
-            <div class="space-y-2">
-                @if ($pending)
-                    <div class="flex items-center gap-2 text-sm text-zinc-500">
-                        <x-icon name="arrow-path" class="size-4 animate-spin" />
-                        <span>{{ __('Waiting to start…') }}</span>
-                    </div>
-                @elseif ($packing)
-                    <div class="flex items-center gap-2 text-sm text-zinc-500">
-                        <x-icon name="arrow-path" class="size-4 animate-spin" />
-                        <span>{{ __('Packing and uploading the ZIP…') }}</span>
-                    </div>
-                @else
-                    <div class="flex items-center justify-between text-sm">
-                        <span class="text-zinc-500">{{ __('Preparing the ZIP…') }}</span>
-                        <span class="font-medium">{{ $completedItems }} / {{ $progressTotal }}</span>
-                    </div>
-                    <div class="h-2 overflow-hidden rounded-full bg-zinc-200 dark:bg-white/10">
-                        <div class="h-full rounded-full bg-brand-green transition-all dark:bg-brand-sage" style="width: {{ $progress }}%"></div>
-                    </div>
-                @endif
-
-                <p class="text-xs text-zinc-500">
-                    {{ __('You can come back in a few minutes or close the browser and return later; the download will be ready.') }}
-                </p>
-            </div>
-        @endif
-
-        @if ($failed)
-            <x-ts-callout variant="danger" icon="x-circle">
-                <x-ts-callout-text>
-                    {{ $shared ? __('The ZIP could not be prepared. Please try again later.') : ($archive?->failure_reason ?: __('The ZIP could not be prepared.')) }}
-                </x-ts-callout-text>
-            </x-ts-callout>
-        @endif
-
-        @error('archive')
-            <x-ts-callout variant="danger" icon="x-circle">
-                <x-ts-callout-text>{{ $message }}</x-ts-callout-text>
-            </x-ts-callout>
-        @enderror
-
-        <div class="flex flex-wrap gap-3">
-            @if ($ready)
-                <x-ts-button :href="$this->downloadUrl" variant="primary" icon="cloud-arrow-down">
-                    {{ __('Download ZIP') }}
-                </x-ts-button>
-            @elseif ($building || $pending)
-                <x-ts-button disabled loading variant="primary" icon="arrow-path">
-                    {{ $packing ? __('Packing…') : __('Preparing…') }}
-                </x-ts-button>
+            @elseif ($packing)
+                <div class="flex items-center gap-2 text-sm text-zinc-500">
+                    <x-icon name="arrow-path" class="size-4 animate-spin" />
+                    <span>{{ __('Packing and uploading the ZIP…') }}</span>
+                </div>
             @else
-                <x-ts-button wire:click="openPrepareModal('prepare')" variant="primary" icon="cloud-arrow-down">
-                    {{ __('Prepare download') }}
-                </x-ts-button>
+                <div class="flex items-center justify-between text-sm">
+                    <span class="text-zinc-500">{{ __('Preparing the ZIP…') }}</span>
+                    <span class="font-medium">{{ $completedItems }} / {{ $progressTotal }}</span>
+                </div>
+                <div class="h-2 overflow-hidden rounded-full bg-zinc-200 dark:bg-white/10">
+                    <div class="h-full rounded-full bg-brand-green transition-all dark:bg-brand-sage" style="width: {{ $progress }}%"></div>
+                </div>
             @endif
 
-            @unless ($shared)
-                @if ($ready)
-                    <x-ts-button wire:click="openPrepareModal('regenerate')" variant="subtle" icon="arrow-path">
-                        {{ __('Regenerate') }}
-                    </x-ts-button>
+            <p class="text-xs text-zinc-500">
+                {{ __('You can come back in a few minutes or close the browser and return later; the download will be ready.') }}
+            </p>
+        </div>
+    @endif
 
-                    <x-ts-button wire:click="delete" variant="ghost" icon="trash" class="text-red-600 dark:text-red-400">
-                        {{ __('Delete ZIP') }}
-                    </x-ts-button>
-                @endif
-            @endunless
+    @if ($failed)
+        <x-ts-callout variant="danger" icon="x-circle">
+            <x-ts-callout-text>
+                {{ $shared ? __('The ZIP could not be prepared. Please try again later.') : ($archive?->failure_reason ?: __('The ZIP could not be prepared.')) }}
+            </x-ts-callout-text>
+        </x-ts-callout>
+    @endif
+
+    @error('archive')
+        <x-ts-callout variant="danger" icon="x-circle">
+            <x-ts-callout-text>{{ $message }}</x-ts-callout-text>
+        </x-ts-callout>
+    @enderror
+
+    <div class="flex flex-wrap gap-3">
+        @if ($ready)
+            <x-ts-button :href="$this->downloadUrl" variant="primary" icon="cloud-arrow-down">
+                {{ __('Download ZIP') }}
+            </x-ts-button>
+        @elseif ($building || $pending)
+            <x-ts-button disabled loading variant="primary" icon="arrow-path">
+                {{ $packing ? __('Packing…') : __('Preparing…') }}
+            </x-ts-button>
+        @else
+            <x-ts-button wire:click="openPrepareModal('prepare')" variant="primary" icon="cloud-arrow-down">
+                {{ __('Prepare download') }}
+            </x-ts-button>
+        @endif
+
+        @unless ($shared)
+            @if ($ready)
+                <x-ts-button wire:click="openPrepareModal('regenerate')" variant="subtle" icon="arrow-path">
+                    {{ __('Regenerate') }}
+                </x-ts-button>
+
+                <x-ts-button wire:click="delete" variant="ghost" icon="trash" class="text-red-600 dark:text-red-400">
+                    {{ __('Delete ZIP') }}
+                </x-ts-button>
+            @endif
+        @endunless
         </div>
 
         @unless ($shared)
@@ -555,7 +526,6 @@ new class extends Component
                 </p>
             </div>
         @endunless
-    @endif
 
     <x-ts-modal name="download-confirm" class="w-full sm:max-w-md">
         <div class="space-y-5">

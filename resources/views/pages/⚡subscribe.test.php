@@ -18,10 +18,8 @@ uses(RefreshDatabase::class);
 beforeEach(function () {
     config([
         'plans.currency' => 'EUR',
-        'promotions.black_friday.enabled' => true,
-        'promotions.black_friday.force' => true,
-        'promotions.black_friday.starts_at' => '2026-11-16 00:00:00',
-        'promotions.black_friday.ends_at' => '2026-12-01 00:00:00',
+        'promotions.black_friday.starts_at' => now()->subDay()->toDateTimeString(),
+        'promotions.black_friday.ends_at' => now()->addDay()->toDateTimeString(),
         'promotions.black_friday.timezone' => 'Europe/Madrid',
         'promotions.black_friday.coupons.monthly.100gb' => 'coupon_1eur_100',
         'promotions.black_friday.coupons.monthly.250gb' => 'coupon_1eur_250',
@@ -72,6 +70,12 @@ it('shows the pricing page to guests', function () {
 
 it('shows the last useful day of the black friday campaign', function () {
     app()->setLocale('es');
+
+    config([
+        'promotions.black_friday.starts_at' => '2026-11-16 00:00:00',
+        'promotions.black_friday.ends_at' => '2026-12-01 00:00:00',
+        'promotions.black_friday.timezone' => 'Europe/Madrid',
+    ]);
 
     expect(app(BlackFridayPromotion::class)->offerEndsAtLabel())
         ->toBe('30 de noviembre de 2026');
@@ -173,11 +177,7 @@ it('shows the current plan to a lifetime team', function () {
 });
 
 it('shows regular prices when the campaign is over', function () {
-    $this->travelTo('2026-12-02 00:00:00');
-
-    config([
-        'promotions.black_friday.force' => false,
-    ]);
+    $this->travelTo(now()->addDays(2));
 
     $user = pricingPageUser();
     $user->update(['language' => 'es']);

@@ -17,6 +17,8 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
@@ -274,6 +276,36 @@ class Photo extends Model
     public function currentVersion()
     {
         return $this->belongsTo(PhotoVersion::class, 'current_version_id');
+    }
+
+    /**
+     * Detected faces for the current image version.
+     *
+     * @return HasMany<PhotoFace, $this>
+     */
+    public function faces(): HasMany
+    {
+        return $this->hasMany(PhotoFace::class);
+    }
+
+    /**
+     * Browser analysis state for this photo.
+     *
+     * @return HasOne<PhotoFaceScan, $this>
+     */
+    public function faceScan(): HasOne
+    {
+        return $this->hasOne(PhotoFaceScan::class);
+    }
+
+    /**
+     * Identity of the image bytes currently shown for this photo. The face
+     * scan stores this key so replacing a photo with a new version makes it
+     * pending again without deleting the old rows until new results arrive.
+     */
+    public function faceVersionKey(): string
+    {
+        return sprintf('v%d-%d', (int) ($this->version_count ?: 1), (int) ($this->current_version_id ?? 0));
     }
 
     /**

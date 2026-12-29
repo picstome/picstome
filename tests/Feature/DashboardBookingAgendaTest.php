@@ -18,7 +18,6 @@ beforeEach(function () {
     $this->team = $this->user->currentTeam;
 
     config([
-        'picstome.bookings_feature_enabled' => true,
         'picstome.admin_emails' => [$this->user->email],
     ]);
 
@@ -48,13 +47,4 @@ it('shows only unpaid bookings on the dashboard', function () {
         ->assertSee('Ana Torres')
         ->assertDontSee('Already paid session')
         ->assertDontSee('Luis Ramos');
-});
-
-it('hides the pending payments reminder when bookings are disabled', function () {
-    config(['picstome.bookings_feature_enabled' => false]);
-
-    actingAs($this->user)
-        ->get('/dashboard')
-        ->assertSuccessful()
-        ->assertDontSee('Pending payments');
 });

@@ -58,8 +58,6 @@ something is missing. Copy the printed `STRIPE_*_PRICE` and
 Production needs the campaign values:
 
 ```env
-BLACK_FRIDAY_ENABLED=true
-BLACK_FRIDAY_FORCE=false
 BLACK_FRIDAY_STARTS_AT="2026-11-16 00:00:00"
 BLACK_FRIDAY_ENDS_AT="2026-12-01 00:00:00"
 BLACK_FRIDAY_TIMEZONE=Europe/Madrid
@@ -145,8 +143,8 @@ After the campaign, follow the cleanup issue (#357):
 
 ## Rollback
 
-- Set `BLACK_FRIDAY_ENABLED=false` to disable the campaign without a code
-  rollback. The page keeps working at regular prices.
+- Change `BLACK_FRIDAY_ENDS_AT` to an earlier date to disable the campaign
+  without a code rollback. The page keeps working at regular prices.
 - If the code must be rolled back, revert the deploy. The new columns are
   additive and do not need to be dropped immediately.
 - Archive the campaign coupons in Stripe to stop new redemptions. Existing

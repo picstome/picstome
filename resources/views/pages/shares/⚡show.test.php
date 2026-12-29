@@ -15,6 +15,8 @@ use function Pest\Laravel\get;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    config(['picstome.faces_feature_admin_only' => false]);
+
     $this->user = User::factory()->withPersonalTeam()->create();
     $this->team = $this->user->currentTeam;
 });
@@ -698,3 +700,177 @@ test('gallery thumbnails cannot be saved by long-press or drag when downloads ar
     'no watermark, downloads off' => [false, false, true],
     'no watermark, downloadable' => [false, true, false],
 ]);
+
+test('clients can multi-select faces in the shared People tab without management controls', function () {
+    $gallery = Gallery::factory()->shared()->for($this->team)->create();
+    $photoA = Photo::factory()->for($gallery)->create(['name' => 'ana.jpg', 'status' => 'processed']);
+    $photoB = Photo::factory()->for($gallery)->create(['name' => 'other.jpg', 'status' => 'processed']);
+    $photoBoth = Photo::factory()->for($gallery)->create(['name' => 'both.jpg', 'status' => 'processed']);
+    $ana = \App\Models\GalleryPerson::factory()->for($gallery)->create(['name' => 'Ana']);
+    $bob = \App\Models\GalleryPerson::factory()->for($gallery)->create(['name' => 'Bob', 'position' => 2]);
+    \App\Models\PhotoFace::factory()->for($photoA)->create(['gallery_id' => $gallery->id, 'person_id' => $ana->id]);
+    \App\Models\PhotoFace::factory()->for($photoB)->create(['gallery_id' => $gallery->id, 'person_id' => $bob->id]);
+    \App\Models\PhotoFace::factory()->for($photoBoth)->create(['gallery_id' => $gallery->id, 'person_id' => $ana->id]);
+    \App\Models\PhotoFace::factory()->for($photoBoth)->create(['gallery_id' => $gallery->id, 'person_id' => $bob->id]);
+
+    $page = visit('/shares/'.$gallery->ulid.'/'.$gallery->slug);
+
+    // The face strip is only rendered after opening the People tab.
+    $initial = waitForBrowserValue($page, <<<'JS'
+        if (! document.querySelector('[data-people-tab]')) return null;
+
+        return { strips: document.querySelectorAll('[data-people-strip]').length };
+    JS, 10000);
+
+    expect($initial['strips'])->toBe(0);
+
+    $page->click('[data-people-tab]');
+
+    $viewer = waitForBrowserValue($page, <<<'JS'
+        const strip = document.querySelector('[data-people-strip]');
+
+        if (! strip || ! strip.offsetParent || ! strip.textContent.includes('Ana')) return null;
+
+        return { edits: strip.querySelectorAll('[data-person-edit]').length };
+    JS, 10000);
+
+    expect($viewer['edits'])->toBe(0);
+
+    $page->assertSee('Ana');
+
+    $page->click('[data-person-filter="'.$ana->id.'"]');
+
+    $filtered = waitForBrowserValue($page, <<<JS
+        const panel = document.querySelector('[data-people-strip]')?.closest('[data-gallery-panel]');
+        const cards = panel ? panel.querySelectorAll('[data-photo-card]') : [];
+
+        if (cards.length !== 2) return null;
+
+        return {
+            cards: cards.length,
+            people: decodeURIComponent(window.location.search),
+            facesLoaded: Boolean(window.PicstomeFaces),
+            summary: document.querySelector('[data-people-summary]')?.textContent.replace(/\s+/g, ' ').trim(),
+        };
+    JS, 10000);
+
+    expect($filtered['cards'])->toBe(2)
+        ->and($filtered['people'])->toContain('people[0]='.$ana->id)
+        ->and($filtered['facesLoaded'])->toBeFalse()
+        ->and($filtered['summary'])->toContain('2 photos found with: Ana');
+
+    $page->click('[data-person-filter="'.$bob->id.'"]');
+
+    $both = waitForBrowserValue($page, <<<JS
+        const panel = document.querySelector('[data-people-strip]')?.closest('[data-gallery-panel]');
+        const cards = panel ? panel.querySelectorAll('[data-photo-card]') : [];
+
+        if (cards.length !== 1) return null;
+
+        return {
+            cards: cards.length,
+            url: decodeURIComponent(window.location.search),
+            summary: document.querySelector('[data-people-summary]')?.textContent.replace(/\s+/g, ' ').trim(),
+        };
+    JS, 10000);
+
+    expect($both['cards'])->toBe(1)
+        ->and($both['url'])->toContain('people[0]='.$ana->id)
+        ->and($both['url'])->toContain('people[1]='.$bob->id)
+        ->and($both['summary'])->toContain('1 photo found with: Ana, Bob');
+
+    // Opening the only matching photo keeps the selection in the viewer and
+    // returns to the exact same multi-face filter.
+    $page->script(<<<'JS'
+        document
+            .querySelector('[data-people-strip]')
+            .closest('[data-gallery-panel]')
+            .querySelector('[data-photo-card] a')
+            .click();
+    JS);
+
+    $viewer = waitForBrowserValue($page, <<<JS
+        const back = document.querySelector('[data-photo-back]');
+
+        if (! back || ! window.location.pathname.includes('/photos/')) return null;
+
+        return { back: back.getAttribute('href') };
+    JS, 10000);
+
+    expect($viewer['back'])->toContain('activeTab=people')
+        ->and($viewer['back'])->toContain('people%5B0%5D='.$ana->id)
+        ->and($viewer['back'])->toContain('people%5B1%5D='.$bob->id);
+
+    $page->click('[data-photo-back]');
+
+    $returned = waitForBrowserValue($page, <<<JS
+        const panel = document.querySelector('[data-people-strip]')?.closest('[data-gallery-panel]');
+        const cards = panel ? panel.querySelectorAll('[data-photo-card]') : [];
+
+        if (! panel || cards.length !== 1) return null;
+
+        return {
+            cards: cards.length,
+            url: decodeURIComponent(window.location.search),
+            ana: document.querySelector('[data-person-filter="{$ana->id}"]')?.getAttribute('aria-pressed'),
+            bob: document.querySelector('[data-person-filter="{$bob->id}"]')?.getAttribute('aria-pressed'),
+        };
+    JS, 10000);
+
+    expect($returned['url'])->toContain('activeTab=people')
+        ->and($returned['url'])->toContain('people[0]='.$ana->id)
+        ->and($returned['url'])->toContain('people[1]='.$bob->id)
+        ->and($returned['ana'])->toBe('true')
+        ->and($returned['bob'])->toBe('true');
+
+    $page->assertNoJavascriptErrors();
+})->group('browser');
+
+test('clients can rename a person when the shared gallery allows it', function () {
+    $gallery = Gallery::factory()->shared()->for($this->team)->create([
+        'share_clients_can_rename_people' => true,
+    ]);
+    $photo = Photo::factory()->for($gallery)->create(['name' => 'ana.jpg', 'status' => 'processed']);
+    $ana = \App\Models\GalleryPerson::factory()->for($gallery)->create(['name' => 'Ana']);
+    \App\Models\PhotoFace::factory()->for($photo)->create(['gallery_id' => $gallery->id, 'person_id' => $ana->id]);
+
+    $page = visit('/shares/'.$gallery->ulid.'/'.$gallery->slug.'?activeTab=people');
+
+    $editButton = waitForBrowserValue($page, <<<JS
+        const button = document.querySelector('[data-person-edit="{$ana->id}"]');
+
+        return button && button.offsetParent !== null ? 1 : null;
+    JS, 10000);
+
+    expect($editButton)->toBe(1);
+
+    $page->click('[data-person-edit="'.$ana->id.'"]');
+
+    $formOpen = waitForBrowserValue($page, <<<'JS'
+        const input = document.querySelector('[data-client-rename-input]');
+
+        return input && input.offsetParent !== null ? 1 : null;
+    JS, 10000);
+
+    expect($formOpen)->toBe(1);
+
+    $page->fill('[data-client-rename-input]', 'María');
+    $page->click('[data-client-rename-save]');
+
+    $renamed = waitForBrowserValue($page, <<<'JS'
+        const strip = document.querySelector('[data-people-strip]');
+
+        if (! strip || ! strip.textContent.includes('María')) return null;
+
+        return {
+            renamed: true,
+            oldNameGone: ! Array.from(strip.querySelectorAll('[data-person-filter]')).some((button) => button.getAttribute('aria-label') === 'Ana'),
+        };
+    JS, 10000);
+
+    expect($renamed['renamed'])->toBeTrue()
+        ->and($renamed['oldNameGone'])->toBeTrue()
+        ->and($ana->fresh()->name)->toBe('María');
+
+    $page->assertNoJavaScriptErrors();
+})->group('browser');

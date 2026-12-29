@@ -31,11 +31,6 @@ class GalleryArchiveService
 
     public const VARIANTS = ['all', 'favorites'];
 
-    public function enabled(): bool
-    {
-        return (bool) config('picstome.gallery_archives.enabled', true);
-    }
-
     public function disk(): string
     {
         return (string) (config('picstome.gallery_archives.disk') ?: config('picstome.disk', 's3'));
@@ -250,8 +245,8 @@ class GalleryArchiveService
 
     /**
      * Archived photos are never shipped: the customer ZIP is exactly the
-     * selection the photographer wants them to see. The rule is shared with
-     * the legacy streamed download through `Gallery::downloadablePhotos()`.
+     * selection the photographer wants them to see through
+     * `Gallery::downloadablePhotos()`.
      */
     protected function photosQuery(Gallery $gallery, string $variant): HasMany
     {

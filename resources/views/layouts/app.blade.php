@@ -35,7 +35,6 @@
                 extensions: @js(config('picstome.upload_extensions')),
                 rawExtensions: @js(\App\Services\PhotoIdentityService::RAW_EXTENSIONS),
                 maxBytes: {{ 5 * 1024 * 1024 * 1024 }},
-                fileVersionsEnabled: @js((bool) config('picstome.file_versions_enabled')),
                 locale: @js(app()->getLocale()),
                 labels: @js([
                     'fileCount' => __(':count file'),
@@ -252,15 +251,13 @@
                             {{ __('Manage') }}
                         </p>
 
-                        @if (auth()->user()?->canSeeBookingsFeature())
-                            <x-app-nav-link
-                                :href="route('bookings')"
-                                icon="calendar-days"
-                                :current="request()->routeIs('bookings*')"
-                            >
-                                {{ __('Bookings') }}
-                            </x-app-nav-link>
-                        @endif
+                        <x-app-nav-link
+                            :href="route('bookings')"
+                            icon="calendar-days"
+                            :current="request()->routeIs('bookings*')"
+                        >
+                            {{ __('Bookings') }}
+                        </x-app-nav-link>
 
                         <x-app-nav-link
                             :href="route('customers')"
@@ -510,6 +507,14 @@
             @persist('upload-dock')
                 <x-upload-dock />
             @endpersist
+
+            {{-- Empty mount: faces.js is loaded on demand from an owner gallery and
+                 injects the dock here once, so it then survives in-app navigation. --}}
+            @if (auth()->user()?->canSeePeopleFeature())
+                @persist('face-scan-mount')
+                    <div id="face-scan-mount"></div>
+                @endpersist
+            @endif
         @endauth
 
         @include('partials.analytics.meta-consent-banner')
