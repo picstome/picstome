@@ -81,7 +81,7 @@ describe('with a sync token', function () {
         $key = TemporaryUploadedFile::extractPathFromSignedPath($response->json('path'));
 
         expect($key)->not->toBeFalse()
-            ->and($key)->toEndWith('.mp4')
+            ->and($key)->toEndWith('.bin')
             ->and($key)->toContain('-meta'.str_replace('/', '_', base64_encode('clip.mp4')).'-');
     });
 
