@@ -2,8 +2,10 @@
 
 use App\Models\FtpAccount;
 use App\Models\Gallery;
+use App\Models\GalleryPerson;
 use App\Models\Photo;
 use App\Models\PhotoComment;
+use App\Models\PhotoFace;
 use App\Models\User;
 use App\Notifications\SelectionLimitReached;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -706,12 +708,12 @@ test('clients can multi-select faces in the shared People tab without management
     $photoA = Photo::factory()->for($gallery)->create(['name' => 'ana.jpg', 'status' => 'processed']);
     $photoB = Photo::factory()->for($gallery)->create(['name' => 'other.jpg', 'status' => 'processed']);
     $photoBoth = Photo::factory()->for($gallery)->create(['name' => 'both.jpg', 'status' => 'processed']);
-    $ana = \App\Models\GalleryPerson::factory()->for($gallery)->create(['name' => 'Ana']);
-    $bob = \App\Models\GalleryPerson::factory()->for($gallery)->create(['name' => 'Bob', 'position' => 2]);
-    \App\Models\PhotoFace::factory()->for($photoA)->create(['gallery_id' => $gallery->id, 'person_id' => $ana->id]);
-    \App\Models\PhotoFace::factory()->for($photoB)->create(['gallery_id' => $gallery->id, 'person_id' => $bob->id]);
-    \App\Models\PhotoFace::factory()->for($photoBoth)->create(['gallery_id' => $gallery->id, 'person_id' => $ana->id]);
-    \App\Models\PhotoFace::factory()->for($photoBoth)->create(['gallery_id' => $gallery->id, 'person_id' => $bob->id]);
+    $ana = GalleryPerson::factory()->for($gallery)->create(['name' => 'Ana']);
+    $bob = GalleryPerson::factory()->for($gallery)->create(['name' => 'Bob', 'position' => 2]);
+    PhotoFace::factory()->for($photoA)->create(['gallery_id' => $gallery->id, 'person_id' => $ana->id]);
+    PhotoFace::factory()->for($photoB)->create(['gallery_id' => $gallery->id, 'person_id' => $bob->id]);
+    PhotoFace::factory()->for($photoBoth)->create(['gallery_id' => $gallery->id, 'person_id' => $ana->id]);
+    PhotoFace::factory()->for($photoBoth)->create(['gallery_id' => $gallery->id, 'person_id' => $bob->id]);
 
     $page = visit('/shares/'.$gallery->ulid.'/'.$gallery->slug);
 
@@ -789,7 +791,7 @@ test('clients can multi-select faces in the shared People tab without management
             .click();
     JS);
 
-    $viewer = waitForBrowserValue($page, <<<JS
+    $viewer = waitForBrowserValue($page, <<<'JS'
         const back = document.querySelector('[data-photo-back]');
 
         if (! back || ! window.location.pathname.includes('/photos/')) return null;
@@ -831,8 +833,8 @@ test('clients can rename a person when the shared gallery allows it', function (
         'share_clients_can_rename_people' => true,
     ]);
     $photo = Photo::factory()->for($gallery)->create(['name' => 'ana.jpg', 'status' => 'processed']);
-    $ana = \App\Models\GalleryPerson::factory()->for($gallery)->create(['name' => 'Ana']);
-    \App\Models\PhotoFace::factory()->for($photo)->create(['gallery_id' => $gallery->id, 'person_id' => $ana->id]);
+    $ana = GalleryPerson::factory()->for($gallery)->create(['name' => 'Ana']);
+    PhotoFace::factory()->for($photo)->create(['gallery_id' => $gallery->id, 'person_id' => $ana->id]);
 
     $page = visit('/shares/'.$gallery->ulid.'/'.$gallery->slug.'?activeTab=people');
 
