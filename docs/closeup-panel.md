@@ -86,18 +86,25 @@ the padded crop: hair, shoulders and background dominate the padded histogram,
 so a blonde subject on a black backdrop read "underexposed" and a dark subject
 on a white backdrop read "blown out".
 
-The anchor is the **median**, not the mean:
+Exposure is judged by **signs of a bad exposure**, never by how light the skin
+is. An earlier version required the face median to sit inside a fixed 110-215
+band. That band reads correctly exposed darker skin as underexposed, so darker
+faces lost up to 5.7 points for nothing. The median is still returned for the
+breakdown but is no longer scored.
 
-- A correctly exposed face sits around **145–215**: skin is intrinsically
-  brighter than mid-grey 128, so anchoring at 128 punished every good portrait.
-- Mean is dragged down by dark eyebrows and eye sockets that the box
-  unavoidably includes; the median ignores those outliers.
-- Only real losses cost points: median outside 110–215, or more than 2 % of
-  pixels at ≥ 250 (blown) or ≤ 6 (crushed). Highlights on a forehead are normal
-  and no longer count as clipping.
+Only real losses cost points:
 
-Calibrated on the studio samples, where every well-exposed portrait scores
-9.1–10 while the previously flagged frame `33647` moved from **3.8 → 10**.
+- More than 2 % of the pixels at >= 250 (**blown**) or <= 6 (**crushed**).
+  Highlights on a forehead are normal and do not count as clipping.
+- **No highlights**: the brightest 2 % of the face (98th percentile) stays
+  under 140. A correctly exposed face of any skin tone reaches that through the
+  light on the forehead, nose and eyes; a face that is exposed too dark does
+  not. The deduction is 0.12 points per level under 140.
+
+Checked on 206 official portraits of the US Congress (57 Congressional Black
+Caucus members, 149 others): the 98th percentile of the original portraits runs
+from 140 to 239, while the same photos darkened by two stops run from 64 to 128.
+The threshold was set from the pooled photos, not per group.
 
 ## Extra observations (not scored)
 
@@ -286,7 +293,10 @@ public branding, so the main client action carries the studio's own accent.
 `tests/Feature/CloseupPanelTest.php` covers the photographer-only contract:
 the panel always renders in the owner viewer, never in the shared viewer (no
 panel, no trigger, no factory), the share modal has no closeup option, and the
-panel is fed the untouched original URL (no `width=`, no `format=`).
+panel is fed the untouched original URL (no `width=`, no `format=`). The
+exposure score is tested by running the real scoring function in Node on
+synthetic face histograms: a correctly exposed darker face keeps 10, while
+underexposed, crushed and blown faces lose points.
 
 ## Rollback
 

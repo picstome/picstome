@@ -4,6 +4,7 @@ use App\Models\Gallery;
 use App\Models\Photo;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Process;
 use Livewire\Livewire;
 
 use function Pest\Laravel\actingAs;
@@ -106,4 +107,74 @@ it('feeds the panel the untouched original url for sharpness and zoom', function
         ->and($photo->original_url)->toContain('native.jpg');
 
     expect($component->html())->toContain('originalUrl:');
+});
+
+/**
+ * Score a face core with the exposure function of the closeup script.
+ *
+ * The function is cut out of the rendered partial and run in Node on a fake
+ * canvas context whose pixels are grey values, so the test exercises the real
+ * scoring code without a browser, a detector model or a CDN.
+ *
+ * @param  list<int>  $luminances  One grey value per pixel of the face core.
+ */
+function closeupExposureScore(array $luminances): float
+{
+    $script = view('partials.closeup-panel-script')->render();
+
+    preg_match_all('/const (HIGHLIGHT_[A-Z_]+) = [\d.]+/', $script, $constants);
+
+    $start = strpos($script, 'const exposure = (context, w, h) => {');
+    $end = strrpos(substr($script, 0, strpos($script, 'Weighted overall score')), '/**');
+
+    expect($start)->not->toBeFalse()->and($end)->not->toBeFalse();
+
+    $pixels = [];
+
+    foreach ($luminances as $value) {
+        array_push($pixels, $value, $value, $value, 255);
+    }
+
+    $program = implode("\n", $constants[0])."\n".substr($script, $start, $end - $start)."\n"
+        .'const data = Uint8ClampedArray.from('.json_encode($pixels).");\n"
+        .'console.log(exposure({ getImageData: () => ({ data }) }, '.count($luminances).', 1).score);';
+
+    $file = tempnam(sys_get_temp_dir(), 'closeup-exposure');
+    file_put_contents($file, $program);
+
+    $result = Process::run(['node', $file]);
+
+    unlink($file);
+
+    expect($result->successful())->toBeTrue($result->errorOutput());
+
+    return (float) trim($result->output());
+}
+
+/**
+ * Grey values rising evenly from $low to $high, like a face from its shadows
+ * to its highlights.
+ *
+ * @return list<int>
+ */
+function closeupTonalRamp(int $low, int $high, int $count = 2000): array
+{
+    return array_map(fn (int $i) => (int) round($low + ($high - $low) * $i / ($count - 1)), range(0, $count - 1));
+}
+
+it('does not take points off a correctly exposed face because its skin is dark', function () {
+    // Median 85: far under the old fixed floor of 110, but the face reaches
+    // real highlights and has no clipped pixels, so nothing is wrong with it.
+    expect(closeupExposureScore(closeupTonalRamp(20, 150)))->toBe(10.0)
+        ->and(closeupExposureScore(closeupTonalRamp(90, 235)))->toBe(10.0);
+});
+
+it('still takes points off a face that is under or overexposed', function () {
+    $underexposed = closeupExposureScore(closeupTonalRamp(10, 95));
+    $crushed = closeupExposureScore([...array_fill(0, 600, 0), ...closeupTonalRamp(20, 150, 1400)]);
+    $blown = closeupExposureScore([...closeupTonalRamp(120, 235, 1400), ...array_fill(0, 600, 255)]);
+
+    expect($underexposed)->toBeLessThan(7.0)
+        ->and($crushed)->toBeLessThan(8.0)
+        ->and($blown)->toBeLessThan(8.0);
 });
