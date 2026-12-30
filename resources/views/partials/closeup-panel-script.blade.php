@@ -46,6 +46,15 @@ if (! window.closeupPanelFactory) {
         // histogram far more than the skin does.
         const FACE_CORE_INSET = 0.12
 
+        // Exposure never judges how light the skin is. It only looks for
+        // signs of a bad exposure. A face whose brightest 2 % (the 98th
+        // percentile) stays under this level has no highlights at all and is
+        // underexposed. Measured on 206 official portraits, the faces reach
+        // 140-239 there, while the same photos darkened by two stops stay
+        // between 64 and 128.
+        const HIGHLIGHT_PERCENTILE = 0.98
+        const HIGHLIGHT_FLOOR = 140
+
         // Every sharpness measurement is taken at one canonical scale, so the
         // numbers compare across photos. Upscaling is allowed on purpose.
         const EYE_BAND_WIDTH = 240
@@ -373,20 +382,21 @@ if (! window.closeupPanelFactory) {
         }
 
         /**
-         * Exposure, measured on the face core and with a *median* anchor.
+         * Exposure, judged by signs of bad exposure in the face core, never by
+         * how light the skin is.
          *
-         * Why not mean around mid-grey:
-         * - A well-exposed face in daylight sits around 145-215: skin is
-         *   intrinsically brighter than 128. Anchoring to 128 punished every
-         *   correctly exposed portrait.
-         * - Mean is dragged down by dark hair and eye sockets that the face
-         *   box unavoidably includes. The median ignores those outliers.
-         * - Counting near-white pixels as "clipped" flagged highlights on
-         *   skin (forehead, cheeks) as blown, even when nothing was lost.
+         * A fixed brightness band (the old 110-215 median window) cannot tell
+         * a darker-skinned face that is exposed correctly from an underexposed
+         * one, so it cost correctly exposed darker skin up to 5.7 points. The
+         * score now looks only at what a bad exposure does to the histogram:
+         * - Crushed shadows: more than 2 % of the pixels at <= 6.
+         * - Blown highlights: more than 2 % of the pixels at >= 250.
+         * - No highlights: the brightest 2 % of the face stays under
+         *   HIGHLIGHT_FLOOR, so the whole face sits in the dark. Specular
+         *   light on the forehead, nose and eyes lets any skin reach it when
+         *   it is exposed correctly, light or dark.
          *
-         * Now only real losses cost points: a median far from the healthy
-         * 110-215 band, or a meaningful share of truly blown (>= 250) or
-         * crushed (<= 6) pixels.
+         * The median is still returned for the breakdown, but it is not scored.
          */
         const exposure = (context, w, h) => {
             const { data } = context.getImageData(0, 0, w, h)
@@ -402,20 +412,13 @@ if (! window.closeupPanelFactory) {
                 if (l <= 6) crushed++
             }
 
-            const median = Array.from(gray).sort((a, b) => a - b)[Math.floor(pixels / 2)]
+            const sorted = Array.from(gray).sort((a, b) => a - b)
+            const median = sorted[Math.floor(pixels / 2)]
+            const highlight = sorted[Math.min(pixels - 1, Math.floor(pixels * HIGHLIGHT_PERCENTILE))]
             const blownPct = (blown / pixels) * 100
             const crushedPct = (crushed / pixels) * 100
 
             let score = 10
-
-            // Below 110 the face reads as underexposed; above 215 as washed.
-            if (median < 110) {
-                score -= (110 - median) * 0.12
-            }
-
-            if (median > 215) {
-                score -= (median - 215) * 0.12
-            }
 
             // Small highlight or shadow areas are normal; only real losses
             // (more than 2% of the face) start to cost points.
@@ -427,9 +430,14 @@ if (! window.closeupPanelFactory) {
                 score -= (crushedPct - 2) * 0.25
             }
 
+            if (highlight < HIGHLIGHT_FLOOR) {
+                score -= (HIGHLIGHT_FLOOR - highlight) * 0.12
+            }
+
             return {
                 score: Math.round(Math.min(10, Math.max(0, score)) * 10) / 10,
                 median: Math.round(median),
+                highlight: Math.round(highlight),
                 blown: Math.round(blownPct * 10) / 10,
                 crushed: Math.round(crushedPct * 10) / 10,
             }
