@@ -159,13 +159,13 @@ Alpine.data('photoMasonry', () => ({
         this.columnCount = columns;
 
         // Normalize the width before measuring so the browser resolves each
-        // image height at its final column width in one layout pass.
+        // image height at its final column width in one layout pass. Keep the
+        // tiles in normal flow while measuring: putting all of them at 0,0
+        // first makes the browser treat every lazy image as visible and fetch
+        // the whole batch at once.
         tiles.forEach((tile) => {
-            tile.style.position = 'absolute';
             tile.style.width = `${columnWidth}px`;
             tile.style.margin = '0';
-            tile.style.left = '0';
-            tile.style.top = '0';
         });
 
         const heights = new Array(columns).fill(0);
@@ -186,6 +186,7 @@ Alpine.data('photoMasonry', () => ({
                 }
             }
 
+            tile.style.position = 'absolute';
             tile.style.left = `${column * (columnWidth + gap)}px`;
             tile.style.top = `${heights[column]}px`;
             heights[column] += height + gap;

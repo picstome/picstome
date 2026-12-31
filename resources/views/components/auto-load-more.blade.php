@@ -7,7 +7,7 @@
 
 @php
     $request = '$wire.'.$method.'('.\Illuminate\Support\Collection::make($args)
-        ->map(fn ($argument) => \Illuminate\Support\Js::from($argument))
+        ->map(fn ($argument) => \Illuminate\Support\Js::from($argument)->toHtml())
         ->implode(', ').')';
 @endphp
 

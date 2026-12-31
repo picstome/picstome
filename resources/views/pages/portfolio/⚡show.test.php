@@ -64,7 +64,7 @@ it('limits the portfolio grid and loads more photos on demand', function () {
 
     $component = Livewire::test('pages::portfolio.show', ['gallery' => $gallery]);
 
-    expect($component->photos)->toHaveCount(60)
+    expect($component->photos)->toHaveCount(36)
         ->and($component->photoCount)->toBe(65)
         ->and($component->html())->toContain('x-on:scroll.window.throttle.150ms');
 

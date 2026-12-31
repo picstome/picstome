@@ -2,6 +2,7 @@
 
 use App\Models\Gallery;
 use App\Models\Team;
+use App\Services\GalleryPhotoQuery;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\View\View;
 use Livewire\Attributes\Layout;
@@ -17,7 +18,7 @@ class extends Component
 
     public Collection $photos;
 
-    public int $photoLimit = 60;
+    public int $photoLimit = GalleryPhotoQuery::PAGE_SIZE;
 
     public int $photoCount = 0;
 
@@ -45,7 +46,7 @@ class extends Component
 
     public function loadMore(): void
     {
-        $this->photoLimit += 60;
+        $this->photoLimit += GalleryPhotoQuery::PAGE_SIZE;
         $this->photos = $this->photoPage();
     }
 

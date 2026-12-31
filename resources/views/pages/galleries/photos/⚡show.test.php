@@ -851,7 +851,7 @@ test('full-size images use the thumbnail as a placeholder while loading', functi
         ->get('/galleries/1/photos/1')
         ->assertSuccessful()
         ->assertSee('background-image: url', false)
-        ->assertSee('background-size: cover', false)
+        ->assertSee('background-size: contain', false)
         ->assertSee('background-repeat: no-repeat', false);
 });
 
@@ -984,6 +984,45 @@ test('a zoomed photo pans with the mouse and stops at the image edges', function
     $page->wait(0.2);
 
     expect($page->script("document.querySelector('[data-full-image]').style.display"))->toBe('none');
+})->group('browser');
+
+test('the viewer requests the full zoom image only after the visitor zooms', function () {
+    $gallery = Gallery::factory()->for($this->team)->create();
+    Photo::factory()->for($gallery)->create(['name' => 'a.jpg']);
+    $photo = Photo::factory()->for($gallery)->create(['name' => 'b.jpg']);
+    Photo::factory()->for($gallery)->create(['name' => 'c.jpg']);
+
+    $this->actingAs($this->user);
+
+    $page = visit("/galleries/{$gallery->id}/photos/{$photo->id}");
+    waitForAlpineRoot($page, '[data-full-image]', 10000);
+
+    $before = $page->script(<<<'JS'
+        (() => {
+            const full = document.querySelector('[data-full-image]');
+            const placeholder = document.querySelector('[data-photo-placeholder]');
+
+            return {
+                fullSrc: full?.getAttribute('src') ?? null,
+                placeholder: placeholder ? getComputedStyle(placeholder).backgroundImage : null,
+            };
+        })()
+    JS);
+
+    expect($before['fullSrc'])->toBeNull()
+        ->and($before['placeholder'])->toContain($photo->small_thumbnail_url);
+
+    $page->script("document.querySelector('#photo img:not([data-full-image])').click()");
+
+    $after = waitForBrowserValue($page, <<<'JS'
+        const src = document.querySelector('[data-full-image]')?.getAttribute('src');
+
+        return src || null;
+    JS, 10000);
+
+    expect($after)->toBe($photo->url);
+
+    $page->assertNoJavaScriptErrors();
 })->group('browser');
 
 test('the viewer shows the photo position and hides it while zoomed', function () {

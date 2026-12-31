@@ -49,13 +49,19 @@ class WarmPhotoCdn implements ShouldQueue
     {
         $media = $this->media();
 
-        if (! $media || $media->status !== Photo::STATUS_WARMING || ! $media->isImage()) {
+        if (! $media
+            || ! $media->isImage()
+            || ! in_array($media->status, [Photo::STATUS_WARMING, Photo::STATUS_PROCESSED], true)) {
             return;
         }
+
+        $publish = $media->status === Photo::STATUS_WARMING;
 
         $urls = array_values(array_unique(array_filter([
             PhotoUrlService::make($media)->smallThumbnail(),
             PhotoUrlService::make($media)->thumbnail(),
+            PhotoUrlService::make($media)->largeThumbnail(),
+            PhotoUrlService::make($media)->url(),
         ])));
 
         if ($urls !== []) {
@@ -79,7 +85,9 @@ class WarmPhotoCdn implements ShouldQueue
             }
         }
 
-        $this->markProcessed($media);
+        if ($publish) {
+            $this->markProcessed($media);
+        }
     }
 
     /**

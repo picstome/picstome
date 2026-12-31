@@ -553,14 +553,14 @@ describe('Rating filters and sorting', function () {
 
         $component = Livewire::actingAs($this->user)->test('pages::galleries.show', ['gallery' => $gallery])
             ->submit([
-                'allPhotoLimit' => 120,
+                'allPhotoLimit' => 72,
             ], 'filterByRating', 4)
             ->call('showFavorites')
             ->call('clearFilters');
 
         expect($component->get('ratingFilter'))->toBeNull()
             ->and($component->get('favoritesOnly'))->toBeFalse()
-            ->and($component->get('allPhotoLimit'))->toBe(60);
+            ->and($component->get('allPhotoLimit'))->toBe(36);
     });
 
     it('sorts by rating with unrated photos last in both directions', function () {
@@ -852,7 +852,7 @@ describe('Gallery page performance', function () {
         $component = Livewire::actingAs($this->user)->test('pages::galleries.show', ['gallery' => $gallery]);
 
         $html = $component->html();
-        expect(substr_count($html, 'data-photo-id='))->toBe(60)
+        expect(substr_count($html, 'data-photo-id='))->toBe(36)
             ->and($html)->not->toContain('id="commented-'.$commented->id.'"')
             ->and($html)->not->toContain('gallery-download-panel');
 
@@ -863,7 +863,7 @@ describe('Gallery page performance', function () {
         expect($component->html())->toContain('gallery-download-panel');
     });
 
-    it('renders a 60-photo wall with a bounded number of queries', function () {
+    it('renders a 36-photo wall with a bounded number of queries', function () {
         $gallery = Gallery::factory()->for($this->team)->create();
         $photos = Photo::factory()->count(60)->for($gallery)->create(['status' => 'processed']);
         PhotoComment::factory()->for($photos->first())->create();
@@ -875,7 +875,7 @@ describe('Gallery page performance', function () {
 
         $component = Livewire::actingAs($this->user)->test('pages::galleries.show', ['gallery' => $gallery]);
 
-        expect($component->allPhotos)->toHaveCount(60)
+        expect($component->allPhotos)->toHaveCount(36)
             ->and($queries)->toBeLessThan(30);
     });
 });

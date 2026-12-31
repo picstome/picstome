@@ -494,8 +494,8 @@ test('shared gallery renders a bounded page and loads more photos on demand', fu
 
     $component = Livewire::test('pages::shares.show', ['gallery' => $gallery, 'slug' => $gallery->slug]);
 
-    expect($component->allPhotos)->toHaveCount(60)
-        ->and(substr_count($component->html(), 'data-photo-id='))->toBe(60)
+    expect($component->allPhotos)->toHaveCount(36)
+        ->and(substr_count($component->html(), 'data-photo-id='))->toBe(36)
         ->and($component->html())->toContain('x-on:scroll.window.throttle.150ms')
         ->and($component->html())->not->toContain('wire:name="shared-photo-item"');
 
@@ -518,7 +518,7 @@ test('shared gallery appends more photos below the existing masonry columns', fu
                 const wall = document.querySelector('[data-photo-masonry]');
 
                 return wall?.dataset.masonryReady === 'true'
-                    && wall.querySelectorAll(':scope > [data-photo-card]').length === 60;
+                    && wall.querySelectorAll(':scope > [data-photo-card]').length === 36;
             })()
         JS);
 
@@ -623,7 +623,7 @@ test('shared gallery appends more photos below the existing masonry columns', fu
             return $overlaps;
         });
 
-    expect($newTiles)->toHaveCount(5)
+    expect($newTiles)->toHaveCount(29)
         ->and($movedTiles)->toBeEmpty()
         ->and($overlaps)->toBeEmpty();
 })->group('browser');
@@ -641,7 +641,7 @@ test('shared gallery reveals the photo referenced by the viewer back link', func
 
     expect($component->allPhotos)->toHaveCount(65)
         ->and($component->allPhotos->contains($target))->toBeTrue()
-        ->and($component->get('allPhotoLimit'))->toBe(120);
+        ->and($component->get('allPhotoLimit'))->toBe(72);
 });
 
 test('going back from a shared photo beyond the first page scrolls to it', function () {

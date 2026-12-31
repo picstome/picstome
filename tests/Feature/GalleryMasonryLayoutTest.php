@@ -44,6 +44,12 @@ it('renders the public portfolio gallery as a masonry wall', function () {
         ->assertSee('columns-1 sm:columns-2 md:columns-3 lg:columns-4 2xl:columns-5', false);
 });
 
+it('passes the tab argument to the auto-load-more action', function () {
+    $html = Blade::render('<x-auto-load-more method="loadMore" :args="[\'people\']" :has-more="true" />');
+
+    expect(html_entity_decode($html))->toContain('$wire.loadMore(\'people\')');
+});
+
 it('reserves a stable scrollbar gutter for the masonry wall', function () {
     $gallery = Gallery::factory()->for($this->team)->create();
     Photo::factory()->count(12)->for($gallery)->create(['status' => 'processed']);

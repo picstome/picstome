@@ -31,7 +31,7 @@ final readonly class GalleryPhotoQuery
     public const DIRECTIONS = ['asc', 'desc'];
 
     /** Cards rendered per photo-wall page; "load more" adds another page. */
-    public const PAGE_SIZE = 60;
+    public const PAGE_SIZE = 36;
 
     private function __construct(
         public ?int $rating = null,
