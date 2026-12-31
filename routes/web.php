@@ -204,6 +204,7 @@ Route::middleware(['auth', 'verified', EnsureGalleryPeopleFeature::class, 'can:u
         ->name('galleries.faces.retry-failed')
         ->middleware('throttle:60,1');
     Route::get('/cluster-data', [GalleryFaceScanController::class, 'clusterData'])->name('galleries.faces.cluster-data');
+    Route::get('/photos/{photo}', [GalleryFaceScanController::class, 'photoFaces'])->name('galleries.faces.photo');
     Route::post('/clusters', [GalleryFaceScanController::class, 'clusters'])
         ->name('galleries.faces.clusters')
         ->middleware('throttle:60,1');

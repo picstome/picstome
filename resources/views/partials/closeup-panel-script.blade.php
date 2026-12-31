@@ -26,7 +26,7 @@
     browser, which shows up as blocky artifacts on a zoomed face.
 --}}
 if (! window.closeupPanelFactory) {
-    window.closeupPanelFactory = ({ previewUrl, originalUrl, imageUrl, fullUrl }) => {
+    window.closeupPanelFactory = ({ previewUrl, originalUrl, imageUrl, fullUrl, facesUrl = null }) => {
         const THUMB_MAX = 112
         const LANDMARK_MAX = 640
         const CROP_PADDING = 0.25
@@ -35,10 +35,9 @@ if (! window.closeupPanelFactory) {
         // 2048px photo is never downscaled before display.
         const CROP_MAX = 2048
 
-        // Every face is resampled so it is exactly this many pixels tall
-        // before measuring. Laplacian variance depends on resolution: the same
-        // photo scores differently at a 147px face and a 664px face, so a
-        // canonical height is the only way to compare photos fairly.
+        // Faces taller than this are downscaled to this height before
+        // measuring; smaller faces stay at native pixels (upscaling them
+        // would add smoothing and make sharp faces read as out of focus).
         const SAMPLE_FACE_HEIGHT = 200
 
         // Exposure is read on the inner part of the detected face box: the
@@ -55,18 +54,33 @@ if (! window.closeupPanelFactory) {
         const HIGHLIGHT_PERCENTILE = 0.98
         const HIGHLIGHT_FLOOR = 140
 
-        // Every sharpness measurement is taken at one canonical scale, so the
-        // numbers compare across photos. Upscaling is allowed on purpose.
+        // Eye bands wider than this are downscaled to this width; smaller
+        // bands stay at native pixels so heavy shots are not upscaled to mush.
         const EYE_BAND_WIDTH = 240
 
-        // Calibrated on the studio samples with the always-smooth resample
-        // below, eye band at 240 px wide. Measured values:
-        //   out of focus 0.16-0.20 (23, 22, 31), soft 0.23-0.31 (29, 30,
-        //   33592, 33593), sharp 0.44-0.57 (24, 2, 33647, 10, 16, 33594, 33595).
-        // The face-wide fallback uses its own range, measured the same way:
-        //   0.18 out of focus to 0.54 sharp.
-        const SHARPNESS_RANGE = [0.15, 0.57]
-        const FACE_SHARPNESS_RANGE = [0.17, 0.55]
+        // Tight horizontal margin keeps lashes/brows in and leaves temple
+        // hair or foreground strands out; vertical margin covers the brows.
+        const EYE_BAND_PAD_X = 0.12
+        const EYE_BAND_PAD_Y = 0.8
+
+        // Below this size the landmarks are too tiny to measure reliably, so
+        // the face-wide fallback is used instead.
+        const EYE_BAND_MIN_WIDTH = 20
+        const EYE_BAND_MIN_HEIGHT = 8
+
+        // Acutance = Laplacian RMS / Sobel RMS. It is dimensionless, so blur
+        // lowers it without the subject contrast or crop size changing the
+        // score. Measured on event faces and synthetic blur: out of focus is
+        // below ~0.50 (0), soft is 0.55-0.65 (2-4), sharp is 0.75+ (7-10).
+        const SHARPNESS_RANGE = [0.45, 0.9]
+        const FACE_SHARPNESS_RANGE = [0.52, 0.92]
+        const SHARPNESS_MIN_BLOCK_WIDTH = 8
+
+        // A sharp tiny face still has less usable detail than a larger
+        // portrait, so acutance is multiplied by the face's pixel detail:
+        // below 21 px tall earns 0, at 221 px it earns the full score.
+        const SHARPNESS_FACE_HEIGHT_FLOOR = 21
+        const SHARPNESS_FACE_HEIGHT_RANGE = 200
 
         // Shape of the panel column (320px wide by 560px tall). The crop is
         // shaped to this ratio so `object-fit: cover` fills the panel without
@@ -127,15 +141,9 @@ if (! window.closeupPanelFactory) {
          * Copy a region of the source into a canvas.
          *
          * `smooth` defaults to "smooth only when shrinking": growing an image
-         * with a smoothed draw is a lie about the detail, which is fine for a
-         * model input but never for something a photographer judges.
-         *
-         * Measurement crops pass `true` explicitly. That is the whole point:
-         * a blurred face whose eye band is *smaller* than the canonical sample
-         * used to be upscaled with nearest-neighbour, and that blockiness was
-         * measured as detail. A 86 px band scored *higher* than a 473 px one
-         * for exactly that reason. Always smoothing makes the resample cost the
-         * same for every photo, so only real detail moves the ratio.
+         * with a smoothed draw would invent detail. Sharpness measurement
+         * crops pass `true` explicitly for their downscale path, but never
+         * upscale: interpolating a small crop lowers its Laplacian ratio.
          */
         const canvasFrom = (source, sx, sy, sw, sh, width, height, smooth = null) => {
             const canvas = document.createElement('canvas')
@@ -148,6 +156,18 @@ if (! window.closeupPanelFactory) {
 
             return { canvas, context, width: canvas.width, height: canvas.height }
         }
+
+        const storedFaceToBox = (face, index) => ({
+            x: Math.max(0, Math.min(1, Number(face.x) || 0)),
+            y: Math.max(0, Math.min(1, Number(face.y) || 0)),
+            w: Math.max(0, Math.min(1, Number(face.w) || 0)),
+            h: Math.max(0, Math.min(1, Number(face.h) || 0)),
+            label: `Face ${index + 1}`,
+            faceId: face.id ?? null,
+            personId: face.personId ?? null,
+            personName: face.personName ?? null,
+            ignored: Boolean(face.ignored),
+        })
 
         const imagePixels = (image) => image.naturalWidth * image.naturalHeight
 
@@ -264,13 +284,13 @@ if (! window.closeupPanelFactory) {
         }
 
         /**
-         * Face region cropped at a FIXED canonical size and always resampled
-         * with smoothing, even when that means upscaling.
+         * Face region cropped at an up-to-fixed canonical size and smooth
+         * downscaled only when the source is larger than the target.
          *
-         * Measuring at native resolution made scores incomparable: a face that
-         * is 150 px tall in the frame outscored a 278 px one, so an
-         * out-of-focus shot read as sharp. Forcing every photo through the
-         * same scale removes the resolution bias entirely.
+         * Large faces are downscaled to the canonical size so a 150 px and a
+         * 278 px face can be compared. Smaller faces stay at native pixels:
+         * upscaling them adds interpolated smoothness and would score an
+         * in-focus face from a wide shot as completely out of focus.
          *
          * `inset` 0.12 keeps only skin: the padded box includes hair and
          * background, which dominate the histogram.
@@ -284,21 +304,23 @@ if (! window.closeupPanelFactory) {
             const srcH = source.naturalHeight
             const pxW = w * srcW
             const pxH = h * srcH
-            // No Math.min(1, ...): upscaling is allowed on purpose (always
-            // smooth), so every measurement shares exactly one scale.
-            const scale = target / (face.h * srcH)
+            // Downscale to the canonical size, but never upscale: smoothing a
+            // face smaller than the target would invent pixels and lower the
+            // Laplacian ratio of an actually sharp face.
+            const sourceHeight = Math.max(1, face.h * srcH)
+            const scale = Math.min(target, sourceHeight) / sourceHeight
 
             return canvasFrom(source, x * srcW, y * srcH, pxW, pxH, pxW * scale, pxH * scale, true)
         }
 
         /**
          * Eye band: both eyes plus the brows, cropped from landmarks and
-         * resampled to a fixed width.
+         * resampled to a fixed maximum width (never upscaled).
          *
          * Photographers focus on the eyes, so judging sharpness there separates
-         * good from bad far better than the whole face: on the studio samples
-         * blurry shots landed 0.13-0.17 and sharp ones 0.29-0.45, roughly twice
-         * the dynamic range of a face-wide score.
+         * good from bad far better than the whole face. The horizontal margin
+         * is intentionally slim: a wide strip picks up sharp temple hair or a
+         * foreground strand and can make a blurred face score as sharp.
          */
         const eyeBand = (source, points, target = EYE_BAND_WIDTH) => {
             if (!points || points.length === 0) {
@@ -315,9 +337,8 @@ if (! window.closeupPanelFactory) {
             const minY = Math.min(...ys)
             const maxY = Math.max(...ys)
 
-            // Margin so lashes and brows are included, not only the lids.
-            const padX = (maxX - minX) * 0.35
-            const padY = (maxY - minY) * 0.9
+            const padX = (maxX - minX) * EYE_BAND_PAD_X
+            const padY = (maxY - minY) * EYE_BAND_PAD_Y
             const x = Math.max(0, minX - padX)
             const y = Math.max(0, minY - padY)
             const w = Math.min(1 - x, (maxX - minX) + 2 * padX)
@@ -327,56 +348,119 @@ if (! window.closeupPanelFactory) {
             const srcH = source.naturalHeight
             const pxW = w * srcW
             const pxH = h * srcH
+            // Never upscale a small eye band to the canonical width; doing so
+            // smooths it and makes sharp faces from wide shots score near zero.
+            const targetWidth = Math.max(1, Math.min(target, pxW))
 
-            return canvasFrom(source, x * srcW, y * srcH, pxW, pxH, target, target * (pxH / pxW), true)
+            return canvasFrom(source, x * srcW, y * srcH, pxW, pxH, targetWidth, targetWidth * (pxH / pxW), true)
         }
 
+        const medianOf = (values) => {
+            const middle = Math.floor(values.length / 2)
+
+            return values.length % 2 === 1
+                ? values[middle]
+                : (values[middle - 1] + values[middle]) / 2
+        }
+
+        const faceResolutionFactor = (faceHeightPx) => Math.min(
+            1,
+            Math.max(0, (faceHeightPx - SHARPNESS_FACE_HEIGHT_FLOOR) / SHARPNESS_FACE_HEIGHT_RANGE),
+        )
+
         /**
-         * High-frequency energy relative to the local contrast.
-         *
-         * Raw Laplacian variance is not comparable across photos: it scales
-         * with resolution and with subject contrast. Dividing by the grayscale
-         * standard deviation cancels the contrast part; measuring at one
-         * canonical size cancels the resolution part.
+         * Acutance of one rectangular block: Laplacian RMS divided by Sobel
+         * RMS. Blur reduces edge slope (and derivative) but the ratio falls
+         * reliably, while multiplying the image contrast cancels out between
+         * numerator and denominator.
          */
-        const sharpness = (context, w, h, [floor, ceiling] = SHARPNESS_RANGE) => {
-            const { data } = context.getImageData(0, 0, w, h)
-            const pixels = w * h
-            const gray = new Float32Array(pixels)
-            let sum = 0
-
-            for (let i = 0; i < pixels; i++) {
-                gray[i] = data[i * 4] * 0.299 + data[i * 4 + 1] * 0.587 + data[i * 4 + 2] * 0.114
-                sum += gray[i]
+        const blockAcutance = (gray, width, height, left, top, blockWidth, blockHeight) => {
+            if (blockWidth < 5 || blockHeight < 5) {
+                return null
             }
 
-            const mean = sum / pixels
-            let varianceGray = 0
+            let lapSum = 0
+            let sobSum = 0
+            let count = 0
 
-            for (let i = 0; i < pixels; i++) {
-                varianceGray += (gray[i] - mean) ** 2
-            }
+            for (let y = 1; y < blockHeight - 1; y++) {
+                for (let x = 1; x < blockWidth - 1; x++) {
+                    const i = ((top + y) * width) + left + x
+                    const lap = 4 * gray[i] - gray[i - 1] - gray[i + 1] - gray[i - width] - gray[i + width]
+                    const gx = (gray[i - width + 1] + 2 * gray[i + 1] + gray[i + width + 1])
+                        - (gray[i - width - 1] + 2 * gray[i - 1] + gray[i + width - 1])
+                    const gy = (gray[i + width - 1] + 2 * gray[i + width] + gray[i + width + 1])
+                        - (gray[i - width - 1] + 2 * gray[i - width] + gray[i - width + 1])
 
-            const contrast = Math.sqrt(varianceGray / pixels)
-
-            const laplacian = []
-            for (let y = 1; y < h - 1; y++) {
-                for (let x = 1; x < w - 1; x++) {
-                    const i = y * w + x
-                    laplacian.push(4 * gray[i] - gray[i - 1] - gray[i + 1] - gray[i - w] - gray[i + w])
+                    lapSum += lap * lap
+                    sobSum += (gx * gx + gy * gy) / 16
+                    count++
                 }
             }
 
-            const lapMean = laplacian.reduce((total, value) => total + value, 0) / laplacian.length
-            let varianceLap = 0
-
-            for (let i = 0; i < laplacian.length; i++) {
-                varianceLap += (laplacian[i] - lapMean) ** 2
+            if (count === 0) {
+                return null
             }
 
-            const ratio = contrast > 1 ? Math.sqrt(varianceLap / laplacian.length) / contrast : 0
+            const lapRms = Math.sqrt(lapSum / count)
+            const sobRms = Math.sqrt(sobSum / count)
 
-            const score = Math.min(10, Math.max(0, ((ratio - floor) / (ceiling - floor)) * 10))
+            return sobRms > 0.5 ? lapRms / sobRms : null
+        }
+
+        /**
+         * Robust sharpness: compare acutance across a few face/eye blocks and
+         * take the median, dropping one extreme high block. A single sharp
+         * foreground strand crossing the band is ignored, while a uniformly
+         * blurred face stays low across every block.
+         */
+        const sharpness = (context, w, h, [floor, ceiling] = SHARPNESS_RANGE, resolution = 1) => {
+            const { data } = context.getImageData(0, 0, w, h)
+            const pixels = w * h
+            const gray = new Float32Array(pixels)
+
+            for (let i = 0; i < pixels; i++) {
+                gray[i] = data[i * 4] * 0.299 + data[i * 4 + 1] * 0.587 + data[i * 4 + 2] * 0.114
+            }
+
+            let ratio = null
+
+            if (w >= 30 && h >= 12) {
+                const columns = Math.max(2, Math.min(6, Math.round(w / 16)))
+                const values = []
+
+                for (let column = 0; column < columns; column++) {
+                    const left = Math.round((column * w) / columns)
+                    const right = Math.round(((column + 1) * w) / columns)
+
+                    if (right - left < SHARPNESS_MIN_BLOCK_WIDTH) {
+                        continue
+                    }
+
+                    const value = blockAcutance(gray, w, h, left, 0, right - left, h)
+
+                    if (value !== null) {
+                        values.push(value)
+                    }
+                }
+
+                if (values.length >= 2) {
+                    values.sort((a, b) => a - b)
+                    ratio = medianOf(values)
+
+                    if (values.length >= 3 && values[values.length - 1] > ratio * 1.5) {
+                        values.pop()
+                        ratio = medianOf(values)
+                    }
+                }
+            }
+
+            if (ratio === null) {
+                ratio = blockAcutance(gray, w, h, 0, 0, w, h) ?? 0
+            }
+
+            const baseScore = Math.min(10, Math.max(0, ((ratio - floor) / (ceiling - floor)) * 10))
+            const score = Math.min(10, baseScore * resolution)
 
             return { score: Math.round(score * 10) / 10, ratio: Math.round(ratio * 1000) / 1000 }
         }
@@ -548,6 +632,8 @@ if (! window.closeupPanelFactory) {
             originalUrl,
             imageUrl,
             fullUrl,
+            facesUrl,
+            peopleFaces: null,
             open: false,
             state: 'idle',
             error: null,
@@ -636,11 +722,21 @@ if (! window.closeupPanelFactory) {
                 this.loadingOriginal = false
 
                 try {
+                    // Start the tiny stored-faces request while the preview
+                    // image loads, and only hit the API when Closeup is used.
+                    const storedFacesPromise = this.loadStoredFaces()
                     const preview = await loadImage(this.previewSource)
 
                     this.state = 'detecting'
 
-                    const faces = await this.findFaces(preview)
+                    // Reuse the stored People scan when it is current: skipping
+                    // YuNet saves the detector model download and inference.
+                    // Only fall back to live detection when this photo has no
+                    // current stored faces.
+                    const storedFaces = await storedFacesPromise
+                    const faces = storedFaces.length > 0
+                        ? storedFaces.map(storedFaceToBox)
+                        : await this.findFaces(preview)
 
                     if (faces.length === 0) {
                         this.faces = []
@@ -672,7 +768,9 @@ if (! window.closeupPanelFactory) {
 
                             await this.applyResult(
                                 zoom,
-                                this.faces.map(({ x, y, w, h, label }) => ({ x, y, w, h, label })),
+                                this.faces.map(({ x, y, w, h, label, faceId, personId, personName, ignored }) => ({
+                                    x, y, w, h, label, faceId, personId, personName, ignored,
+                                })),
                                 'original',
                                 original,
                             )
@@ -862,12 +960,17 @@ if (! window.closeupPanelFactory) {
                 }
 
                 // Sharpness: prefer the eye band (photographers focus there and
-                // it has twice the dynamic range), fall back to the face.
+                // it has twice the dynamic range), fall back to the face when
+                // landmarks are missing or the band is too small to measure.
                 const band = points ? eyeBand(source, points) : null
+                const usableBand = band
+                    && band.width >= EYE_BAND_MIN_WIDTH
+                    && band.height >= EYE_BAND_MIN_HEIGHT
+                const resolution = faceResolutionFactor(face.h * source.naturalHeight)
 
-                const sharp = band
-                    ? { ...sharpness(band.context, band.width, band.height, SHARPNESS_RANGE), zone: 'eyes' }
-                    : { ...sharpness(core.context, core.width, core.height, FACE_SHARPNESS_RANGE), zone: 'face' }
+                const sharp = usableBand
+                    ? { ...sharpness(band.context, band.width, band.height, SHARPNESS_RANGE, resolution), zone: 'eyes' }
+                    : { ...sharpness(core.context, core.width, core.height, FACE_SHARPNESS_RANGE, resolution), zone: 'face' }
 
                 return { sharp, exposure: light, eyes, signs, overall: overall(sharp, light, eyes) }
             },
@@ -875,6 +978,68 @@ if (! window.closeupPanelFactory) {
             retry() {
                 this.state = 'idle'
                 this.detect()
+            },
+
+            async loadStoredFaces() {
+                if (Array.isArray(this.peopleFaces)) {
+                    return this.peopleFaces
+                }
+
+                if (! this.facesUrl) {
+                    this.peopleFaces = []
+                    return this.peopleFaces
+                }
+
+                try {
+                    const response = await fetch(this.facesUrl, {
+                        headers: {
+                            Accept: 'application/json',
+                            'X-Requested-With': 'XMLHttpRequest',
+                        },
+                        credentials: 'same-origin',
+                    })
+
+                    if (! response.ok) {
+                        throw new Error(`faces-load-failed:${response.status}`)
+                    }
+
+                    const payload = await response.json()
+                    this.peopleFaces = Array.isArray(payload.faces) ? payload.faces : []
+                } catch (exception) {
+                    this.peopleFaces = []
+                }
+
+                return this.peopleFaces
+            },
+
+            handlePeopleUpdated(event) {
+                this.applyPeopleUpdate(event?.detail?.faces ?? event?.faces ?? [])
+            },
+
+            applyPeopleUpdate(updatedFaces = []) {
+                const next = Array.isArray(updatedFaces) ? updatedFaces : []
+                this.peopleFaces = next
+
+                if (this.faces.length === 0) {
+                    return
+                }
+
+                const storedById = new Map(next.map((face) => [Number(face.id), face]))
+
+                this.faces = this.faces.map((face) => {
+                    if (face.faceId == null) {
+                        return face
+                    }
+
+                    const stored = storedById.get(Number(face.faceId))
+
+                    return {
+                        ...face,
+                        personId: stored?.personId ?? null,
+                        personName: stored?.personName ?? null,
+                        ignored: stored ? Boolean(stored.ignored) : true,
+                    }
+                })
             },
 
             select(index) {
@@ -923,6 +1088,10 @@ if (! window.closeupPanelFactory) {
                 }
 
                 return 'reject'
+            },
+
+            get hasPeopleData() {
+                return Array.isArray(this.peopleFaces) && this.peopleFaces.length > 0
             },
 
             /** Detection source: the preview already used by the viewer. */

@@ -152,6 +152,51 @@ test('owner gallery loads the next batch automatically near the bottom', functio
     expect($loaded)->toBe(1);
 })->group('browser');
 
+test('scrolling up while the next photo batch loads is not undone', function () {
+    $gallery = Gallery::factory()->for($this->team)->create();
+    Photo::factory()->count(65)->for($gallery)->create(['status' => 'processed']);
+
+    $this->actingAs($this->user);
+
+    $page = visit('/galleries/'.$gallery->id);
+    waitForAlpine($page, '[role=tablist] button');
+
+    $ready = waitForBrowserValue($page, <<<'JS'
+        return document.querySelectorAll('[data-photo-card]').length === 60
+            && document.querySelector('[data-auto-load-more]') ? 1 : null;
+    JS, 15000);
+
+    expect($ready)->toBe(1);
+
+    $result = $page->script(<<<'JS'
+        (() => {
+            const loader = document.querySelector('[data-auto-load-more]');
+            const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+            const scrollPosition = Math.min(maxScroll, 600);
+            window.scrollTo(0, scrollPosition);
+
+            window.Alpine.$data(loader).load();
+
+            // Scroll partway back up while the request is still in flight.
+            const target = Math.max(0, scrollPosition - 200);
+            window.scrollTo(0, target);
+
+            return { scrollPosition, target };
+        })()
+    JS);
+
+    waitForPhotoCardCount($page, 65);
+    $page->wait(0.5);
+
+    $finalScroll = $page->script('window.scrollY');
+
+    expect($result['scrollPosition'])->toBeGreaterThan(250)
+        ->and($finalScroll)->toBeLessThanOrEqual($result['target'] + 5)
+        ->and($finalScroll)->toBeGreaterThanOrEqual($result['target'] - 5);
+
+    $page->assertNoJavaScriptErrors();
+})->group('browser');
+
 test('owner can switch between photos and download tabs', function () {
     $gallery = Gallery::factory()->for($this->team)->create();
     Photo::factory()->for($gallery)->create(['status' => 'processed']);
@@ -804,6 +849,7 @@ test('face analysis assets stay lazy and uploads are blocked while a scan is unf
         return {
             facesLoaded: Boolean(window.PicstomeFaces),
             loader: typeof window.loadPicstomeFaces,
+            scanImageSize: window.PicstomeFacesConfig.scanImageSize ?? null,
             mountChildren: document.querySelector('#face-scan-mount')?.children.length ?? -1,
             dock: document.querySelectorAll('[data-test="face-scan-dock"]').length,
             strip: document.querySelectorAll('[data-people-strip]').length,
@@ -812,6 +858,7 @@ test('face analysis assets stay lazy and uploads are blocked while a scan is unf
 
     expect($initial['facesLoaded'])->toBeFalse()
         ->and($initial['loader'])->toBe('function')
+        ->and($initial['scanImageSize'])->toBe(1600)
         ->and($initial['mountChildren'])->toBe(0)
         ->and($initial['dock'])->toBe(0)
         ->and($initial['strip'])->toBe(0);
@@ -990,6 +1037,49 @@ test('the owner multi-selects faces in the People tab and filters the photo grid
         ->and($cleared['url'])->not->toContain('people[');
 
     $page->assertNoJavascriptErrors();
+})->group('browser');
+
+test('switching from a People photo anchor to Photos clears the stale target', function () {
+    $gallery = Gallery::factory()->for($this->team)->create();
+    $photo = Photo::factory()->for($gallery)->create(['name' => 'ana.jpg', 'status' => 'processed']);
+    $ana = GalleryPerson::factory()->for($gallery)->create(['name' => 'Ana']);
+    PhotoFace::factory()->for($photo)->create(['gallery_id' => $gallery->id, 'person_id' => $ana->id]);
+
+    $this->actingAs($this->user);
+
+    $page = visit('/galleries/'.$gallery->id.'?activeTab=people&photo='.$photo->id);
+
+    $ready = waitForBrowserValue($page, <<<JS
+        return document.querySelector('#people-{$photo->id}')
+            && decodeURIComponent(window.location.search).includes('photo={$photo->id}') ? 1 : null;
+    JS, 10000);
+
+    expect($ready)->toBe(1);
+
+    $page->script("window.location.hash = '#people-{$photo->id}'");
+
+    $anchored = waitForBrowserValue($page, <<<JS
+        return window.location.hash === '#people-{$photo->id}' ? 1 : null;
+    JS, 10000);
+
+    expect($anchored)->toBe(1);
+
+    $page->click('[role=tablist] button[aria-label="Photos"]');
+
+    $cleaned = waitForBrowserValue($page, <<<'JS'
+        const url = new URL(window.location.href);
+
+        return url.searchParams.get('activeTab') === 'all'
+            && ! url.searchParams.has('photo')
+            && url.hash === ''
+            ? { search: decodeURIComponent(url.search), hash: url.hash }
+            : null;
+    JS, 15000);
+
+    expect($cleaned['search'])->toContain('activeTab=all')
+        ->and($cleaned['hash'])->toBe('');
+
+    $page->assertNoJavaScriptErrors();
 })->group('browser');
 
 test('the owner pages inside a multi-person selection and returns to the same People filter', function () {

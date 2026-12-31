@@ -6,6 +6,7 @@ use App\Http\Requests\ClaimGalleryFacesRequest;
 use App\Http\Requests\StoreGalleryFaceClustersRequest;
 use App\Http\Requests\StoreGalleryFaceResultsRequest;
 use App\Models\Gallery;
+use App\Models\Photo;
 use App\Services\GalleryFaceScanService;
 use App\Services\GalleryPeopleService;
 use Illuminate\Http\JsonResponse;
@@ -23,6 +24,18 @@ class GalleryFaceScanController extends Controller
     {
         return response()->json([
             'state' => $faces->state($gallery),
+        ]);
+    }
+
+    public function photoFaces(
+        Gallery $gallery,
+        Photo $photo,
+        GalleryFaceScanService $faces,
+    ): JsonResponse {
+        abort_unless((int) $photo->gallery_id === (int) $gallery->id, 404);
+
+        return response()->json([
+            'faces' => $faces->storedFacesForPhoto($photo),
         ]);
     }
 

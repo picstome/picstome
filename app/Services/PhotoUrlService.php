@@ -88,11 +88,23 @@ class PhotoUrlService
 
     public function largeThumbnail(): string
     {
+        return $this->resizedImage((int) config('picstome.photo_resize', 2048));
+    }
+
+    /**
+     * Image used by the browser face scanner: large enough to align and embed
+     * small faces, smaller than the viewer preview to save download/decode.
+     */
+    public function scanImage(): string
+    {
+        return $this->resizedImage((int) config('faces.scan_image_size', 1600));
+    }
+
+    protected function resizedImage(int $size): string
+    {
         if (! $this->isImage()) {
             return '';
         }
-
-        $size = config('picstome.photo_resize', 2048);
 
         return $this->cdn([
             'h' => $size,

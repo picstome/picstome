@@ -1,19 +1,25 @@
 <?php
 
+use App\Models\Gallery;
 use App\Models\Photo;
 use App\Models\PhotoComment;
+use App\Services\GalleryFaceScanService;
 use App\Services\GalleryPhotoQuery;
+use App\Traits\Gallery\ManagesPersonEditor;
 use App\Traits\InteractsWithTallStackModals;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Url;
 use Livewire\Component;
+use TallStackUi\Traits\Interactions;
 
 new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
 {
+    use Interactions;
     use \App\Traits\Concerns\ManagesPhotoViewer;
     use InteractsWithTallStackModals;
+    use ManagesPersonEditor;
 
     public Photo $photo;
 
@@ -76,16 +82,6 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
 
     public bool $adjustingCover = false;
 
-    /**
-     * Paging through the filtered People tab is only available while the
-     * admin-only Gallery People feature is enabled for this photographer.
-     */
-    #[Computed]
-    public function canUsePeopleFeature(): bool
-    {
-        return (bool) Auth::user()?->canSeePeopleFeature();
-    }
-
     public function mount(Photo $photo)
     {
         $this->photo = $photo;
@@ -103,6 +99,38 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
         $this->previous = $this->photo->neighborIn($ids, -1);
 
         $this->focusRequestedComment();
+    }
+
+    /**
+     * Lazy endpoint the Closeup panel calls only when opened, so a normal
+     * photo view does not query faces unless the photographer uses Closeup.
+     */
+    #[Computed]
+    public function closeupFacesUrl(): ?string
+    {
+        if (! $this->canUsePeopleFeature || ! $this->photo->isImage()) {
+            return null;
+        }
+
+        return route('galleries.faces.photo', [
+            'gallery' => $this->photo->gallery,
+            'photo' => $this->photo,
+        ]);
+    }
+
+    protected function personGallery(): Gallery
+    {
+        return $this->photo->gallery;
+    }
+
+    protected function afterPersonEditorMutation(string $action, array $context = []): void
+    {
+        $this->forgetPersonEditorComputed();
+        unset($this->currentIds, $this->photoPosition);
+        $this->dispatch(
+            'closeup-people-updated',
+            faces: app(GalleryFaceScanService::class)->storedFacesForPhoto($this->photo),
+        );
     }
 
     #[Computed]
@@ -1083,6 +1111,7 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
             :image-url="$photo->large_thumbnail_url"
             :full-url="$photo->url"
             :original-url="$photo->original_url"
+            :faces-url="$this->closeupFacesUrl"
         />
 
         {{-- Bottom dock: one icon-only button per action, grouped by meaning.
@@ -1315,6 +1344,10 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
     />
 
     <x-cover-focus-overlay :gallery="$photo->gallery" :photo="$photo" :adjusting="$adjustingCover" />
+
+    @if ($this->canUsePeopleFeature)
+        @include('pages.galleries.partials.modals.person', ['gallery' => $photo->gallery])
+    @endif
 </div>
 
 @script
