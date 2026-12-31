@@ -815,6 +815,14 @@ new #[Layout('layouts.guest', ['fullScreen' => true])] class extends Component
 
         </div>
 
+        @php
+            $hasNavigation = (bool) ($previous || $next);
+            $hasSharedActions = $photo->gallery->is_share_selectable || $photo->gallery->are_comments_enabled;
+            $showsVersions = $photo->gallery->is_share_versions_visible;
+            $showsDownload = $photo->gallery->is_share_downloadable;
+            $hasDownloadActions = $showsVersions || $showsDownload;
+        @endphp
+
         {{-- Bottom dock: the same icon-only controls as the owner viewer,
              minus everything the client is not allowed to do. --}}
         <x-photo-dock
@@ -845,7 +853,9 @@ new #[Layout('layouts.guest', ['fullScreen' => true])] class extends Component
                 />
             @endif
 
-            <x-dock-divider />
+            @if ($hasNavigation && ($hasSharedActions || $hasDownloadActions))
+                <x-dock-divider />
+            @endif
 
             @if ($this->photo->gallery->is_share_selectable)
                 <x-dock-button
@@ -884,12 +894,7 @@ new #[Layout('layouts.guest', ['fullScreen' => true])] class extends Component
                 <x-photo-annotations-toggle />
             @endif
 
-            @php
-                $showsVersions = $photo->gallery->is_share_versions_visible;
-                $showsDownload = $this->photo->gallery->is_share_downloadable;
-            @endphp
-
-            @if ($showsVersions || $showsDownload)
+            @if ($hasSharedActions && $hasDownloadActions)
                 <x-dock-divider />
             @endif
 
