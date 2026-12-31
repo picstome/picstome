@@ -1159,7 +1159,9 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
                 />
             @endif
 
-            <x-dock-divider />
+            @if ($previous || $next)
+                <x-dock-divider />
+            @endif
 
             <x-dock-button
                 icon="heart"

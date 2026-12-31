@@ -69,6 +69,17 @@ test('the back button names the gallery destination', function () {
         ->assertSee('Back to gallery Boda Ana');
 });
 
+test('the owner viewer does not start the dock with a divider when there is no navigation', function () {
+    $gallery = Gallery::factory()->for($this->team)->create();
+    $photo = Photo::factory()->for($gallery)->create();
+
+    $html = Livewire::actingAs($this->user)
+        ->test('pages::galleries.photos.show', ['photo' => $photo])
+        ->html();
+
+    expect(substr_count($html, 'data-dock-divider'))->toBe(2);
+});
+
 test('the viewer shows the position of the photo in the current set', function () {
     $gallery = Gallery::factory()->for($this->team)->create();
     Photo::factory()->for($gallery)->create(['name' => 'a.jpg']);

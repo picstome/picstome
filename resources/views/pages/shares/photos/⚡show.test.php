@@ -36,6 +36,34 @@ test('photo can be viewed when the gallery is shared', function () {
         ->assertStatus(200);
 });
 
+test('shared viewer renders one divider between navigation and download when no other actions exist', function () {
+    $gallery = Gallery::factory()->shared()->unselectable()->downloadable()->create([
+        'are_comments_enabled' => false,
+        'are_annotations_enabled' => false,
+        'is_share_versions_visible' => false,
+    ]);
+    $photos = Photo::factory()->count(3)->for($gallery)->sequence(fn ($sequence) => [
+        'name' => chr(97 + $sequence->index).'.jpg',
+    ])->create();
+
+    $html = Livewire::test('pages::shares.photos.show', ['gallery' => $gallery, 'photo' => $photos[1]])->html();
+
+    expect(substr_count($html, 'data-dock-divider'))->toBe(1);
+});
+
+test('shared viewer does not render dock dividers for a single photo with only download', function () {
+    $gallery = Gallery::factory()->shared()->unselectable()->downloadable()->create([
+        'are_comments_enabled' => false,
+        'are_annotations_enabled' => false,
+        'is_share_versions_visible' => false,
+    ]);
+    $photo = Photo::factory()->for($gallery)->create();
+
+    $html = Livewire::test('pages::shares.photos.show', ['gallery' => $gallery, 'photo' => $photo])->html();
+
+    expect(substr_count($html, 'data-dock-divider'))->toBe(0);
+});
+
 test('the back link points to the shared photo position in the gallery', function () {
     $gallery = Gallery::factory()->shared()->create(['ulid' => '0123ABC']);
     $photo = Photo::factory()->for($gallery)->create();
