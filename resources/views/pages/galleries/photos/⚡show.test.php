@@ -1010,7 +1010,7 @@ test('the viewer requests the full zoom image only after the visitor zooms', fun
     JS);
 
     expect($before['fullSrc'])->toBeNull()
-        ->and($before['placeholder'])->toContain('width=500');
+        ->and($before['placeholder'])->toContain($photo->small_thumbnail_url);
 
     $page->script("document.querySelector('#photo img:not([data-full-image])').click()");
 
