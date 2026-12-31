@@ -43,8 +43,8 @@ test('owner gallery renders a bounded page and loads more photos on demand', fun
 
     $component = Livewire::actingAs($this->user)->test('pages::galleries.show', ['gallery' => $gallery]);
 
-    expect($component->allPhotos)->toHaveCount(60)
-        ->and(substr_count($component->html(), 'data-photo-id='))->toBe(60)
+    expect($component->allPhotos)->toHaveCount(36)
+        ->and(substr_count($component->html(), 'data-photo-id='))->toBe(36)
         ->and($component->html())->toContain('x-on:scroll.window.throttle.150ms')
         ->and($component->html())->not->toContain('wire:name="photo-item"');
 
@@ -67,7 +67,7 @@ test('owner gallery reveals the photo referenced by the viewer back link', funct
 
     expect($component->allPhotos)->toHaveCount(65)
         ->and($component->allPhotos->contains($target))->toBeTrue()
-        ->and($component->get('allPhotoLimit'))->toBe(120);
+        ->and($component->get('allPhotoLimit'))->toBe(72);
 });
 
 test('owner gallery reveals a favorited photo referenced by the viewer back link', function () {
@@ -86,7 +86,7 @@ test('owner gallery reveals a favorited photo referenced by the viewer back link
         ->and($component->get('favoritesOnly'))->toBeTrue()
         ->and($component->allPhotos)->toHaveCount(65)
         ->and($component->allPhotos->contains($target))->toBeTrue()
-        ->and($component->get('allPhotoLimit'))->toBe(120);
+        ->and($component->get('allPhotoLimit'))->toBe(72);
 });
 
 test('going back from a photo beyond the first page scrolls to it', function () {
@@ -138,7 +138,7 @@ test('owner gallery loads the next batch automatically near the bottom', functio
     $page->assertNoJavaScriptErrors();
 
     $initial = waitForBrowserValue($page, <<<'JS'
-        return document.querySelectorAll('[data-photo-card]').length === 60 ? 1 : null;
+        return document.querySelectorAll('[data-photo-card]').length === 36 ? 1 : null;
     JS, 15000);
 
     expect($initial)->toBe(1);
@@ -152,6 +152,39 @@ test('owner gallery loads the next batch automatically near the bottom', functio
     expect($loaded)->toBe(1);
 })->group('browser');
 
+test('owner gallery loads the next batch inside the People tab', function () {
+    $gallery = Gallery::factory()->for($this->team)->create();
+    Photo::factory()->count(40)->for($gallery)->create(['status' => 'processed']);
+
+    $this->actingAs($this->user);
+
+    $page = visit('/galleries/'.$gallery->id.'?activeTab=people');
+    waitForAlpine($page, '[data-people-tab]');
+
+    $initial = waitForBrowserValue($page, <<<'JS'
+        const panel = Array.from(document.querySelectorAll('[data-gallery-panel]'))
+            .find((element) => getComputedStyle(element).display !== 'none');
+
+        return panel?.querySelectorAll('[data-photo-card]').length === 36 ? 1 : null;
+    JS, 15000);
+
+    expect($initial)->toBe(1);
+
+    $page->script('window.scrollTo(0, document.body.scrollHeight)');
+
+    $loaded = waitForBrowserValue($page, <<<'JS'
+        const panel = Array.from(document.querySelectorAll('[data-gallery-panel]'))
+            .find((element) => getComputedStyle(element).display !== 'none');
+        const count = panel?.querySelectorAll('[data-photo-card]').length ?? 0;
+
+        return count === 40 ? 1 : null;
+    JS, 20000);
+
+    expect($loaded)->toBe(1);
+
+    $page->assertNoJavaScriptErrors();
+})->group('browser');
+
 test('scrolling up while the next photo batch loads is not undone', function () {
     $gallery = Gallery::factory()->for($this->team)->create();
     Photo::factory()->count(65)->for($gallery)->create(['status' => 'processed']);
@@ -162,7 +195,7 @@ test('scrolling up while the next photo batch loads is not undone', function () 
     waitForAlpine($page, '[role=tablist] button');
 
     $ready = waitForBrowserValue($page, <<<'JS'
-        return document.querySelectorAll('[data-photo-card]').length === 60
+        return document.querySelectorAll('[data-photo-card]').length === 36
             && document.querySelector('[data-auto-load-more]') ? 1 : null;
     JS, 15000);
 

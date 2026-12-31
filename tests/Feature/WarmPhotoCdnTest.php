@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
 
-it('warms the grid variants and marks the photo processed', function () {
+it('warms every display variant and marks the photo processed', function () {
     Storage::fake('s3');
     config([
         'picstome.photo_cdn_domain' => 'bunny',
@@ -32,7 +32,12 @@ it('warms the grid variants and marks the photo processed', function () {
 
     expect($photo->fresh()->status)->toBe(Photo::STATUS_PROCESSED);
 
-    Http::assertSent(fn ($request) => str_contains($request->url(), 'photo.jpg.thumb.webp'));
+    $requested = collect(Http::recorded())->map(fn ($pair) => $pair[0]->url())->unique();
+
+    expect($requested)->toHaveCount(3)
+        ->and($requested->contains(fn (string $url) => str_contains($url, 'photo.jpg.thumb.webp')))->toBeTrue()
+        ->and($requested->contains(fn (string $url) => str_contains($url, 'width=1000') && str_contains($url, 'quality=82')))->toBeTrue()
+        ->and($requested->contains(fn (string $url) => str_contains($url, 'width=2048') && str_contains($url, 'quality=82')))->toBeTrue();
 });
 
 it('publishes the photo anyway when warming keeps failing', function () {
@@ -89,7 +94,7 @@ it('keeps warming the remaining variants when one of them returns a 500', functi
     // Both variants were attempted even though only one succeeded.
     $requested = collect(Http::recorded())->map(fn ($pair) => $pair[0]->url())->unique();
 
-    expect($requested)->toHaveCount(2)
+    expect($requested)->toHaveCount(3)
         ->and($requested->contains(fn (string $url) => str_contains($url, 'photo.jpg.thumb.webp')))->toBeTrue();
 });
 
@@ -113,7 +118,7 @@ it('does not retry a 4xx, only a 5xx', function () {
     (new WarmPhotoCdn($photo->id))->handle();
 
     // A missing object will not appear by asking again: one attempt per URL.
-    expect(collect(Http::recorded()))->toHaveCount(2)
+    expect(collect(Http::recorded()))->toHaveCount(3)
         ->and($photo->fresh()->status)->toBe(Photo::STATUS_PROCESSED);
 });
 
@@ -136,8 +141,8 @@ it('retries a 5xx before giving up', function () {
 
     (new WarmPhotoCdn($photo->id))->handle();
 
-    // Two variants, three attempts each.
-    expect(collect(Http::recorded()))->toHaveCount(6)
+    // Three unique variants, three attempts each.
+    expect(collect(Http::recorded()))->toHaveCount(9)
         ->and($photo->fresh()->status)->toBe(Photo::STATUS_PROCESSED);
 });
 
@@ -154,4 +159,73 @@ it('dispatches the warming job after processing when enabled', function () {
 
     expect($photo->fresh()->status)->toBe(Photo::STATUS_WARMING);
     Queue::assertPushed(WarmPhotoCdn::class, fn ($job) => $job->photoId === $photo->id);
+});
+
+it('warms all variants of an already processed photo without changing its status', function () {
+    Storage::fake('s3');
+    config([
+        'picstome.photo_cdn_domain' => 'bunny',
+        'filesystems.disks.s3.url' => 'https://cdn.example.test/bucket',
+    ]);
+    Http::fake(['*' => Http::response('', 200)]);
+
+    $photo = Photo::factory()->for(Gallery::factory())->create([
+        'status' => Photo::STATUS_PROCESSED,
+        'path' => 'galleries/photo.jpg',
+        'thumb_path' => 'galleries/photo.jpg.thumb.webp',
+        'stored_size' => 100,
+    ]);
+
+    (new WarmPhotoCdn($photo->id))->handle();
+
+    expect($photo->fresh()->status)->toBe(Photo::STATUS_PROCESSED)
+        ->and(collect(Http::recorded())->map(fn ($pair) => $pair[0]->url())->unique())->toHaveCount(3);
+});
+
+it('warms the dedicated 4096 zoom variant when originals are kept', function () {
+    Storage::fake('s3');
+    config([
+        'picstome.photo_cdn_domain' => 'bunny',
+        'filesystems.disks.s3.url' => 'https://cdn.example.test/bucket',
+    ]);
+    Http::fake(['*' => Http::response('', 200)]);
+
+    $gallery = Gallery::factory()->create(['keep_original_size' => true]);
+    $photo = Photo::factory()->for($gallery)->create([
+        'status' => Photo::STATUS_WARMING,
+        'path' => 'galleries/photo.jpg',
+        'thumb_path' => 'galleries/photo.jpg.thumb.webp',
+        'stored_size' => 100,
+    ]);
+
+    (new WarmPhotoCdn($photo->id))->handle();
+
+    $requested = collect(Http::recorded())->map(fn ($pair) => $pair[0]->url())->unique();
+
+    expect($requested)->toHaveCount(4)
+        ->and($requested->contains(fn (string $url) => str_contains($url, 'width=4096') && str_contains($url, 'quality=82')))->toBeTrue();
+});
+
+it('queues processed image photos for cdn warming with an optional gallery filter', function () {
+    Queue::fake();
+
+    $gallery = Gallery::factory()->create();
+    $otherGallery = Gallery::factory()->create();
+    $photo = Photo::factory()->for($gallery)->create(['status' => Photo::STATUS_PROCESSED]);
+    $otherPhoto = Photo::factory()->for($otherGallery)->create(['status' => Photo::STATUS_PROCESSED]);
+    Photo::factory()->for($gallery)->create(['status' => Photo::STATUS_PENDING]);
+    Photo::factory()->for($gallery)->video()->create(['status' => Photo::STATUS_PROCESSED]);
+
+    $this->artisan('photos:warm-cdn', ['--dry-run' => true])
+        ->expectsOutput('2 photos would be queued for CDN warming. Dry run only.')
+        ->assertSuccessful();
+
+    Queue::assertNothingPushed();
+
+    $this->artisan('photos:warm-cdn', ['--gallery' => $gallery->id])
+        ->expectsOutput('Queued 1 photos for CDN warming.')
+        ->assertSuccessful();
+
+    Queue::assertPushed(WarmPhotoCdn::class, fn (WarmPhotoCdn $job) => $job->photoId === $photo->id);
+    Queue::assertNotPushed(WarmPhotoCdn::class, fn (WarmPhotoCdn $job) => $job->photoId === $otherPhoto->id);
 });

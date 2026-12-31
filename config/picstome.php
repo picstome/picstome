@@ -5,6 +5,14 @@ return [
     'photo_resize' => 2048,
 
     /**
+     * WebP quality for CDN-resized grid and viewer variants. Quality 82 is
+     * visually clean for photos while cutting payload roughly in half versus
+     * 93, which keeps the first image paint fast on Retina and mobile links.
+     */
+    'photo_thumb_quality' => 82,
+    'photo_preview_quality' => 82,
+
+    /**
      * Fake payments mode: skips Stripe completely so the payment flow can be
      * tested locally without a connected account. Never enabled in production.
      */

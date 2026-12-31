@@ -30,13 +30,31 @@ it('builds distinct thumbnail sizes and the original url for versions', function
     parse_str(parse_url($service->largeThumbnail(), PHP_URL_QUERY), $large);
     parse_str(parse_url($service->scanImage(), PHP_URL_QUERY), $scan);
 
-    expect($thumbnail['h'])->toBe((string) config('picstome.photo_thumb_resize', 1000));
+    expect($thumbnail['h'])->toBe((string) config('picstome.photo_thumb_resize', 1000))
+        ->and($thumbnail['q'])->toBe((string) config('picstome.photo_thumb_quality', 82));
     expect($small['h'])->toBe((string) config('picstome.photo_small_thumb_resize', 500));
-    expect($large['h'])->toBe((string) config('picstome.photo_resize', 2048));
+    expect($large['h'])->toBe((string) config('picstome.photo_resize', 2048))
+        ->and($large['q'])->toBe((string) config('picstome.photo_preview_quality', 82));
     expect($scan['h'])->toBe((string) config('faces.scan_image_size', 1600))
         ->and($scan['w'])->toBe((string) config('faces.scan_image_size', 1600))
         ->and($scan['output'])->toBe('webp');
     expect($service->original())->toBe(Storage::disk('s3')->url('galleries/version.jpg'));
+});
+
+it('uses the same warmed 2048 variant for the viewer and zoom when originals are not kept', function () {
+    Storage::fake('s3');
+    config([
+        'picstome.photo_cdn_domain' => 'bunny',
+        'filesystems.disks.s3.url' => 'https://cdn.example.test/bucket',
+    ]);
+
+    $photo = Photo::factory()->for(Gallery::factory())->create([
+        'disk' => 's3',
+        'path' => 'galleries/photo.jpg',
+    ]);
+
+    expect(PhotoUrlService::make($photo)->url())
+        ->toBe(PhotoUrlService::make($photo)->largeThumbnail());
 });
 
 it('builds the 1600 px scan image with bunny parameters', function () {

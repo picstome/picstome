@@ -345,14 +345,14 @@ new #[Layout('layouts.guest', ['fullScreen' => true])] class extends Component
         panStartY: 0,
         panStartTranslateX: 0,
         panStartTranslateY: 0,
-        initPhotoViewer() {
-            // Only images are preloaded with `new Image()`: handing an mp4 to
-            // the image cache would waste a request, and the player already
-            // fetches the video it needs.
-            if (this.photoUrl && @js($photo->isImage())) {
-                const image = new Image()
-                image.src = this.photoUrl
+        ensureFullImage() {
+            const image = document.querySelector('[x-ref=fullImage]')
+
+            if (this.zoomLocked || ! image || ! this.photoUrl || image.getAttribute('src')) {
+                return
             }
+
+            image.src = this.photoUrl
         },
         onTouchStart(event) {
             if (event.target.closest('button, a, input, textarea, select, [data-no-gesture]')) {
@@ -380,6 +380,7 @@ new #[Layout('layouts.guest', ['fullScreen' => true])] class extends Component
                     first.clientY - second.clientY,
                 ) || 1
                 this.pinchStartScale = this.scale
+                this.ensureFullImage()
                 this.zoom = true
 
                 return
@@ -389,6 +390,7 @@ new #[Layout('layouts.guest', ['fullScreen' => true])] class extends Component
                 const touch = event.touches[0]
 
                 if (this.scale > 1.01) {
+                    this.ensureFullImage()
                     this.zoom = true
                     this.panStartX = touch.clientX
                     this.panStartY = touch.clientY
@@ -418,6 +420,10 @@ new #[Layout('layouts.guest', ['fullScreen' => true])] class extends Component
                     Math.max(1, this.pinchStartScale * (distance / this.pinchStartDistance)),
                 )
                 this.zoom = this.scale > 1.01
+
+                if (this.zoom) {
+                    this.ensureFullImage()
+                }
 
                 if (this.scale <= 1.01) {
                     this.translateX = 0
@@ -504,6 +510,7 @@ new #[Layout('layouts.guest', ['fullScreen' => true])] class extends Component
                 return
             }
 
+            this.ensureFullImage()
             this.zoom = true
             this.scale = 2
         },
@@ -532,32 +539,18 @@ new #[Layout('layouts.guest', ['fullScreen' => true])] class extends Component
             )
         },
         preloadAdjacentImages() {
-            if (this.isMobile()) {
-                if (this.previousThumbnailUrl) {
-                    const img = new Image()
-                    img.src = this.previousThumbnailUrl
-                }
-                if (this.nextThumbnailUrl) {
-                    const img = new Image()
-                    img.src = this.nextThumbnailUrl
-                }
-            } else {
-                if (this.previousLargeThumbnailUrl) {
-                    const img = new Image()
-                    img.src = this.previousLargeThumbnailUrl
-                }
-                if (this.nextLargeThumbnailUrl) {
-                    const img = new Image()
-                    img.src = this.nextLargeThumbnailUrl
-                }
-            }
-            // Preload the full photo URL. Videos are excluded on purpose: the
-            // player fetches its own bytes, and an mp4 in the image cache is a
-            // wasted request.
-            if (this.photoUrl && @js($photo->isImage())) {
+            // Warm the neighbouring display-size images after the current photo
+            // has loaded. The full-resolution zoom image is intentionally not
+            // preloaded: it is fetched only when the visitor zooms.
+            const urls = this.isMobile()
+                ? [this.previousThumbnailUrl, this.nextThumbnailUrl]
+                : [this.previousLargeThumbnailUrl, this.nextLargeThumbnailUrl]
+
+            urls.filter(Boolean).forEach((url) => {
                 const img = new Image()
-                img.src = this.photoUrl
-            }
+                img.fetchPriority = 'low'
+                img.src = url
+            })
         },
         imgWidth: 0,
         imgHeight: 0,
@@ -634,7 +627,7 @@ new #[Layout('layouts.guest', ['fullScreen' => true])] class extends Component
             }
         },
     }"
-    x-init="initPhotoViewer(); updateDimensions()"
+    x-init="updateDimensions()"
     x-on:selection-limit-reached.window="$tsui.open.modal('selection-limit')"
     x-on:video-metadata.window="updateDimensions()"
     x-on:modal-close.document="if ($event.detail.name === 'add-comment') { $wire.cancelPendingPin(); $wire.cancelPendingTime() }"
@@ -659,17 +652,23 @@ new #[Layout('layouts.guest', ['fullScreen' => true])] class extends Component
     >
         <div class="relative flex w-full items-center justify-center overflow-hidden">
             @if ($photo->isImage())
+                <div
+                    aria-hidden="true"
+                    class="pointer-events-none absolute inset-0"
+                    style="background-image: url('{{ $photo->small_thumbnail_url }}'); background-size: contain; background-repeat: no-repeat; background-position: center;"
+                    data-photo-placeholder
+                ></div>
+
                 <img
                     wire:ignore
                     src="{{ $photo->thumbnail_url }}"
                     srcset="{{ $photo->thumbnail_url }} 1000w, {{ $photo->large_thumbnail_url }} 2040w"
                     sizes="(max-width: 640px) 100vw, 80vw"
-                    style="background-image: url('{{ $photo->small_thumbnail_url }}'); background-size: cover; background-repeat: no-repeat; background-position: center;"
+                    fetchpriority="high"
                     x-data="{ loaded: false, errored: false }"
                     x-init="
-                        if ($el.complete) {
+                        if ($el.complete && $el.naturalWidth > 0) {
                             loaded = true
-                            $el.style.backgroundImage = 'none'
                             updateDimensions()
                             preloadAdjacentImages()
                         }
@@ -678,18 +677,17 @@ new #[Layout('layouts.guest', ['fullScreen' => true])] class extends Component
                     x-ref="photoImg"
                     x-on:load="
                         loaded = true
-                        $el.style.backgroundImage = 'none'
                         updateDimensions()
                         preloadAdjacentImages()
                     "
                     x-on:error="errored = true"
                     @click="if (!isMobile()) toggleZoom()"
                     @contextmenu.prevent
-                    :class="loaded || errored ? '' : 'animate-pulse bg-black/60 dark:bg-white/60'"
+                    :class="loaded || errored ? 'opacity-100' : 'opacity-0'"
                     @dragstart="if (zoomLocked) $event.preventDefault()"
                     draggable="{{ $zoomLocked ? 'false' : 'true' }}"
                     @class([
-                        'mx-auto h-full w-full max-w-full object-contain',
+                        'relative mx-auto h-full w-full max-w-full object-contain transition-opacity duration-200',
                         'hover:cursor-zoom-in' => ! $zoomLocked,
                         'select-none [-webkit-touch-callout:none]' => $zoomLocked,
                     ])
@@ -698,19 +696,17 @@ new #[Layout('layouts.guest', ['fullScreen' => true])] class extends Component
                 />
                 @unless ($zoomLocked)
                 <img
-                    src="{{ $photo->url }}"
-                    style="background-image: url('{{ $photo->small_thumbnail_url }}'); background-size: cover; background-repeat: no-repeat; background-position: center;"
                     x-data="{ loaded: false, errored: false }"
-                    x-init="if ($el.complete) { loaded = true; $el.style.backgroundImage = 'none' }"
+                    x-init="if ($el.complete && $el.naturalWidth > 0) { loaded = true }"
                     x-show="zoom"
                     x-ref="fullImage"
                     x-bind:style="{ transform: 'translate(' + translateX + 'px, ' + translateY + 'px) scale(' + scale + ')' }"
-                    x-on:load="loaded = true; $el.style.backgroundImage = 'none'"
+                    x-on:load="loaded = true"
                     x-on:error="errored = true"
                     @click="if (!isMobile()) resetZoom()"
                     @contextmenu.prevent
-                    :class="loaded || errored ? '' : 'animate-pulse bg-black/60 dark:bg-white/60'"
-                    class="mx-auto max-h-full max-w-full object-contain hover:cursor-zoom-out"
+                    :class="loaded || errored ? 'opacity-100' : 'opacity-0'"
+                    class="relative mx-auto max-h-full max-w-full object-contain transition-opacity duration-200 hover:cursor-zoom-out"
                     alt="{{ $photo->name }}"
                     x-cloak
                     data-full-image
@@ -1013,3 +1009,8 @@ new #[Layout('layouts.guest', ['fullScreen' => true])] class extends Component
     <x-selection-limit-modal :limit="$photo->gallery->share_selection_limit" />
 </div>
 
+@push('head')
+    @if ($photo->isImage())
+        <link rel="preload" as="image" href="{{ $photo->small_thumbnail_url }}" fetchpriority="high" />
+    @endif
+@endpush

@@ -59,7 +59,7 @@ class PhotoUrlService
         return $this->cdn([
             'h' => config('picstome.photo_thumb_resize', 1000),
             'w' => config('picstome.photo_thumb_resize', 1000),
-            'q' => 93,
+            'q' => config('picstome.photo_thumb_quality', 82),
             'output' => 'webp',
         ]);
     }
@@ -81,14 +81,17 @@ class PhotoUrlService
         return $this->cdn([
             'h' => $size,
             'w' => $size,
-            'q' => 93,
+            'q' => config('picstome.photo_thumb_quality', 82),
             'output' => 'webp',
         ]);
     }
 
     public function largeThumbnail(): string
     {
-        return $this->resizedImage((int) config('picstome.photo_resize', 2048));
+        return $this->resizedImage(
+            (int) config('picstome.photo_resize', 2048),
+            (int) config('picstome.photo_preview_quality', 82),
+        );
     }
 
     /**
@@ -97,10 +100,10 @@ class PhotoUrlService
      */
     public function scanImage(): string
     {
-        return $this->resizedImage((int) config('faces.scan_image_size', 1600));
+        return $this->resizedImage((int) config('faces.scan_image_size', 1600), 93);
     }
 
-    protected function resizedImage(int $size): string
+    protected function resizedImage(int $size, int $quality = 82): string
     {
         if (! $this->isImage()) {
             return '';
@@ -109,7 +112,7 @@ class PhotoUrlService
         return $this->cdn([
             'h' => $size,
             'w' => $size,
-            'q' => 93,
+            'q' => $quality,
             'output' => 'webp',
         ]);
     }
@@ -123,7 +126,7 @@ class PhotoUrlService
         return $this->cdn([
             'h' => 800,
             'aspect_ratio' => '2:3',
-            'q' => 93,
+            'q' => config('picstome.photo_thumb_quality', 82),
             'output' => 'webp',
         ]);
     }
@@ -143,7 +146,7 @@ class PhotoUrlService
         $params = [
             'w' => $width,
             'h' => $height,
-            'q' => 93,
+            'q' => config('picstome.photo_preview_quality', 82),
             'output' => 'webp',
         ];
 
@@ -201,7 +204,7 @@ class PhotoUrlService
         return $this->cdn([
             'h' => $height,
             'w' => $width,
-            'q' => 93,
+            'q' => config('picstome.photo_preview_quality', 82),
             'output' => 'webp',
         ]);
     }

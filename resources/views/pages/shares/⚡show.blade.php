@@ -27,11 +27,11 @@ new #[Layout('layouts.guest')] class extends Component
 
     public Gallery $gallery;
 
-    public int $allPhotoLimit = 60;
+    public int $allPhotoLimit = GalleryPhotoQuery::PAGE_SIZE;
 
-    public int $favoritePhotoLimit = 60;
+    public int $favoritePhotoLimit = GalleryPhotoQuery::PAGE_SIZE;
 
-    public int $commentedPhotoLimit = 60;
+    public int $commentedPhotoLimit = GalleryPhotoQuery::PAGE_SIZE;
 
     #[Url]
     public $activeTab = 'all';
@@ -40,7 +40,7 @@ new #[Layout('layouts.guest')] class extends Component
     #[Url(as: 'people')]
     public array $personIds = [];
 
-    public int $peoplePhotoLimit = 60;
+    public int $peoplePhotoLimit = GalleryPhotoQuery::PAGE_SIZE;
 
     /** Client-side person rename modal state (only when the share allows it). */
     public ?int $renamingPersonId = null;
@@ -127,7 +127,7 @@ new #[Layout('layouts.guest')] class extends Component
             $this->personIds = [];
         }
 
-        $this->peoplePhotoLimit = 60;
+        $this->peoplePhotoLimit = GalleryPhotoQuery::PAGE_SIZE;
         $this->forgetPhotoCollections();
     }
 
@@ -173,14 +173,14 @@ new #[Layout('layouts.guest')] class extends Component
         sort($selected);
         $this->personIds = array_values(array_unique($selected));
         $this->activeTab = 'people';
-        $this->peoplePhotoLimit = 60;
+        $this->peoplePhotoLimit = GalleryPhotoQuery::PAGE_SIZE;
         $this->forgetPhotoCollections();
     }
 
     public function clearPersonFilter(): void
     {
         $this->personIds = [];
-        $this->peoplePhotoLimit = 60;
+        $this->peoplePhotoLimit = GalleryPhotoQuery::PAGE_SIZE;
         $this->forgetPhotoCollections();
     }
 
@@ -453,10 +453,10 @@ new #[Layout('layouts.guest')] class extends Component
     public function loadMore(string $tab = 'all'): void
     {
         match ($tab) {
-            'favorited' => $this->favoritePhotoLimit += 60,
-            'commented' => $this->commentedPhotoLimit += 60,
-            'people' => $this->peoplePhotoLimit += 60,
-            default => $this->allPhotoLimit += 60,
+            'favorited' => $this->favoritePhotoLimit += GalleryPhotoQuery::PAGE_SIZE,
+            'commented' => $this->commentedPhotoLimit += GalleryPhotoQuery::PAGE_SIZE,
+            'people' => $this->peoplePhotoLimit += GalleryPhotoQuery::PAGE_SIZE,
+            default => $this->allPhotoLimit += GalleryPhotoQuery::PAGE_SIZE,
         };
 
         $this->forgetPhotoCollections();

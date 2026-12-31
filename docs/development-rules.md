@@ -233,22 +233,25 @@ migration before restarting queue workers.
    stay disabled.
 5. Deploy code and run `composer install --no-dev` as appropriate.
 6. Run `php artisan migrate --force`.
-7. Run feature-specific reconciliation commands, for example:
+7. When a release adds or changes CDN image variants, run
+   `php artisan photos:warm-cdn` so existing galleries hit warm variants
+   (see `docs/image-delivery.md`).
+8. Run feature-specific reconciliation commands, for example:
    `php artisan storage:recalculate --dry-run` then the real command.
    When deploying global Picstome contract templates, run
    `php artisan db:seed --class=ContractTemplateSeeder --force` (idempotent:
    it never overwrites templates an admin has edited).
-8. Run `npm ci && npm run build` when assets changed.
-9. Clear/rebuild caches as appropriate. After framework or UI package upgrades,
+9. Run `npm ci && npm run build` when assets changed.
+10. Clear/rebuild caches as appropriate. After framework or UI package upgrades,
    run `php artisan view:clear` too: compiled Blade views live in shared
    storage and can survive symlinked releases, serving stale markup. If a
    server runs the daily cleanup commands from its own cron instead of
    `schedule:run`, add `--force` to `galleries:delete-expired` and
    `subscriptions:cleanup` (see `docs/plan-limits.md`); without it they no
    longer delete anything.
-10. Restart queue workers after job-code changes.
-11. Run smoke tests for the changed flow.
-12. Record the deployed commit/tag and rollback commit.
+11. Restart queue workers after job-code changes.
+12. Run smoke tests for the changed flow.
+13. Record the deployed commit/tag and rollback commit.
 
 ## Rollback
 

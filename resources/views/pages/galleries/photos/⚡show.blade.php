@@ -625,10 +625,11 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
                 $wire.setRating(Number(key))
             }
         },
-        initPhotoViewer() {
-            const source = this.$el.dataset.fullImageUrl
-            if (source) {
-                const image = new Image()
+        ensureFullImage() {
+            const image = document.querySelector('[data-full-image]')
+            const source = document.querySelector('[data-full-image-url]')?.dataset.fullImageUrl
+
+            if (image && source && ! image.getAttribute('src')) {
                 image.src = source
             }
         },
@@ -659,6 +660,7 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
                     first.clientY - second.clientY,
                 ) || 1
                 this.pinchStartScale = this.scale
+                this.ensureFullImage()
                 this.zoom = true
 
                 return
@@ -668,6 +670,7 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
                 const touch = event.touches[0]
 
                 if (this.scale > 1.01) {
+                    this.ensureFullImage()
                     this.zoom = true
                     this.panStartX = touch.clientX
                     this.panStartY = touch.clientY
@@ -697,6 +700,10 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
                     Math.max(1, this.pinchStartScale * (distance / this.pinchStartDistance)),
                 )
                 this.zoom = this.scale > 1.01
+
+                if (this.zoom) {
+                    this.ensureFullImage()
+                }
 
                 if (this.scale <= 1.01) {
                     this.translateX = 0
@@ -789,6 +796,7 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
                 return
             }
 
+            this.ensureFullImage()
             this.zoom = true
             this.scale = 2
         },
@@ -936,7 +944,6 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
             $wire.archive()
         },
     }"
-    x-init="initPhotoViewer()"
     data-full-image-url="{{ $photo->isImage() ? $photo->url : '' }}"
     @keyup.window.left="$refs.previous && Livewire.navigate($refs.previous.href)"
     @keyup.window.right="$refs.next && Livewire.navigate($refs.next.href)"
@@ -966,40 +973,45 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
         @pointercancel.window="onPointerUp($event)"
     >
         @if ($photo->isImage())
+            <div
+                aria-hidden="true"
+                class="pointer-events-none absolute inset-0"
+                style="background-image: url('{{ $photo->small_thumbnail_url }}'); background-size: contain; background-repeat: no-repeat; background-position: center;"
+                data-photo-placeholder
+            ></div>
+
             <img
                 src="{{ $photo->thumbnail_url }}"
                 srcset="{{ $photo->thumbnail_url }} 1000w, {{ $photo->large_thumbnail_url }} 2040w"
                 sizes="(max-width: 640px) 100vw, 80vw"
-                style="background-image: url('{{ $photo->small_thumbnail_url }}'); background-size: cover; background-repeat: no-repeat; background-position: center;"
+                fetchpriority="high"
                 x-data="{ loaded: false, errored: false }"
-                x-init="if ($el.complete) { loaded = true; $el.style.backgroundImage = 'none' }"
+                x-init="if ($el.complete && $el.naturalWidth > 0) { loaded = true }"
                 x-show="!zoom"
-                x-on:load="loaded = true; $el.style.backgroundImage = 'none'"
+                x-on:load="loaded = true"
                 x-on:error="errored = true"
                 @click="if (!isMobile()) toggleZoom()"
-                :class="loaded || errored ? '' : 'animate-pulse bg-black/60 dark:bg-white/60 h-full w-full'"
-                class="mx-auto max-w-full object-contain hover:cursor-zoom-in"
+                :class="loaded || errored ? 'opacity-100' : 'opacity-0'"
+                class="relative mx-auto h-full w-full max-w-full object-contain transition-opacity duration-200 hover:cursor-zoom-in"
                 alt="{{ $photo->name }}"
             />
 
             <img
-                src="{{ $photo->url }}"
-                style="background-image: url('{{ $photo->small_thumbnail_url }}'); background-size: cover; background-repeat: no-repeat; background-position: center;"
                 x-data="{ loaded: false, errored: false }"
-                x-init="if ($el.complete) { loaded = true; $el.style.backgroundImage = 'none' }"
+                x-init="if ($el.complete && $el.naturalWidth > 0) { loaded = true }"
                 x-show="zoom"
                 x-ref="fullImage"
                 x-bind:style="{ transform: 'translate(' + translateX + 'px, ' + translateY + 'px) scale(' + scale + ')' }"
-                x-on:load="loaded = true; $el.style.backgroundImage = 'none'"
+                x-on:load="loaded = true"
                 x-on:error="errored = true"
                 @click="onFullImageClick()"
                 @dragstart.prevent
                 draggable="false"
-                class="mx-auto max-h-full max-w-full object-contain select-none"
                 :class="[
-                    loaded || errored ? '' : 'animate-pulse bg-black/60 dark:bg-white/60 h-full w-full',
+                    loaded || errored ? 'opacity-100' : 'opacity-0',
                     dragging ? 'cursor-grabbing' : 'cursor-grab',
                 ]"
+                class="relative mx-auto max-h-full max-w-full object-contain transition-opacity duration-200 select-none"
                 alt="{{ $photo->name }}"
                 x-cloak
                 data-full-image
@@ -1367,19 +1379,20 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
 
 @push('head')
     @if ($photo->isImage())
-        <link rel="preload" as="image" href="{{ $photo->url }}" />
+        <link rel="preload" as="image" href="{{ $photo->small_thumbnail_url }}" fetchpriority="high" />
     @endif
 
-    @if ($next && $next->isImage())
-        <link rel="preload" as="image" href="{{ $next->url }}" />
-        <link rel="preload" as="image" href="{{ $next->thumbnail_url }}" />
-        <link rel="preload" as="image" href="{{ $next->large_thumbnail_url }}" />
-    @endif
-
-    @if ($previous && $previous->isImage())
-        <link rel="preload" as="image" href="{{ $previous->url }}" />
-        <link rel="preload" as="image" href="{{ $previous->thumbnail_url }}" />
-        <link rel="preload" as="image" href="{{ $previous->large_thumbnail_url }}" />
-    @endif
+    @foreach ([$next, $previous] as $neighbor)
+        @if ($neighbor && $neighbor->isImage())
+            <link
+                rel="preload"
+                as="image"
+                href="{{ $neighbor->thumbnail_url }}"
+                imagesrcset="{{ $neighbor->thumbnail_url }} 1000w, {{ $neighbor->large_thumbnail_url }} 2040w"
+                imagesizes="(max-width: 640px) 100vw, 80vw"
+                fetchpriority="low"
+            />
+        @endif
+    @endforeach
 @endpush
 </div>
