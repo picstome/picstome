@@ -396,6 +396,7 @@ new class extends Component
             window.PicstomeFacesConfig = {
                 modelVersion: @js(config('faces.model_version')),
                 batchSize: {{ (int) config('faces.batch_size', 5) }},
+                scanImageSize: {{ (int) config('faces.scan_image_size', 1600) }},
                 csrfToken: @js(csrf_token()),
                 routes: {
                     gallery: @js(route('galleries.show', ['gallery' => '__gallery__'])),

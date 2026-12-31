@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Gallery;
+use App\Models\GalleryPerson;
 use App\Models\Photo;
 use App\Models\PhotoFace;
 use App\Models\PhotoFaceScan;
@@ -333,6 +334,58 @@ class GalleryFaceScanService
      *
      * @return list<array{id: int, name: string, version_key: string, image_url: string}>
      */
+    /**
+     * Faces already stored by the People scanner for one photo, when the scan
+     * is finished and still matches the current photo version and model.
+     *
+     * The Closeup panel reuses these boxes to avoid loading/running YuNet
+     * again, and attaches the person name/assignment for inline display.
+     *
+     * @return list<array{id: int, x: float, y: float, w: float, h: float, personId: int|null, personName: string|null, ignored: bool}>
+     */
+    public function storedFacesForPhoto(Photo $photo): array
+    {
+        if (! $photo->gallery_id) {
+            return [];
+        }
+
+        $scan = PhotoFaceScan::query()
+            ->where('photo_id', $photo->id)
+            ->where('gallery_id', $photo->gallery_id)
+            ->first();
+
+        if (! $scan instanceof PhotoFaceScan
+            || $scan->status !== PhotoFaceScan::STATUS_DONE
+            || $scan->version_key !== $this->versionKey($photo)) {
+            return [];
+        }
+
+        return PhotoFace::query()
+            ->where('photo_id', $photo->id)
+            ->where('gallery_id', $photo->gallery_id)
+            ->with('person')
+            ->orderBy('id')
+            ->get()
+            ->map(function (PhotoFace $face): array {
+                $person = ! $face->is_ignored && $face->person instanceof GalleryPerson
+                    ? $face->person
+                    : null;
+
+                return [
+                    'id' => (int) $face->id,
+                    'x' => (float) $face->x,
+                    'y' => (float) $face->y,
+                    'w' => (float) $face->width,
+                    'h' => (float) $face->height,
+                    'personId' => $person ? (int) $person->id : null,
+                    'personName' => $person?->displayName(),
+                    'ignored' => (bool) $face->is_ignored,
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
     protected function pendingPayload(Gallery $gallery, string $token): array
     {
         $scans = PhotoFaceScan::query()
@@ -357,7 +410,7 @@ class GalleryFaceScanService
                 'id' => (int) $photo->id,
                 'name' => $photo->name,
                 'version_key' => $scan->version_key,
-                'image_url' => PhotoUrlService::make($photo, $gallery)->largeThumbnail(),
+                'image_url' => PhotoUrlService::make($photo, $gallery)->scanImage(),
             ];
         }
 

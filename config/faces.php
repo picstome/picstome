@@ -16,6 +16,13 @@ return [
 
     'model_version' => 'sface-2021dec+yunet-2023mar-v2',
 
+    /**
+     * Max dimension of the CDN image requested for the browser face scanner.
+     * Kept in sync with the worker's scan canvas so the browser does not
+     * download and decode a larger preview only to downscale it again.
+     */
+    'scan_image_size' => 1600,
+
     /** Packed float32 dimensions returned by the embedding model. */
     'embedding_dimensions' => 128,
 

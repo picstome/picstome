@@ -22,7 +22,6 @@
                 }
 
                 this.loading = true;
-                const scrollPosition = window.scrollY;
 
                 Promise.resolve({{ $request }})
                     .then(() => {
@@ -31,14 +30,6 @@
                         this.$nextTick(() => {
                             requestAnimationFrame(() => {
                                 requestAnimationFrame(() => {
-                                    // The masonry height collapses briefly during
-                                    // the Livewire morph, which can clamp the
-                                    // scroll to the top. Restore the position
-                                    // the visitor had before the update.
-                                    if (window.scrollY < scrollPosition - 50) {
-                                        window.scrollTo(0, scrollPosition);
-                                    }
-
                                     this.recheck();
                                 });
                             });
@@ -60,6 +51,7 @@
                 }
             },
         }"
+        data-auto-load-more
         x-init="$nextTick(() => recheck())"
         x-on:scroll.window.throttle.150ms="recheck()"
         x-on:gallery-tab-changed.window="$nextTick(() => recheck())"

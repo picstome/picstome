@@ -11,6 +11,8 @@
 
 import { createYuNetDetector, FACE_ASSETS, loadOnnxRuntime } from './face-detection.js';
 
+// Default matching config('faces.scan_image_size'); the main thread passes
+// the configured size with each analyze request.
 const SCAN_MAX = 1600;
 const MIN_FACE_PX = 36;
 const MAX_FACES = 80;
@@ -180,7 +182,7 @@ function dot(a, b) {
     return sum;
 }
 
-async function analyzePhoto(engine, imageUrl) {
+async function analyzePhoto(engine, imageUrl, scanMax = SCAN_MAX) {
     const response = await fetch(imageUrl, {mode: 'cors', credentials: 'omit'});
 
     if (!response.ok) {
@@ -188,7 +190,7 @@ async function analyzePhoto(engine, imageUrl) {
     }
 
     const sourceBitmap = await createImageBitmap(await response.blob());
-    const scale = Math.min(1, SCAN_MAX / Math.max(sourceBitmap.width, sourceBitmap.height));
+    const scale = Math.min(1, scanMax / Math.max(sourceBitmap.width, sourceBitmap.height));
     const width = Math.max(1, Math.round(sourceBitmap.width * scale));
     const height = Math.max(1, Math.round(sourceBitmap.height * scale));
     const canvas = createCanvas(width, height);
@@ -750,7 +752,7 @@ self.onmessage = async (event) => {
         }
 
         try {
-            const faces = await analyzePhoto(engine, message.imageUrl);
+            const faces = await analyzePhoto(engine, message.imageUrl, Number(message.scanMax) || SCAN_MAX);
             self.postMessage({id, type: 'result', ok: true, faces});
         } catch (error) {
             const messageText = String(error?.message ?? error);

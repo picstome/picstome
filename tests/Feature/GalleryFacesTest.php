@@ -63,6 +63,8 @@ it('reports state only for processed visible images', function () {
 });
 
 it('claims batches with leases and reclaims them for the same token', function () {
+    config(['picstome.photo_cdn_domain' => 'bunny']);
+
     $photos = Photo::factory()->count(3)->for($this->gallery)->create(['status' => Photo::STATUS_PROCESSED]);
     $tokenA = (string) Str::uuid();
 
@@ -74,6 +76,12 @@ it('claims batches with leases and reclaims them for the same token', function (
         ->assertJsonPath('state.pending', 1);
 
     expect($first->json('photos.0'))->toHaveKeys(['id', 'name', 'version_key', 'image_url']);
+
+    parse_str(parse_url($first->json('photos.0.image_url'), PHP_URL_QUERY), $imageQuery);
+
+    expect($imageQuery['width'])->toBe((string) config('faces.scan_image_size', 1600))
+        ->and($imageQuery['height'])->toBe((string) config('faces.scan_image_size', 1600))
+        ->and($imageQuery['format'])->toBe('webp');
 
     $tokenB = (string) Str::uuid();
     $second = $this->actingAs($this->user)

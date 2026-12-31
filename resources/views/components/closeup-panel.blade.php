@@ -15,6 +15,7 @@
     'imageUrl',
     'fullUrl',
     'originalUrl' => null,
+    'facesUrl' => null,
 ])
 
 @if ($photo->isImage())
@@ -26,9 +27,11 @@
                 originalUrl: @js($originalUrl),
                 imageUrl: @js($imageUrl),
                 fullUrl: @js($fullUrl),
+                facesUrl: @js($facesUrl),
             })"
             x-on:closeup-open.window="show()"
             x-on:closeup-close.window="close()"
+            x-on:closeup-people-updated.window="handlePeopleUpdated($event)"
             x-on:keydown.c.window="toggleByKey($event)"
             x-on:keydown.escape.window="close()"
             x-bind:style="{ display: open ? 'flex' : 'none' }"
@@ -98,7 +101,7 @@
                             class="absolute inset-0 m-auto max-h-full max-w-full object-contain"
                             :src="stageSource"
                             :style="selectedFace ? stageStyle : ''"
-                            :alt="selectedFace ? selectedFace.label : @js($photo->name)"
+                            :alt="selectedFace ? (selectedFace.personName || selectedFace.label) : @js($photo->name)"
                             role="img"
                             data-closeup-stage
                         />
@@ -124,6 +127,35 @@
                         </div>
                     </div>
 
+                    {{-- Person assigned by the People scan: read-only name plus
+                         the shared edit/merge modal. Only rendered when this
+                         photo has stored People data. --}}
+                    <div
+                        x-show="hasPeopleData && faces.length > 0 && state === 'ready'"
+                        class="flex items-center justify-between gap-2 border-t border-zinc-200/80 bg-white/80 px-4 py-2 dark:border-white/10 dark:bg-zinc-900/80"
+                        data-closeup-person-bar
+                    >
+                        <div class="min-w-0">
+                            <p class="text-[0.65rem] font-semibold tracking-wide text-zinc-400 uppercase">{{ __('Person') }}</p>
+                            <p
+                                class="truncate text-sm font-semibold text-zinc-800 dark:text-white"
+                                x-text="selectedFace?.personName || (selectedFace?.ignored ? @js(__('Ignored')) : @js(__('Unassigned')))"
+                                data-closeup-person-name
+                            ></p>
+                        </div>
+
+                        <x-ts-button
+                            size="xs"
+                            variant="subtle"
+                            icon="pencil-square"
+                            x-show="selectedFace?.personId != null"
+                            x-on:click="$wire.openPersonEditor(selectedFace.personId)"
+                            data-closeup-person-edit
+                        >
+                            {{ __('Edit person') }}
+                        </x-ts-button>
+                    </div>
+
                     {{-- Multi-face strip: pick which face to inspect --}}
                     <div
                         x-bind:class="faces.length > 1 ? 'flex' : 'hidden'"
@@ -134,7 +166,8 @@
                                 type="button"
                                 class="size-14 shrink-0 overflow-hidden rounded-lg bg-zinc-900 ring-2 transition"
                                 :class="index === selected ? 'ring-brand-green' : 'ring-transparent hover:ring-zinc-400'"
-                                :aria-label="face.label"
+                                :aria-label="face.personName || face.label"
+                                :title="face.personName || face.label"
                                 :aria-pressed="index === selected"
                                 x-on:click="select(index)"
                             >

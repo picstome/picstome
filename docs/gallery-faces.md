@@ -29,6 +29,12 @@ photographer's browser runs the models in a Web Worker.
   truth and the gallery button becomes "Continue analysis" when work remains.
 - Clients (shared galleries) never load `faces.js`; they only get the
   pre-computed People strip and SQL filter.
+- The owner Closeup panel reuses the stored `PhotoFace` boxes when the photo's
+  scan is current, so opening it does not load YuNet/ONNX Runtime again; it
+  only imports the MediaPipe landmarker for eye/expression measurements.
+  It shows the assigned person's name and opens the shared person editor
+  (rename, merge, remove face) from `ManagesPersonEditor`; without a current
+  scan it falls back to live YuNet detection.
 
 ## Models and pipeline
 
@@ -118,6 +124,7 @@ Owner-only routes (`auth`, `verified`, `can:update,gallery`), see
 | POST | `/galleries/{gallery}/faces/results` | Validate/store embeddings, bounding boxes, errors |
 | POST | `/galleries/{gallery}/faces/retry-failed` | Make failed photos pending again |
 | GET | `/galleries/{gallery}/faces/cluster-data` | Existing people + all non-ignored embeddings with `photo_id` |
+| GET | `/galleries/{gallery}/faces/photos/{photo}` | Current stored faces (with person names) for the Closeup panel |
 | POST | `/galleries/{gallery}/faces/clusters` | Apply browser-proposed clusters + optional `ignored_face_ids` to **unassigned** faces |
 
 Tables (migrations `2026_12_28_223326_create_gallery_people_and_faces_tables`
@@ -169,7 +176,9 @@ work:
   are only sent when the photographer starts a scan, are deleted with the photo
   or gallery (FK cascade), and are not used for training.
 - The browser fetches images from the existing image CDN; the worker never
-  uploads image bytes.
+  uploads image bytes. The scanner requests a 1600 px variant through
+  `PhotoUrlService::scanImage()` (`faces.scan_image_size`), matching the
+  worker's scan canvas instead of downloading the 2048 px viewer preview.
 - If the tab closes mid-scan, claimed photos become claimable again after the
   lease (`faces.lease_seconds`, 180 s). Reusing the browser token from
   `localStorage` reclaims its own batch immediately.

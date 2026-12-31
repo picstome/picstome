@@ -45,23 +45,30 @@ on the preview result and never show the spinner.
 
 - Never measured on the CDN preview: `?width=2048` can be an **upscale** of a
   smaller original, so its pixels are invented and always read as sharp.
-- Measured on a canonical sample: the face region is resampled so the face is
-  exactly **200 px** tall. Laplacian variance depends on resolution, so without
-  a canonical size the same photo scores differently when the face is 147 px
-  or 664 px tall.
-- Scored on high-frequency energy **relative to the face's own contrast**
-  (`laplacianRms / grayscaleStd`), which cancels both the resolution and the
-  subject-contrast bias.
-- Every measurement crop is resampled with **smoothing always on**, even when
-  the crop is being enlarged. This is the fix that made the metric trustworthy:
-  before, a small blurred eye band was blown up with nearest-neighbour and that
-  blockiness was measured as detail — an 86 px band outscored a 473 px one on
-  the same session. Smoothing costs the same for every photo, so only real detail
-  moves the ratio.
-- Measured on the studio samples with that resample, eye band at 240 px wide:
-  out of focus **0.15–0.20**, soft **0.23–0.31**, sharp **0.44–0.57**. That
-  range maps onto 0–10. The face-wide fallback (when landmarks fail) uses
-  0.17–0.55.
+- Measured on an up-to-canonical sample: faces taller than **200 px** are
+  smoothly downscaled to that height; smaller faces stay at native pixels.
+  Never upscaling is important: interpolating a small face adds smooth pixels
+  and lowers the Laplacian ratio, which made sharp faces in wide event shots
+  read as 0.0. The eye band uses the same rule with a **240 px** maximum width.
+- Scored by **edge acutance** (`laplacianRms / sobelRms`) on the eye band,
+  split into column blocks. The ratio is dimensionless, so blur lowers it
+  without the subject's contrast or the crop size changing the score. One
+  outlier high block is dropped before taking the median, so a sharp foreground
+  strand crossing the band cannot make a blurred face look sharp.
+- The eye strip only adds 12 % horizontal margin around the eye corners (to
+  exclude temple hair and foreground strands) and 80 % vertically for brows.
+  If the strip is smaller than 20 × 8 px, or landmarks fail, the face-core
+  fallback is used.
+- Calibrated on event faces and synthetic blur: out of focus **≤ ~0.50** maps
+  near 0, soft **0.55–0.65** to 2–4, sharp **0.80+** to 8–10. The eye range is
+  **0.45–0.90**; the face fallback is **0.52–0.92**. The acutance score is then
+  multiplied by the available face resolution: faces under **21 px** tall earn
+  0 and **221 px** or taller earn full credit. A perfectly sharp 141 px face
+  therefore scores **6.0**, while the same sharpness at 202 px scores **9.0**.
+  Example on photo 3277: Rosa in red scores **6.0**; a soft foreground face
+  scores **2.1** and a blurred background face **0.1**. Photo 3426's larger
+  Rosa portrait scores **9.0**. Before removing the forced upscale, every face
+  in that wide shot measured 0.0.
 - Blur **caps the verdict**: sharpness carries 50 % of the score (70 % when the
   eyes could not be measured), and a sharpness score under 3 caps the overall at
   4.4, under 5 caps it at 6.4. Without the cap a perfectly exposed, eyes-open
@@ -142,10 +149,18 @@ faint smiles 0.19–0.30, neutral 0.00–0.04).
   `resources/js/face-detection.js` (ONNX Runtime Web). One implementation,
   model URL and NMS pipeline serve both features (DRY); YuNet is MIT licensed
   (OpenCV Zoo, `face_detection_yunet_2023mar.onnx`).
+- When the gallery People scan already has a finished, current result for the
+  photo, the Closeup panel reuses its stored face boxes instead of running
+  YuNet again: no detector model or ONNX Runtime is downloaded for that photo,
+  and only the MediaPipe landmarker is imported for eyes/expressions. If the
+  photo has no current People scan (feature disabled, scan missing, failed or
+  stale after a new version/model), it falls back to live YuNet detection.
 - The owner viewer passes the built `closeup-face-detection.js` URL in
   `window.PicstomeFaceDetectionModuleUrl`; the closeup script dynamically
-  imports it only on the first detection. The shared module loads ONNX Runtime
-  and YuNet on demand, so the People scanner never bundles a second detector.
+  imports that small module when the panel needs its shared asset URLs (the
+  MediaPipe landmarker). ONNX Runtime and YuNet are only loaded/instantiated
+  when live detection is needed, so the People scanner never bundles a second
+  detector and stored People scans never download YuNet.
 - Detection runs on the 640×640 YuNet input (the shared module handles the
   resize and maps boxes/landmarks back to the preview), never on the original.
   YuNet detects small group faces and extreme close-ups where the old
@@ -160,6 +175,26 @@ faint smiles 0.19–0.30, neutral 0.00–0.04).
   promise.
 - If the CDN/WASM is unreachable or the image CDN lacks CORS headers, the
   panel shows a first-class error state with a retry.
+
+## People names and editing
+
+When the Closeup panel is opened on an owner gallery where Gallery People is
+available (`canUsePeopleFeature`), it lazily calls
+`GET /galleries/{gallery}/faces/photos/{photo}` once. No People query or extra
+request happens while merely viewing the photo. The endpoint returns the
+current stored `PhotoFace` boxes, assignments and display names; the panel
+shows the selected face's person name (or *Unassigned* / *Ignored*) above the
+rating and keeps the rating workflow unchanged. If the photo has no current
+scan, the panel falls back to live YuNet detection.
+
+The pencil button opens the same `edit-person` modal and `ManagesPersonEditor`
+trait used by the gallery People tab, so rename, merge and remove-face use
+`GalleryPeopleService` with identical authorization and validation. There is
+no duplicated editor: the photo viewer includes `partials/modals/person` and
+the modal actions call the photo viewer component's shared methods. After a
+change, the photo viewer dispatches `closeup-people-updated` with refreshed
+face metadata and also invalidates its photo navigation caches. Clients never
+receive this data or the editor.
 
 ## UI
 
@@ -293,10 +328,15 @@ public branding, so the main client action carries the studio's own accent.
 `tests/Feature/CloseupPanelTest.php` covers the photographer-only contract:
 the panel always renders in the owner viewer, never in the shared viewer (no
 panel, no trigger, no factory), the share modal has no closeup option, and the
-panel is fed the untouched original URL (no `width=`, no `format=`). The
+panel is fed the untouched original URL (no `width=`, no `format=`). It also
+verifies current stored People faces/person names are passed to Closeup,
+stale scans are ignored, the shared rename/merge/remove-face actions work from
+the photo viewer, and the People data/editor is hidden for non-admins. The
 exposure score is tested by running the real scoring function in Node on
 synthetic face histograms: a correctly exposed darker face keeps 10, while
-underexposed, crushed and blown faces lose points.
+underexposed, crushed and blown faces lose points. Sharpness is tested the same
+way on synthetic sharp/blurred patches: blur drops the score, and a sharp
+foreground block in an otherwise out-of-focus strip is ignored.
 
 ## Rollback
 

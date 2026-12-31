@@ -101,18 +101,35 @@ function computedMethods(string $source): array
  *
  * @return list<string>
  */
-function usedTraitFiles(string $source, string $root): array
+function usedTraitFiles(string $source, string $root, ?array &$seen = null): array
 {
-    preg_match_all('/^\s*use \\\\?(App\\\\Traits\\\\[\w\\\\]+);/m', $source, $matches);
+    $seen ??= [];
+
+    preg_match('/^\s*namespace\s+([^;]+);/m', $source, $namespaceMatch);
+    $namespace = trim($namespaceMatch[1] ?? '');
+
+    preg_match_all('/^\s*use\s+\\\\?([\w\\\\]+)(?:\s+as\s+\w+)?\s*;/m', $source, $matches);
 
     $files = [];
 
     foreach ($matches[1] as $class) {
+        if (! str_contains($class, '\\') && $namespace !== '') {
+            $class = $namespace.'\\'.$class;
+        }
+
+        if (! str_starts_with($class, 'App\\Traits\\')) {
+            continue;
+        }
+
         $file = $root.'/app/'.str_replace('\\', '/', substr($class, strlen('App\\'))).'.php';
 
-        if (is_file($file)) {
-            $files[] = $file;
+        if (! is_file($file) || isset($seen[$file])) {
+            continue;
         }
+
+        $seen[$file] = true;
+        $files[] = $file;
+        $files = [...$files, ...usedTraitFiles((string) file_get_contents($file), $root, $seen)];
     }
 
     return $files;

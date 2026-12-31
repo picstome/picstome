@@ -2,11 +2,10 @@
 
 namespace App\Traits\Gallery;
 
+use App\Models\Gallery;
 use App\Models\GalleryPerson;
 use App\Services\GalleryFaceScanService;
-use App\Services\GalleryPeopleService;
 use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Url;
 
@@ -16,28 +15,11 @@ use Livewire\Attributes\Url;
  */
 trait ManagesGalleryPeople
 {
+    use ManagesPersonEditor;
+
     /** Selected people for the People tab filter (?people[]=1&people[]=2). */
     #[Url(as: 'people')]
     public array $personIds = [];
-
-    public ?int $editingPersonId = null;
-
-    public string $personName = '';
-
-    public ?int $mergePersonInto = null;
-
-    /** Search text for the owner's merge-target picker. */
-    public string $mergeSearch = '';
-
-    /**
-     * Admin-only rollout gate for the Gallery People feature. When false no
-     * People queries run and no scan/rename controls are exposed.
-     */
-    #[Computed]
-    public function canUsePeopleFeature(): bool
-    {
-        return (bool) Auth::user()?->canSeePeopleFeature();
-    }
 
     /**
      * Normalise incoming ?people[] values before the photo walls are built.
@@ -88,19 +70,6 @@ trait ManagesGalleryPeople
         sort($valid);
 
         return $valid;
-    }
-
-    /**
-     * @return Collection<int, GalleryPerson>
-     */
-    #[Computed]
-    public function people(): Collection
-    {
-        if (! $this->canUsePeopleFeature) {
-            return new Collection;
-        }
-
-        return app(GalleryPeopleService::class)->peopleForGallery($this->gallery);
     }
 
     #[Computed]
@@ -156,82 +125,6 @@ trait ManagesGalleryPeople
             || (int) $state['unassigned_faces'] > 0;
     }
 
-    #[Computed]
-    public function editingPerson(): ?GalleryPerson
-    {
-        if ($this->editingPersonId === null) {
-            return null;
-        }
-
-        return $this->gallery->people()
-            ->whereKey($this->editingPersonId)
-            ->with(['faces' => fn ($query) => $query
-                ->where('is_ignored', false)
-                ->with('photo')
-                ->orderByDesc('quality')
-                ->orderBy('id')])
-            ->first();
-    }
-
-    /**
-     * @return Collection<int, GalleryPerson>
-     */
-    #[Computed]
-    public function mergeTargets(): Collection
-    {
-        return $this->people
-            ->reject(fn (GalleryPerson $person) => $person->id === $this->editingPersonId)
-            ->values();
-    }
-
-    /**
-     * @return Collection<int, GalleryPerson>
-     */
-    #[Computed]
-    public function filteredMergeTargets(): Collection
-    {
-        $search = mb_strtolower(trim($this->mergeSearch));
-
-        if ($search === '') {
-            return $this->mergeTargets;
-        }
-
-        return $this->mergeTargets
-            ->filter(function (GalleryPerson $person) use ($search): bool {
-                $haystack = mb_strtolower(implode(' ', [
-                    (string) ($person->name ?? ''),
-                    $person->displayName(),
-                    (string) $person->position,
-                    (string) $person->id,
-                ]));
-
-                return str_contains($haystack, $search);
-            })
-            ->values();
-    }
-
-    #[Computed]
-    public function selectedMergeTarget(): ?GalleryPerson
-    {
-        if ($this->mergePersonInto === null) {
-            return null;
-        }
-
-        return $this->mergeTargets->firstWhere('id', (int) $this->mergePersonInto);
-    }
-
-    public function chooseMergeTarget(int $targetId): void
-    {
-        abort_unless($this->canUsePeopleFeature, 403);
-
-        if (! $this->mergeTargets->contains('id', $targetId)) {
-            return;
-        }
-
-        $this->mergePersonInto = $targetId;
-        $this->resetValidation('mergePersonInto');
-    }
-
     /**
      * Toggle one face in the multi-select filter. The photo grid updates
      * inside the People tab and shows photos containing every selected person.
@@ -281,153 +174,24 @@ trait ManagesGalleryPeople
         $this->resetPhotoLimits();
     }
 
-    public function openPersonEditor(int $personId): void
+    protected function personGallery(): Gallery
     {
-        abort_unless($this->canUsePeopleFeature, 403);
-
-        $person = $this->gallery->people()
-            ->whereKey($personId)
-            ->whereHas('faces', fn ($query) => $query->where('is_ignored', false))
-            ->first();
-
-        if (! $person) {
-            return;
-        }
-
-        $this->editingPersonId = $person->id;
-        $this->personName = (string) ($person->name ?? '');
-        $this->mergePersonInto = null;
-        $this->mergeSearch = '';
-        $this->resetValidation();
-        $this->forgetPeopleComputed();
-        $this->openModal('edit-person');
+        return $this->gallery;
     }
 
-    public function closePersonEditor(): void
+    protected function afterPersonEditorMutation(string $action, array $context = []): void
     {
-        $this->editingPersonId = null;
-        $this->personName = '';
-        $this->mergePersonInto = null;
-        $this->mergeSearch = '';
-        $this->closeModal('edit-person');
-        $this->forgetPeopleComputed();
-    }
-
-    public function savePerson(): void
-    {
-        abort_unless($this->canUsePeopleFeature, 403);
-
-        $this->authorize('update', $this->gallery);
-
-        if ($this->editingPersonId === null) {
-            return;
-        }
-
-        $this->validate([
-            'personName' => ['nullable', 'string', 'max:100'],
-        ]);
-
-        app(GalleryPeopleService::class)->renameFromInput(
-            $this->gallery,
-            $this->editingPersonId,
-            $this->personName,
-        );
-
-        $this->toast()->success(__('Person renamed.'))->send();
-        $this->closePersonEditor();
-        $this->forgetPeopleComputed();
-    }
-
-    public function mergePerson(): void
-    {
-        abort_unless($this->canUsePeopleFeature, 403);
-
-        $this->authorize('update', $this->gallery);
-
-        if ($this->editingPersonId === null) {
-            return;
-        }
-
-        $this->validate([
-            'mergePersonInto' => ['required', 'integer', 'min:1'],
-        ], [
-            'mergePersonInto.required' => __('Choose the person to merge into.'),
-        ]);
-
-        if ((int) $this->mergePersonInto === $this->editingPersonId) {
-            return;
-        }
-
-        $sourceId = $this->editingPersonId;
-        $target = app(GalleryPeopleService::class)->merge(
-            $this->gallery,
-            $sourceId,
-            (int) $this->mergePersonInto,
-        );
-
-        if (! $target) {
-            return;
-        }
-
-        $selected = array_values(array_unique(array_map(
-            fn (int $id) => $id === $sourceId ? $target->id : $id,
-            $this->personIds,
-        )));
-        sort($selected);
-        $this->personIds = $selected;
-
-        $this->toast()->success(__('People merged.'))->send();
-        $this->editingPersonId = null;
-        $this->personName = '';
-        $this->mergePersonInto = null;
-        $this->mergeSearch = '';
-        $this->closeModal('edit-person');
-        $this->forgetPeopleComputed();
         $this->forgetPhotoCollections();
     }
 
-    public function removePersonFace(int $faceId): void
+    public function forgetPeopleComputed(): void
     {
-        abort_unless($this->canUsePeopleFeature, 403);
-
-        $this->authorize('update', $this->gallery);
-
-        if ($this->editingPersonId === null) {
-            return;
-        }
-
-        $personId = $this->editingPersonId;
-
-        app(GalleryPeopleService::class)->ignoreFace($this->gallery, $faceId);
-
-        $stillExists = $this->gallery->people()
-            ->whereKey($personId)
-            ->whereHas('faces', fn ($query) => $query->where('is_ignored', false))
-            ->exists();
-
-        if (! $stillExists) {
-            $this->personIds = array_values(array_diff($this->personIds, [$personId]));
-            $this->closePersonEditor();
-        }
-
-        $this->toast()->success(__('Face removed from this person.'))->send();
-        $this->forgetPeopleComputed();
-        $this->forgetPhotoCollections();
-    }
-
-    protected function forgetPeopleComputed(): void
-    {
+        $this->forgetPersonEditorComputed();
         unset(
-            $this->people,
             $this->totalPeople,
             $this->selectedPeople,
-            $this->editingPerson,
-            $this->mergeTargets,
-            $this->filteredMergeTargets,
-            $this->selectedMergeTarget,
             $this->faceScanState,
             $this->facesNeedWork,
-            $this->canUsePeopleFeature,
         );
     }
 }

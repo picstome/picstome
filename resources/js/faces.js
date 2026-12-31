@@ -845,7 +845,10 @@ function createFaceScanStore() {
                 this.currentPhoto = photo.name || '';
 
                 try {
-                    const analysis = await this.ask('analyze', {imageUrl: photo.image_url});
+                    const analysis = await this.ask('analyze', {
+                        imageUrl: photo.image_url,
+                        scanMax: config().scanImageSize ?? 1600,
+                    });
 
                     if (analysis.faces) {
                         results.push({

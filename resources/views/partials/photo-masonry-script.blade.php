@@ -263,3 +263,44 @@ if (window.Livewire) {
 } else {
     document.addEventListener('livewire:init', preserveMasonryHeight);
 }
+
+/**
+ * Drop a photo-reveal target once the anchor it points at no longer exists
+ * (for example after switching from the People tab to Photos). Keeping the
+ * stale `photo` query and `#people-{id}` hash would make the URL describe a
+ * scroll target that is not on screen anymore.
+ */
+const clearStalePhotoTarget = () => {
+    const hash = window.location.hash;
+
+    if (! hash || hash === '#') {
+        return;
+    }
+
+    let target = null;
+
+    try {
+        target = document.getElementById(decodeURIComponent(hash.slice(1)));
+    } catch (exception) {
+        target = null;
+    }
+
+    if (target) {
+        return;
+    }
+
+    const url = new URL(window.location.href);
+    url.hash = '';
+    url.searchParams.delete('photo');
+    window.history.replaceState(window.history.state, '', url);
+};
+
+const registerStalePhotoTargetCleanup = () => {
+    window.Livewire?.hook?.('morph.updated', clearStalePhotoTarget);
+};
+
+if (window.Livewire?.hook) {
+    registerStalePhotoTargetCleanup();
+} else {
+    document.addEventListener('livewire:init', registerStalePhotoTargetCleanup);
+}
