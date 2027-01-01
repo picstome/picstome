@@ -28,7 +28,8 @@
                 @endif
 
                 <x-ts-input
-                    wire:model.live.blur="form.expirationDate"
+                    wire:model.live="form.expirationDate"
+                    data-test="gallery-expiration-date"
                     :label="__('Expiration date')"
                     :badge="$this->team?->hasUnlimitedRetention() ? __('Optional') : null"
                     type="date"

@@ -11,8 +11,10 @@ use App\Http\Requests\StoreGalleryUploadRequest;
 use App\Models\Gallery;
 use App\Services\GalleryUploadService;
 use App\Support\PendingDirectUpload;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Livewire\Features\SupportFileUploads\FileUploadConfiguration;
 use Livewire\Features\SupportFileUploads\GenerateSignedUploadUrl;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
@@ -107,6 +109,12 @@ class GalleryUploadController extends Controller
 
     /**
      * Store a file the browser already uploaded to the S3 temporary area.
+     *
+     * Completion is idempotent per client upload id (falling back to the
+     * signed temporary path for older clients). A delayed browser/proxy retry
+     * or a manual retry after a failed response returns the original success
+     * payload instead of moving the file again or creating a duplicate
+     * version/photo.
      */
     public function complete(
         CompleteGalleryUploadRequest $request,
@@ -123,33 +131,77 @@ class GalleryUploadController extends Controller
             return response()->json(['message' => __('The file could not be uploaded. Please try again.')], 422);
         }
 
-        $file = TemporaryUploadedFile::createFromLivewire($path);
-
-        if (! $file->exists()) {
-            return response()->json(['message' => __('The file could not be uploaded. Please try again.')], 422);
-        }
-
-        $stored = false;
+        $uploadId = trim((string) $request->input('upload_id', ''));
+        $identity = $uploadId !== ''
+            ? 'upload:'.$uploadId
+            : 'path:'.hash('sha256', $path);
+        $cacheKey = 'gallery-upload-complete:'.$gallery->id.':'.$identity;
 
         try {
-            $response = $this->storeFile(
-                $gallery,
-                $file,
-                (string) $request->input('action', GalleryUploadService::ACTION_VERSION),
-                $uploads,
-                $stored,
-            );
-        } finally {
-            // A stored S3 file was already moved out of the temporary area by
-            // storeUploadedPhoto()/replaceStoredPhoto(), so deleting it again
-            // would only add an extra DeleteObject call. Anything left (a
-            // rejected, skipped or failed upload) is cleaned up here.
-            if (! $stored || ! Gallery::temporaryUploadMovesWithinS3($file)) {
-                $file->delete();
-            }
-        }
+            return Cache::lock($cacheKey.':lock', 60)->block(15, function () use ($cacheKey, $path, $request, $gallery, $uploads): JsonResponse {
+                $cached = Cache::get($cacheKey);
 
-        return $response;
+                if (is_array($cached)) {
+                    // A manual retry uploads new bytes to a fresh temporary
+                    // path before calling complete again. The first completion
+                    // already moved its object, so remove the retry copy.
+                    try {
+                        TemporaryUploadedFile::createFromLivewire($path)->delete();
+                    } catch (\Throwable $exception) {
+                        report($exception);
+                    }
+
+                    return response()->json($cached);
+                }
+
+                $file = TemporaryUploadedFile::createFromLivewire($path);
+
+                if (! $file->exists()) {
+                    return response()->json([
+                        'message' => __('The file could not be uploaded. Please try again.'),
+                        'code' => 'temporary_missing',
+                    ], 422);
+                }
+
+                $stored = false;
+
+                try {
+                    $response = $this->storeFile(
+                        $gallery,
+                        $file,
+                        (string) $request->input('action', GalleryUploadService::ACTION_VERSION),
+                        $uploads,
+                        $stored,
+                    );
+                } finally {
+                    // A stored S3 file was already moved out of the temporary
+                    // area by storeUploadedPhoto()/replaceStoredPhoto(), so
+                    // deleting it again would only add an extra DeleteObject
+                    // call. Anything left (a rejected, skipped or failed
+                    // upload) is cleaned up here.
+                    if (! $stored || ! Gallery::temporaryUploadMovesWithinS3($file)) {
+                        try {
+                            $file->delete();
+                        } catch (\Throwable $exception) {
+                            report($exception);
+                        }
+                    }
+                }
+
+                if ($response->isSuccessful()) {
+                    Cache::put($cacheKey, $response->getData(true), now()->addHours(6));
+                }
+
+                return $response;
+            });
+        } catch (LockTimeoutException $exception) {
+            report($exception);
+
+            return response()->json([
+                'message' => __('The file could not be uploaded. Please try again.'),
+                'code' => 'upload_busy',
+            ], 409);
+        }
     }
 
     /**

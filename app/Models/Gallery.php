@@ -443,11 +443,11 @@ class Gallery extends Model
         return $photos->ready()->notArchived();
     }
 
-    public function addPhoto(UploadedFile $photo): Photo
+    public function addPhoto(UploadedFile $photo, ?int $size = null): Photo
     {
         $team = $this->team;
 
-        $photoSize = $photo->getSize();
+        $photoSize = $size ?? (int) $photo->getSize();
 
         if ($team->storage_limit !== null && ! $team->canStoreFile($photoSize)) {
             throw new StorageQuotaExceededException;
@@ -475,11 +475,11 @@ class Gallery extends Model
      * Add a new version of an existing logical photo, retaining all previous
      * files on disk as PhotoVersion rows.
      */
-    public function addVersion(UploadedFile $photo, Photo $existing): Photo
+    public function addVersion(UploadedFile $photo, Photo $existing, ?int $size = null): Photo
     {
         $team = $this->team;
 
-        $photoSize = $photo->getSize();
+        $photoSize = $size ?? (int) $photo->getSize();
 
         if ($team->storage_limit !== null && ! $team->canStoreFile($photoSize)) {
             throw new StorageQuotaExceededException;
@@ -516,11 +516,11 @@ class Gallery extends Model
      * Replace the current version in place without creating a new version.
      * Older versions are retained and only unreferenced files are removed.
      */
-    public function replaceCurrentVersion(UploadedFile $photo, Photo $existing): Photo
+    public function replaceCurrentVersion(UploadedFile $photo, Photo $existing, ?int $size = null): Photo
     {
         $team = $this->team;
 
-        $photoSize = $photo->getSize();
+        $photoSize = $size ?? (int) $photo->getSize();
 
         if ($team->storage_limit !== null && ! $team->canStoreFile(max(0, $photoSize - $existing->stored_size))) {
             throw new StorageQuotaExceededException;

@@ -46,20 +46,31 @@ class GalleryUploadService
 
         $existing = $gallery->findLogicalPhotoBySourceName($file->getClientOriginalName());
 
-        $this->assertFileIsAllowed($gallery, $file, $action, $existing);
+        try {
+            $fileSize = (int) $file->getSize();
+        } catch (\Throwable $exception) {
+            report($exception);
+
+            throw new GalleryUploadException(
+                GalleryUploadException::TEMPORARY_MISSING,
+                __('The file could not be uploaded. Please try again.'),
+            );
+        }
+
+        $this->assertFileIsAllowed($gallery, $file, $action, $existing, $fileSize);
 
         $identityKey = Gallery::identityKey($file->getClientOriginalName());
 
         try {
-            $photo = $gallery->withPhotoIdentityLock($identityKey, function () use ($gallery, $file, $action): Photo {
+            $photo = $gallery->withPhotoIdentityLock($identityKey, function () use ($gallery, $file, $action, $fileSize): Photo {
                 // Re-read inside the lock: another request may have created
                 // the photo between the pre-check and this point.
                 $existing = $gallery->findLogicalPhotoBySourceName($file->getClientOriginalName());
 
                 return match (true) {
-                    $existing !== null && $action === self::ACTION_REPLACE => $gallery->replaceCurrentVersion($file, $existing),
-                    $existing !== null => $gallery->addVersion($file, $existing),
-                    default => $gallery->addPhoto($file),
+                    $existing !== null && $action === self::ACTION_REPLACE => $gallery->replaceCurrentVersion($file, $existing, $fileSize),
+                    $existing !== null => $gallery->addVersion($file, $existing, $fileSize),
+                    default => $gallery->addPhoto($file, $fileSize),
                 };
             });
         } catch (StorageQuotaExceededException) {
@@ -145,9 +156,9 @@ class GalleryUploadService
      *
      * @throws GalleryUploadException
      */
-    protected function assertFileIsAllowed(Gallery $gallery, UploadedFile $file, string $action, ?Photo $existing): void
+    protected function assertFileIsAllowed(Gallery $gallery, UploadedFile $file, string $action, ?Photo $existing, int $fileSize): void
     {
-        $this->assertNameAndSizeAreAllowed($gallery, $file->getClientOriginalName(), (int) $file->getSize(), $action, $existing);
+        $this->assertNameAndSizeAreAllowed($gallery, $file->getClientOriginalName(), $fileSize, $action, $existing);
 
         $extension = strtolower($file->getClientOriginalExtension());
 

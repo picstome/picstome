@@ -600,6 +600,7 @@ it('retries the sign request after a transient server error', function () {
     $page->script(<<<'JS'
         (() => {
             window.__signCalls = 0;
+            window.__signUploadIds = [];
 
             window.XMLHttpRequest = class {
                 constructor() {
@@ -626,12 +627,18 @@ it('retries the sign request after a transient server error', function () {
 
                 abort() {}
 
-                send() {
+                send(body) {
                     const sign = this.url.endsWith('/uploads/sign');
 
                     window.setTimeout(() => {
                         if (sign) {
                             window.__signCalls++;
+
+                            try {
+                                window.__signUploadIds.push(JSON.parse(body).upload_id ?? null);
+                            } catch (error) {
+                                window.__signUploadIds.push(null);
+                            }
                         }
 
                         if (sign && window.__signCalls === 1) {
@@ -664,6 +671,12 @@ it('retries the sign request after a transient server error', function () {
     JS, 15000);
 
     expect($completed)->toBe(1);
+
+    $uploadIds = $page->script('window.__signUploadIds');
+
+    expect($uploadIds)->toHaveCount(2)
+        ->and($uploadIds[0])->not->toBeNull()
+        ->and($uploadIds[0])->toBe($uploadIds[1]);
 
     $page->assertNoJavascriptErrors();
 })->group('browser');
@@ -1452,6 +1465,46 @@ test('the header opens manage sections with share link and no modal overflow', f
     JS, 15000);
 
     expect($camera)->toBe(1);
+    $page->assertNoJavascriptErrors();
+})->group('browser');
+
+test('clearing the gallery expiration date saves immediately', function () {
+    config(['picstome.admin_emails' => [$this->user->email]]);
+
+    $gallery = Gallery::factory()->for($this->team)->create([
+        'expiration_date' => now()->addMonth(),
+    ]);
+
+    $this->actingAs($this->user);
+
+    $page = visit('/galleries/'.$gallery->id);
+    $page->click('[data-test="open-manage"]');
+
+    $date = waitForBrowserValue($page, <<<'JS'
+        const input = document.querySelector('[data-test="gallery-expiration-date"]');
+        const clear = document.querySelector('#gallery-edit-form [dusk="tallstackui_form_input_clearable"]');
+
+        return input && input.value !== '' && clear && clear.offsetParent !== null ? input.value : null;
+    JS, 15000);
+
+    expect($date)->not->toBeNull();
+
+    $page->click('#gallery-edit-form [dusk="tallstackui_form_input_clearable"]');
+
+    $saved = waitForBrowserValue($page, <<<'JS'
+        const input = document.querySelector('[data-test="gallery-expiration-date"]');
+        const feedback = document.querySelector('[data-test="gallery-saved-feedback"]');
+
+        if (! input || input.value !== '' || ! feedback) return null;
+
+        const style = getComputedStyle(feedback);
+
+        return style.display !== 'none' && style.visibility !== 'hidden' && Number(style.opacity) > 0 ? 1 : null;
+    JS, 15000);
+
+    expect($saved)->toBe(1)
+        ->and($gallery->fresh()->expiration_date)->toBeNull();
+
     $page->assertNoJavascriptErrors();
 })->group('browser');
 
