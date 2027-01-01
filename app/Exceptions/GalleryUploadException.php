@@ -27,6 +27,8 @@ class GalleryUploadException extends RuntimeException
 
     public const FILE_TOO_LARGE = 'file_too_large';
 
+    public const TEMPORARY_MISSING = 'temporary_missing';
+
     public function __construct(
         public readonly string $reason,
         string $message,

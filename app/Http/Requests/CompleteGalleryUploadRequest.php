@@ -23,6 +23,7 @@ class CompleteGalleryUploadRequest extends FormRequest
         return [
             'path' => ['required', 'string', 'max:1024'],
             'action' => ['nullable', 'string', 'in:version,replace,skip'],
+            'upload_id' => ['nullable', 'string', 'max:64', 'regex:/^[A-Za-z0-9_-]+$/'],
         ];
     }
 }

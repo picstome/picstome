@@ -24,6 +24,7 @@ class SignGalleryUploadRequest extends FormRequest
             'name' => ['required', 'string', 'max:255'],
             'size' => ['required', 'integer', 'min:1'],
             'action' => ['nullable', 'string', 'in:version,replace,skip'],
+            'upload_id' => ['nullable', 'string', 'max:64', 'regex:/^[A-Za-z0-9_-]+$/'],
         ];
     }
 }

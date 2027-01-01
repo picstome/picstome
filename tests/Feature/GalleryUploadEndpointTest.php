@@ -1,6 +1,7 @@
 <?php
 
 use App\Events\PhotoAdded;
+use App\Exceptions\GalleryUploadException;
 use App\Models\Gallery;
 use App\Models\Photo;
 use App\Models\PhotoVersion;
@@ -444,6 +445,105 @@ describe('direct S3 uploads', function () {
             ->toThrow(RuntimeException::class, 'The uploaded photo is incomplete in S3.');
 
         expect($gallery->photos()->count())->toBe(0);
+    });
+
+    it('treats a retried complete request for the same upload as idempotent', function () {
+        Event::fake(PhotoAdded::class);
+
+        $gallery = Gallery::factory()->for($this->team)->create();
+        $video = "\x00\x00\x00\x18ftypmp42".str_repeat('video-bytes-', 1000);
+        $uploadId = '11111111-2222-4333-8444-555555555555';
+        $path = putDirectUpload('clip.mp4', $video);
+
+        $first = $this->actingAs($this->user)->postJson(
+            route('galleries.uploads.complete', $gallery),
+            ['path' => $path, 'upload_id' => $uploadId],
+        )->assertOk();
+
+        $photo = $gallery->photos()->sole();
+
+        // Same signed path repeated (browser/proxy retry).
+        $samePath = $this->actingAs($this->user)->postJson(
+            route('galleries.uploads.complete', $gallery),
+            ['path' => $path, 'upload_id' => $uploadId],
+        )->assertOk();
+
+        // Manual Retry in the dock uploads new bytes to a fresh temp path but
+        // keeps the entry's upload id.
+        $retryPath = putDirectUpload('clip.mp4', $video);
+        $newPath = $this->actingAs($this->user)->postJson(
+            route('galleries.uploads.complete', $gallery),
+            ['path' => $retryPath, 'upload_id' => $uploadId],
+        )->assertOk();
+
+        expect($samePath->json('photo_id'))->toBe($first->json('photo_id'))
+            ->and($newPath->json('photo_id'))->toBe($first->json('photo_id'))
+            ->and($gallery->photos()->count())->toBe(1)
+            ->and($photo->fresh()->version_count)->toBe(1)
+            ->and(FileUploadConfiguration::storage()->files(FileUploadConfiguration::path()))->toBe([]);
+
+        Event::assertDispatchedTimes(PhotoAdded::class, 1);
+    });
+
+    it('creates a new version when the same name is uploaded with a new upload id', function () {
+        Event::fake(PhotoAdded::class);
+
+        $gallery = Gallery::factory()->for($this->team)->create();
+        $video = "\x00\x00\x00\x18ftypmp42".str_repeat('video-bytes-', 100);
+        $firstPath = putDirectUpload('clip.mp4', $video);
+
+        $this->actingAs($this->user)->postJson(
+            route('galleries.uploads.complete', $gallery),
+            ['path' => $firstPath, 'upload_id' => 'first-upload-id'],
+        )->assertOk();
+
+        $secondPath = putDirectUpload('clip.mp4', $video);
+
+        $this->actingAs($this->user)->postJson(
+            route('galleries.uploads.complete', $gallery),
+            ['path' => $secondPath, 'upload_id' => 'second-upload-id'],
+        )->assertOk();
+
+        expect($gallery->photos()->sole()->version_count)->toBe(2);
+    });
+
+    it('returns a validation error instead of a 500 when the temporary upload is gone', function () {
+        $gallery = Gallery::factory()->for($this->team)->create();
+        FileUploadConfiguration::storage();
+        $hashName = TemporaryUploadedFile::generateHashNameWithOriginalNameEmbedded(new PendingDirectUpload('clip.mp4'));
+
+        $this->actingAs($this->user)->postJson(
+            route('galleries.uploads.complete', $gallery),
+            ['path' => TemporaryUploadedFile::signPath($hashName)],
+        )->assertUnprocessable()
+            ->assertJsonPath('code', 'temporary_missing');
+
+        expect($gallery->photos()->count())->toBe(0);
+    });
+
+    it('turns a missing temporary S3 object size into an upload validation error', function () {
+        $gallery = Gallery::factory()->for($this->team)->create();
+        $file = new class('missing.jpg', 's3') extends TemporaryUploadedFile
+        {
+            public function getSize(): int
+            {
+                throw new RuntimeException('temporary object not found');
+            }
+
+            public function getClientOriginalName(): string
+            {
+                return 'missing.jpg';
+            }
+        };
+
+        expect(fn () => app(GalleryUploadService::class)->store($gallery, $file))
+            ->toThrow(GalleryUploadException::class);
+
+        try {
+            app(GalleryUploadService::class)->store($gallery, $file);
+        } catch (GalleryUploadException $exception) {
+            expect($exception->reason)->toBe(GalleryUploadException::TEMPORARY_MISSING);
+        }
     });
 
     it('rejects a tampered temporary path', function () {

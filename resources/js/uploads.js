@@ -26,6 +26,14 @@ const MAX_AUTO_RETRIES = 5;
 
 let nextId = 0;
 
+function createUploadId() {
+    if (window.crypto?.randomUUID) {
+        return window.crypto.randomUUID();
+    }
+
+    return `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+}
+
 function config() {
     return window.PicstomeUploadsConfig ?? {};
 }
@@ -367,6 +375,7 @@ function createUploader() {
 
                 const entry = {
                     id: ++nextId,
+                    uploadId: createUploadId(),
                     name: file.name,
                     size: file.size,
                     galleryId,
@@ -627,6 +636,7 @@ function createUploader() {
                 name: entry.name,
                 size: file.size,
                 action,
+                upload_id: entry.uploadId,
             });
 
             if (signed.aborted || signed.networkError || signed.status < 200 || signed.status >= 300) {
@@ -655,7 +665,11 @@ function createUploader() {
 
             return this.send(entry, {
                 url: this.url('complete', entry.galleryId),
-                body: JSON.stringify({ path: signed.payload.path, action }),
+                body: JSON.stringify({
+                    path: signed.payload.path,
+                    action,
+                    upload_id: entry.uploadId,
+                }),
                 json: true,
             });
         },
