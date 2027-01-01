@@ -60,6 +60,40 @@ it('shows the owner the contents and does not prepare an archive on mount', func
     Queue::assertNothingPushed();
 });
 
+it('shows filtered selection counts and prepares only matching photos', function () {
+    $gallery = panelGallery($this->user);
+    $first = $gallery->photos()->firstOrFail();
+    $first->update(['rating' => 5, 'favorited_at' => now()]);
+
+    $gallery->addPhoto(UploadedFile::fake()->image('other.jpg'));
+    $gallery->photos()->update(['status' => 'processed']);
+
+    $component = Livewire::actingAs($this->user)
+        ->test('gallery-download-panel', [
+            'gallery' => $gallery,
+            'count' => 2,
+            'size' => '2 MB',
+            'imagesCount' => 2,
+            'selection' => ['rating' => 5, 'favorites' => true],
+        ])
+        ->assertSee('Filtered selection')
+        ->assertSee('1 photo matches your filters')
+        ->assertSee('Favorites')
+        ->assertSee('5 stars')
+        ->assertSeeHtml('data-download-whole-gallery')
+        ->call('prepare');
+
+    $archive = GalleryArchive::query()->latest('id')->firstOrFail();
+
+    expect($archive->variant)->toBe('selection')
+        ->and($archive->selection)->toBe(['favorites' => true, 'rating' => 5]);
+
+    app(GalleryArchiveService::class)->build($archive->refresh());
+
+    expect($archive->refresh()->photos_total)->toBe(1)
+        ->and($archive->photos_processed)->toBe(1);
+});
+
 it('prepares an owner archive only when asked', function () {
     $gallery = panelGallery($this->user);
 
@@ -80,6 +114,151 @@ it('prepares an owner archive only when asked', function () {
 
     Queue::assertPushed(BuildGalleryArchive::class);
     $component->assertSee('Waiting to start');
+});
+
+it('lets the user choose between the whole gallery and the filtered selection', function () {
+    $gallery = panelGallery($this->user);
+    $first = $gallery->photos()->firstOrFail();
+    $first->update(['rating' => 5, 'favorited_at' => now()]);
+    $gallery->addPhoto(UploadedFile::fake()->image('other.jpg'));
+    $gallery->photos()->update(['status' => 'processed']);
+
+    $service = app(GalleryArchiveService::class);
+    $allArchive = $service->findOrCreate($gallery, 'all');
+    $allArchive->update(['status' => 'ready', 'path' => 'archives/all.zip', 'photos_total' => 2, 'expires_at' => now()->addDay()]);
+
+    $component = Livewire::actingAs($this->user)
+        ->test('gallery-download-panel', [
+            'gallery' => $gallery,
+            'count' => 2,
+            'size' => '2 MB',
+            'imagesCount' => 2,
+            'selection' => ['favorites' => true, 'rating' => 5],
+        ])
+        ->assertSee('What do you want to download?')
+        ->assertSee('Whole gallery')
+        ->assertSee('Filtered selection (1 photo)')
+        ->assertSee('Favorites · 5 stars')
+        ->assertSee('Available downloads')
+        ->assertSeeHtml('data-available-download')
+        ->call('chooseScope', 'all')
+        ->assertSee('Download gallery')
+        ->call('prepare')
+        ->assertSee('Filtered selection (1 photo)')
+        ->call('chooseScope', 'selection')
+        ->assertSee('Download selection')
+        ->call('prepare');
+
+    $selectionArchive = GalleryArchive::query()
+        ->where('gallery_id', $gallery->id)
+        ->where('variant', 'selection')
+        ->latest('id')
+        ->first();
+
+    expect($selectionArchive)->not->toBeNull()
+        ->and($selectionArchive->selection)->toBe(['favorites' => true, 'rating' => 5]);
+});
+
+it('never lists rating-filtered archives in the shared download panel', function () {
+    $gallery = panelGallery($this->user, [
+        'is_shared' => true,
+        'is_share_downloadable' => true,
+        'is_share_selectable' => true,
+    ]);
+
+    $service = app(GalleryArchiveService::class);
+    $service->findOrCreate($gallery, 'all');
+    $service->findOrCreate($gallery, ['favorites' => true]);
+    $service->findOrCreate($gallery, ['rating' => 5]);
+
+    $component = Livewire::test('gallery-download-panel', [
+        'gallery' => $gallery,
+        'count' => 1,
+        'size' => '1 MB',
+        'imagesCount' => 1,
+        'shared' => true,
+    ])
+        ->assertSee('Available downloads')
+        ->assertSee('Whole gallery')
+        ->assertSee('Favorites')
+        ->assertDontSee('5 stars');
+
+    expect($component->instance()->availableDownloads->pluck('label')->all())
+        ->toContain('Whole gallery')
+        ->toContain('Favorites')
+        ->not->toContain('5 stars');
+});
+
+it('strips rating and disabled filters from a shared selection even when tampered with', function () {
+    $gallery = panelGallery($this->user, [
+        'is_shared' => true,
+        'is_share_downloadable' => true,
+        'is_share_selectable' => true,
+        'are_comments_enabled' => false,
+    ]);
+    $first = $gallery->photos()->firstOrFail();
+    $first->update(['rating' => 5, 'favorited_at' => now()]);
+
+    $service = app(GalleryArchiveService::class);
+    $ratingArchive = $service->findOrCreate($gallery, ['rating' => 5, 'favorites' => true, 'comments' => true]);
+
+    $component = Livewire::test('gallery-download-panel', [
+        'gallery' => $gallery,
+        'count' => 1,
+        'size' => '1 MB',
+        'imagesCount' => 1,
+        'shared' => true,
+        'selection' => ['rating' => 5, 'favorites' => true, 'comments' => true],
+    ])
+        ->assertSee('Filtered selection (1 photo)')
+        ->assertSee('Favorites')
+        ->assertDontSee('5 stars')
+        ->assertDontSee('With comments');
+
+    expect($component->instance()->selection)->toBe(['favorites' => true]);
+
+    $component->set('selection', ['rating' => 5])
+        ->assertDontSeeHtml('data-download-scope-chooser')
+        ->call('prepare');
+
+    $allArchive = GalleryArchive::query()
+        ->where('variant', 'all')
+        ->latest('id')
+        ->firstOrFail();
+
+    expect($allArchive->selection)->toBeNull();
+
+    $component->set('archiveId', $ratingArchive->id)
+        ->set('variant', 'selection');
+
+    expect($component->instance()->archive)->toBeNull()
+        ->and($component->instance()->downloadUrl)->toBeNull();
+});
+
+it('strips favorites from a shared selection when the gallery is not selectable', function () {
+    $gallery = panelGallery($this->user, [
+        'is_shared' => true,
+        'is_share_downloadable' => true,
+        'is_share_selectable' => false,
+    ]);
+    $first = $gallery->photos()->firstOrFail();
+    $first->update(['favorited_at' => now()]);
+
+    $component = Livewire::test('gallery-download-panel', [
+        'gallery' => $gallery,
+        'count' => 1,
+        'size' => '1 MB',
+        'imagesCount' => 1,
+        'shared' => true,
+        'selection' => ['favorites' => true],
+    ])
+        ->assertDontSeeHtml('data-download-scope-chooser')
+        ->call('prepare');
+
+    $archive = GalleryArchive::query()->sole();
+
+    expect($archive->variant)->toBe('all')
+        ->and($archive->selection)->toBeNull();
 });
 
 it('asks for confirmation before generating an archive', function () {
@@ -232,6 +411,7 @@ it('hides owner actions from the shared panel', function () {
     $gallery = panelGallery($this->user, [
         'is_shared' => true,
         'is_share_downloadable' => true,
+        'is_share_selectable' => true,
     ]);
 
     Livewire::test('gallery-download-panel', [

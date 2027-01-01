@@ -112,7 +112,7 @@ class Gallery extends Model
             }
 
             try {
-                app(GalleryArchiveService::class)->invalidate($gallery, ['all', 'favorites']);
+                app(GalleryArchiveService::class)->invalidate($gallery, ['all', 'favorites', 'selection']);
             } catch (Throwable $exception) {
                 report($exception);
             }

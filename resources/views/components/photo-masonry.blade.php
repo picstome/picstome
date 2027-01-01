@@ -22,10 +22,10 @@
 
 @php
     $columns = $context === 'owner'
-        ? 'columns-2 sm:columns-3 xl:columns-4'
+        ? 'columns-1 sm:columns-3 xl:columns-4'
         : 'columns-1 sm:columns-2 md:columns-3 lg:columns-4 2xl:columns-5';
     $breakpoints = $context === 'owner' ? '0,640,1280' : '0,640,768,1024,1536';
-    $columnCounts = $context === 'owner' ? '2,3,4' : '1,2,3,4,5';
+    $columnCounts = $context === 'owner' ? '1,3,4' : '1,2,3,4,5';
 @endphp
 
 <div

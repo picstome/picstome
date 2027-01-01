@@ -1,7 +1,7 @@
     <x-ts-modal name="add-photos" class="w-full sm:max-w-lg">
         <div class="space-y-6" id="add-photos-uploader" data-gallery-id="{{ $gallery->id }}" data-gallery-name="{{ $gallery->name }}">
             <div>
-                <x-ts-heading size="lg">{{ __('Add media') }}</x-ts-heading>
+                <x-ts-heading size="lg">{{ __('Add files') }}</x-ts-heading>
                 <x-ts-subheading>
                     {{ __('Upload images or videos to your gallery.') }}
                 </x-ts-subheading>

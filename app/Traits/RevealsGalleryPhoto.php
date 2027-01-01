@@ -2,7 +2,6 @@
 
 namespace App\Traits;
 
-use App\Enums\GalleryTab;
 use App\Services\GalleryPhotoQuery;
 use Illuminate\Support\Collection;
 
@@ -15,10 +14,10 @@ use Illuminate\Support\Collection;
  * have no target to scroll to. The viewer also appends `?photo={id}`; this
  * trait uses it to grow the limit of the active tab to the required batch.
  *
- * Components using this trait must expose `$activeTab`, the three photo limit
- * properties and the `photoIds`, `favoriteIds` and `commentedIds` computed
- * collections. The owner gallery overrides `revealIds()` so a filtered or
- * sorted wall grows the batch that is actually on screen.
+ * Components using this trait must expose `$activeTab`, the photo limit
+ * properties and the `photoIds` collection. The owner and shared galleries
+ * override `revealIds()` so a filtered or sorted wall grows the batch that is
+ * actually on screen.
  */
 trait RevealsGalleryPhoto
 {
@@ -44,12 +43,13 @@ trait RevealsGalleryPhoto
 
         $requiredLimit = (intdiv($index, self::PHOTO_PAGE_SIZE) + 1) * self::PHOTO_PAGE_SIZE;
 
-        match ($this->activeTab) {
-            GalleryTab::Favorited->value => $this->favoritePhotoLimit = max($this->favoritePhotoLimit, $requiredLimit),
-            GalleryTab::Commented->value => $this->commentedPhotoLimit = max($this->commentedPhotoLimit, $requiredLimit),
-            GalleryTab::People->value => $this->peoplePhotoLimit = max($this->peoplePhotoLimit, $requiredLimit),
-            default => $this->allPhotoLimit = max($this->allPhotoLimit, $requiredLimit),
-        };
+        if ($this->activeTab === 'archived') {
+            $this->archivedPhotoLimit = max($this->archivedPhotoLimit, $requiredLimit);
+
+            return;
+        }
+
+        $this->allPhotoLimit = max($this->allPhotoLimit, $requiredLimit);
     }
 
     /**
@@ -61,11 +61,6 @@ trait RevealsGalleryPhoto
      */
     protected function revealIds(string $tab): Collection
     {
-        return match ($tab) {
-            GalleryTab::Favorited->value => $this->favoriteIds,
-            GalleryTab::Commented->value => $this->commentedIds,
-            GalleryTab::People->value => $this->peoplePhotoIds,
-            default => $this->photoIds,
-        };
+        return $this->photoIds;
     }
 }

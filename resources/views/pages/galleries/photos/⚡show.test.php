@@ -257,7 +257,7 @@ test('deleting a photo keeps the favorites navigation mode', function () {
     $component->assertRedirect(route('galleries.photos.show', [
         'gallery' => $gallery,
         'photo' => $second,
-        'navigateFavorites' => true,
+        'favorites' => 1,
     ]));
 
     expect(Photo::find($first->id))->toBeNull();

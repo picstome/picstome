@@ -14,6 +14,8 @@ use Illuminate\Support\Collection;
  *
  * People are never shared across galleries: each gallery clusters its own
  * faces, and the optional name is only a label chosen by the photographer.
+ * A person can also be linked to a team client; the client name is then the
+ * canonical label while `name` remains as a custom fallback.
  */
 class GalleryPerson extends Model
 {
@@ -27,6 +29,7 @@ class GalleryPerson extends Model
         return [
             'position' => 'integer',
             'cover_face_id' => 'integer',
+            'customer_id' => 'integer',
         ];
     }
 
@@ -36,6 +39,14 @@ class GalleryPerson extends Model
     public function gallery(): BelongsTo
     {
         return $this->belongsTo(Gallery::class);
+    }
+
+    /**
+     * @return BelongsTo<Customer, $this>
+     */
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class);
     }
 
     /**
@@ -60,6 +71,10 @@ class GalleryPerson extends Model
      */
     public function displayName(): string
     {
+        if ($this->customer_id !== null && filled($this->customer?->name)) {
+            return $this->customer->name;
+        }
+
         if (filled($this->name)) {
             return $this->name;
         }
@@ -115,6 +130,8 @@ class GalleryPerson extends Model
         $faceIds = $people->pluck('cover_face_id')->filter()->unique()->values();
 
         if ($faceIds->isEmpty()) {
+            $people->each(fn (GalleryPerson $person) => $person->setRelation('coverFace', null));
+
             return;
         }
 

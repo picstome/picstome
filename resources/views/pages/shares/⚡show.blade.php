@@ -29,18 +29,24 @@ new #[Layout('layouts.guest')] class extends Component
 
     public int $allPhotoLimit = GalleryPhotoQuery::PAGE_SIZE;
 
-    public int $favoritePhotoLimit = GalleryPhotoQuery::PAGE_SIZE;
-
-    public int $commentedPhotoLimit = GalleryPhotoQuery::PAGE_SIZE;
+    /** Required by the shared RevealsGalleryPhoto trait; clients have no Archived view. */
+    public int $archivedPhotoLimit = GalleryPhotoQuery::PAGE_SIZE;
 
     #[Url]
     public $activeTab = 'all';
 
-    /** Selected faces in the client-facing People tab (?people[]=…). */
+    /** Selected faces in the client-facing People filter (?people[]=…). */
     #[Url(as: 'people')]
     public array $personIds = [];
 
-    public int $peoplePhotoLimit = GalleryPhotoQuery::PAGE_SIZE;
+    /** Whether the People picker is open above the grid. */
+    public bool $peoplePanelOpen = false;
+
+    #[Url(as: 'favorites')]
+    public bool $favoritesOnly = false;
+
+    #[Url(as: 'comments')]
+    public bool $commentsOnly = false;
 
     /** Client-side person rename modal state (only when the share allows it). */
     public ?int $renamingPersonId = null;
@@ -60,7 +66,37 @@ new #[Layout('layouts.guest')] class extends Component
 
         $this->gallery->loadMissing(['coverPhoto.gallery', 'team.owner']);
 
+        // Old bookmarks used dedicated tabs for Favorites, People and
+        // Comments. Normalise them to the unified Photos grid filters.
+        if ($this->activeTab === 'favorited') {
+            $this->activeTab = 'all';
+            $this->favoritesOnly = true;
+        }
+
+        if ($this->activeTab === 'commented') {
+            $this->activeTab = 'all';
+            $this->commentsOnly = true;
+        }
+
+        if ($this->activeTab === 'people') {
+            $this->activeTab = 'all';
+            $this->peoplePanelOpen = true;
+        }
+
+        if (! in_array($this->activeTab, ['all', 'download'], true)) {
+            $this->activeTab = 'all';
+        }
+
+        if (! $this->gallery->is_share_selectable) {
+            $this->favoritesOnly = false;
+        }
+
+        if (! $this->gallery->are_comments_enabled) {
+            $this->commentsOnly = false;
+        }
+
         $this->normalizePeopleFilter();
+        $this->normalizeShortcutFilters();
 
         $this->remoteMode = FtpAccount::query()
             ->where('team_id', $gallery->team_id)
@@ -81,10 +117,7 @@ new #[Layout('layouts.guest')] class extends Component
     {
         if (! $this->canUsePeopleFeature) {
             $this->personIds = [];
-
-            if ($this->activeTab === 'people') {
-                $this->activeTab = 'all';
-            }
+            $this->peoplePanelOpen = false;
 
             return;
         }
@@ -99,17 +132,51 @@ new #[Layout('layouts.guest')] class extends Component
         $this->personIds = $selected;
 
         if ($this->personIds !== []) {
-            $this->activeTab = 'people';
+            $this->peoplePanelOpen = true;
         }
 
-        if ($this->activeTab === 'people' && $this->people->isEmpty()) {
-            $this->activeTab = 'all';
+        if ($this->peoplePanelOpen && $this->people->isEmpty()) {
+            $this->peoplePanelOpen = false;
         }
     }
 
     /**
-     * Switch tabs on the server so conditionally rendered panels (People)
-     * are actually mounted; hidden tabs alone are not enough for that panel.
+     * Keep one shortcut active when a legacy or hand-edited URL carries more
+     * than one. Priority matches the toolbar order: favorites, comments, people.
+     */
+    protected function normalizeShortcutFilters(): void
+    {
+        if ($this->favoritesOnly) {
+            $this->commentsOnly = false;
+            $this->personIds = [];
+            $this->peoplePanelOpen = false;
+        } elseif ($this->commentsOnly) {
+            $this->personIds = [];
+            $this->peoplePanelOpen = false;
+        }
+    }
+
+    public function updatedActiveTab($value): void
+    {
+        if ($value === 'favorited') {
+            $this->activeTab = 'all';
+            $this->favoritesOnly = $this->gallery->is_share_selectable;
+        } elseif ($value === 'commented') {
+            $this->activeTab = 'all';
+            $this->commentsOnly = $this->gallery->are_comments_enabled;
+        } elseif ($value === 'people') {
+            $this->activeTab = 'all';
+            $this->peoplePanelOpen = $this->canUsePeopleFeature;
+        } elseif (! in_array($value, ['all', 'download'], true)) {
+            $this->activeTab = 'all';
+        }
+
+        $this->resetPhotoLimits();
+    }
+
+    /**
+     * Keep legacy callers working; the real views are Photos and Download,
+     * while Favorites/People/Comments are filters on Photos.
      */
     public function showTab(string $tab): void
     {
@@ -117,18 +184,154 @@ new #[Layout('layouts.guest')] class extends Component
             return;
         }
 
-        if ($tab === 'people' && (! $this->canUsePeopleFeature || $this->totalPeople === 0)) {
+        match ($tab) {
+            'all' => $this->showAllPhotos(),
+            'favorited' => $this->showFavorites(),
+            'commented' => $this->showComments(),
+            'people' => $this->showPeople(),
+            'download' => $this->showFilteredDownload(),
+        };
+    }
+
+    public function showAllPhotos(): void
+    {
+        $this->activeTab = 'all';
+        $this->favoritesOnly = false;
+        $this->commentsOnly = false;
+        $this->personIds = [];
+        $this->peoplePanelOpen = false;
+
+        $this->resetPhotoLimits();
+    }
+
+    /**
+     * Filter shortcuts act like exclusive tabs: Favorites, Comments and People
+     * replace each other so a public visitor never carries a hidden filter from
+     * the previous view. People can still combine several selected faces.
+     */
+    public function toggleFavorites(): void
+    {
+        if (! $this->gallery->is_share_selectable) {
             return;
         }
 
-        $this->activeTab = $tab;
+        $this->activeTab = 'all';
 
-        if ($tab !== 'people') {
+        if ($this->favoritesOnly) {
+            $this->favoritesOnly = false;
+        } else {
+            $this->favoritesOnly = true;
+            $this->commentsOnly = false;
             $this->personIds = [];
+            $this->peoplePanelOpen = false;
         }
 
-        $this->peoplePhotoLimit = GalleryPhotoQuery::PAGE_SIZE;
-        $this->forgetPhotoCollections();
+        $this->resetPhotoLimits();
+    }
+
+    public function showFavorites(): void
+    {
+        if (! $this->gallery->is_share_selectable) {
+            return;
+        }
+
+        $this->activeTab = 'all';
+        $this->favoritesOnly = true;
+        $this->commentsOnly = false;
+        $this->personIds = [];
+        $this->peoplePanelOpen = false;
+
+        $this->resetPhotoLimits();
+    }
+
+    public function toggleComments(): void
+    {
+        if (! $this->gallery->are_comments_enabled) {
+            return;
+        }
+
+        $this->activeTab = 'all';
+
+        if ($this->commentsOnly) {
+            $this->commentsOnly = false;
+        } else {
+            $this->commentsOnly = true;
+            $this->favoritesOnly = false;
+            $this->personIds = [];
+            $this->peoplePanelOpen = false;
+        }
+
+        $this->resetPhotoLimits();
+    }
+
+    public function showComments(): void
+    {
+        if (! $this->gallery->are_comments_enabled) {
+            return;
+        }
+
+        $this->activeTab = 'all';
+        $this->favoritesOnly = false;
+        $this->commentsOnly = true;
+        $this->personIds = [];
+        $this->peoplePanelOpen = false;
+
+        $this->resetPhotoLimits();
+    }
+
+    public function showPeople(): void
+    {
+        abort_unless($this->canUsePeopleFeature, 403);
+
+        $this->activeTab = 'all';
+        $this->peoplePanelOpen = true;
+        $this->personIds = [];
+        $this->favoritesOnly = false;
+        $this->commentsOnly = false;
+
+        $this->resetPhotoLimits();
+    }
+
+    public function togglePeoplePanel(): void
+    {
+        abort_unless($this->canUsePeopleFeature, 403);
+
+        if ($this->activeTab !== 'all') {
+            $this->activeTab = 'all';
+            $this->favoritesOnly = false;
+            $this->commentsOnly = false;
+            $this->personIds = [];
+            $this->peoplePanelOpen = true;
+        } elseif ($this->peoplePanelOpen) {
+            $this->peoplePanelOpen = false;
+            $this->personIds = [];
+        } else {
+            $this->favoritesOnly = false;
+            $this->commentsOnly = false;
+            $this->personIds = [];
+            $this->peoplePanelOpen = true;
+        }
+
+        $this->resetPhotoLimits();
+    }
+
+    public function clearFilters(): void
+    {
+        $this->favoritesOnly = false;
+        $this->commentsOnly = false;
+        $this->personIds = [];
+        $this->peoplePanelOpen = false;
+
+        $this->resetPhotoLimits();
+    }
+
+    /**
+     * Preserve the active filters for the Download panel: with filters this
+     * prepares the filtered selection, without them the full gallery.
+     */
+    public function showFilteredDownload(): void
+    {
+        $this->activeTab = 'download';
     }
 
     /**
@@ -150,10 +353,6 @@ new #[Layout('layouts.guest')] class extends Component
         return $this->people->count();
     }
 
-    /**
-     * Toggle one face in the multi-select filter. Clients can only filter;
-     * names and grouping are managed by the photographer.
-     */
     public function filterByPerson(int $personId): void
     {
         abort_unless($this->canUsePeopleFeature, 403);
@@ -172,16 +371,18 @@ new #[Layout('layouts.guest')] class extends Component
 
         sort($selected);
         $this->personIds = array_values(array_unique($selected));
-        $this->activeTab = 'people';
-        $this->peoplePhotoLimit = GalleryPhotoQuery::PAGE_SIZE;
-        $this->forgetPhotoCollections();
+        $this->activeTab = 'all';
+        $this->favoritesOnly = false;
+        $this->commentsOnly = false;
+        $this->peoplePanelOpen = true;
+
+        $this->resetPhotoLimits();
     }
 
     public function clearPersonFilter(): void
     {
         $this->personIds = [];
-        $this->peoplePhotoLimit = GalleryPhotoQuery::PAGE_SIZE;
-        $this->forgetPhotoCollections();
+        $this->resetPhotoLimits();
     }
 
     /**
@@ -206,7 +407,7 @@ new #[Layout('layouts.guest')] class extends Component
 
         $person = $this->people->first(fn (GalleryPerson $person) => (int) $person->id === $personId);
 
-        if (! $person) {
+        if (! $person || $person->customer_id !== null) {
             return;
         }
 
@@ -265,6 +466,12 @@ new #[Layout('layouts.guest')] class extends Component
             return;
         }
 
+        if ($person->customer_id !== null) {
+            $this->addError('renamingPersonName', __('This person is assigned to a client and cannot be renamed here.'));
+
+            return;
+        }
+
         app(GalleryPeopleService::class)->rename($person, $this->renamingPersonName);
 
         unset($this->people, $this->totalPeople);
@@ -305,21 +512,27 @@ new #[Layout('layouts.guest')] class extends Component
     {
         unset(
             $this->photoIds,
+            $this->photoQuery,
+            $this->filteredPhotoIds,
+            $this->filteredPhotoCount,
             $this->allPhotos,
+            $this->hasActiveFilters,
+            $this->downloadSelection,
+            $this->queryKey,
             $this->favoriteIds,
-            $this->favorites,
-            $this->favoriteNames,
-            $this->commentedIds,
-            $this->commentedPhotos,
+            $this->totalFavorites,
             $this->mediaCounts,
             $this->coverImage,
             $this->people,
             $this->totalPeople,
-            $this->peoplePhotoIds,
-            $this->peoplePhotos,
-            $this->peoplePhotoCount,
-            $this->peopleQuery,
         );
+    }
+
+    protected function resetPhotoLimits(): void
+    {
+        $this->allPhotoLimit = GalleryPhotoQuery::PAGE_SIZE;
+
+        $this->forgetPhotoCollections();
     }
 
     /**
@@ -359,40 +572,62 @@ new #[Layout('layouts.guest')] class extends Component
     }
 
     #[Computed]
-    public function peopleQuery(): GalleryPhotoQuery
+    public function photoQuery(): GalleryPhotoQuery
     {
-        return GalleryPhotoQuery::fromArray(['people' => $this->personIds]);
+        return GalleryPhotoQuery::fromArray([
+            'favorites' => $this->favoritesOnly && $this->gallery->is_share_selectable,
+            'comments' => $this->commentsOnly && $this->gallery->are_comments_enabled,
+            'people' => $this->canUsePeopleFeature ? $this->personIds : [],
+        ]);
+    }
+
+    #[Computed]
+    public function hasActiveFilters(): bool
+    {
+        return $this->photoQuery->hasFilters();
     }
 
     /**
-     * @return \Illuminate\Support\Collection<int, int>
+     * @return array<string, mixed>
      */
     #[Computed]
-    public function peoplePhotoIds(): \Illuminate\Support\Collection
+    public function downloadSelection(): array
     {
-        if ($this->personIds === []) {
-            return $this->gallery->readyPhotoIds();
+        return $this->photoQuery->downloadCriteria();
+    }
+
+    #[Computed]
+    public function queryKey(): string
+    {
+        return implode('-', [
+            $this->favoritesOnly ? 'fav' : 'all',
+            $this->commentsOnly ? 'comments' : 'any',
+            $this->personIds !== [] ? implode('.', $this->personIds) : 'people-any',
+        ]);
+    }
+
+    #[Computed]
+    public function filteredPhotoIds(): \Illuminate\Support\Collection
+    {
+        if (! $this->hasActiveFilters) {
+            return $this->photoIds;
         }
 
-        return $this->peopleQuery->idsFor($this->gallery, 'all');
+        return $this->photoQuery->idsFor($this->gallery, 'all')
+            ->intersect($this->photoIds)
+            ->values();
     }
 
     #[Computed]
-    public function peoplePhotos()
+    public function filteredPhotoCount(): int
     {
-        return $this->gallery->photosInOrder($this->peoplePhotoIds->take($this->peoplePhotoLimit));
-    }
-
-    #[Computed]
-    public function peoplePhotoCount(): int
-    {
-        return $this->peoplePhotoIds->count();
+        return $this->filteredPhotoIds->count();
     }
 
     #[Computed]
     public function allPhotos()
     {
-        return $this->gallery->photosInOrder($this->photoIds->take($this->allPhotoLimit));
+        return $this->gallery->photosInOrder($this->filteredPhotoIds->take($this->allPhotoLimit));
     }
 
     #[Computed]
@@ -408,40 +643,9 @@ new #[Layout('layouts.guest')] class extends Component
     }
 
     #[Computed]
-    public function favorites()
-    {
-        return $this->gallery->photosInOrder($this->favoriteIds->take($this->favoritePhotoLimit));
-    }
-
-    #[Computed]
     public function totalFavorites(): int
     {
         return $this->favoriteIds->count();
-    }
-
-    #[Computed]
-    public function favoriteNames(): \Illuminate\Support\Collection
-    {
-        $names = $this->gallery->photos()
-            ->whereKey($this->favoriteIds)
-            ->pluck('name', 'id');
-
-        return $this->favoriteIds
-            ->map(fn ($id) => $names[$id] ?? null)
-            ->filter()
-            ->values();
-    }
-
-    #[Computed]
-    public function commentedIds(): \Illuminate\Support\Collection
-    {
-        return $this->gallery->commentedPhotoIds();
-    }
-
-    #[Computed]
-    public function commentedPhotos()
-    {
-        return $this->gallery->photosInOrder($this->commentedIds->take($this->commentedPhotoLimit));
     }
 
     #[Computed]
@@ -452,16 +656,17 @@ new #[Layout('layouts.guest')] class extends Component
 
     public function loadMore(string $tab = 'all'): void
     {
-        match ($tab) {
-            'favorited' => $this->favoritePhotoLimit += GalleryPhotoQuery::PAGE_SIZE,
-            'commented' => $this->commentedPhotoLimit += GalleryPhotoQuery::PAGE_SIZE,
-            'people' => $this->peoplePhotoLimit += GalleryPhotoQuery::PAGE_SIZE,
-            default => $this->allPhotoLimit += GalleryPhotoQuery::PAGE_SIZE,
-        };
+        $this->allPhotoLimit += GalleryPhotoQuery::PAGE_SIZE;
 
         $this->forgetPhotoCollections();
     }
-};
+
+    protected function revealIds(string $tab): \Illuminate\Support\Collection
+    {
+        return $this->filteredPhotoIds;
+    }
+}
+
 ?>
 
 <x-slot name="font">{{ $gallery->team->brand_font }}</x-slot>
@@ -534,7 +739,7 @@ new #[Layout('layouts.guest')] class extends Component
             setTimeout(() => window.scrollTo(0, target), 250);
         "
     >
-        <div class="mx-auto flex w-full max-w-7xl justify-center px-4 lg:px-8">
+        <div class="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-center gap-2 px-4 lg:px-8">
             <x-gallery-tabs
                 :favorites-count="$this->totalFavorites"
                 :selection-limit="$gallery->share_selection_limit"
@@ -545,96 +750,95 @@ new #[Layout('layouts.guest')] class extends Component
                 :show-comments="$gallery->are_comments_enabled"
                 :show-download="$gallery->is_share_downloadable"
                 :active-tab="$activeTab"
+                :favorites-as-filter="true"
+                :favorites-filter-active="$favoritesOnly"
+                :comments-filter-active="$commentsOnly"
+                :people-filter-active="$peoplePanelOpen || $personIds !== []"
+                :filters-active="$this->hasActiveFilters"
                 variant="pills"
                 :centered="true"
             />
+
+            @if ($activeTab === 'all' && $this->hasActiveFilters)
+                <x-gallery-filter-bar
+                    :all-count="$this->filteredPhotoCount"
+                    :all-total="$this->totalPhotos"
+                    :has-filters="true"
+                    :show-rating="false"
+                    :show-sort="false"
+                    :downloadable="$gallery->is_share_downloadable"
+                    align="center"
+                    class="border-zinc-200/80 bg-white/90 dark:border-white/10 dark:bg-zinc-900/85 rounded-2xl border px-2 py-1.5 shadow-sm backdrop-blur-md"
+                />
+            @endif
         </div>
     </div>
     @if ($this->totalPhotos > 0)
         <div class="mt-8">
             <div x-show="$wire.activeTab === 'all'" class="pt-1" data-gallery-panel>
-                    <div wire:key="shared-all">
-                        <x-photo-masonry :photos="$this->allPhotos" :$gallery context="shared" html-id-prefix="photo" />
+                @if ($this->canUsePeopleFeature && $peoplePanelOpen)
+                    <div
+                        wire:key="shared-people-panel-{{ implode('-', $personIds) }}"
+                        class="mx-auto mb-3 w-full max-w-7xl px-4 lg:px-8"
+                    >
+                        <x-gallery-people
+                            :people="$this->people"
+                            :$gallery
+                            :active-person-ids="$personIds"
+                            :can-manage="false"
+                            :can-rename="$this->canUsePeopleFeature && (bool) $gallery->share_clients_can_rename_people"
+                            :photo-count="$this->filteredPhotoCount"
+                        />
+                    </div>
+                @endif
+
+                @if ($this->filteredPhotoCount > 0)
+                    <div wire:key="shared-grid-{{ $this->queryKey }}">
+                        <x-photo-masonry
+                            :photos="$this->allPhotos"
+                            :$gallery
+                            context="shared"
+                            html-id-prefix="photo"
+                            :view-query="$this->photoQuery->toQuery()"
+                        />
 
                         <x-auto-load-more
                             method="loadMore"
                             :args="['all']"
-                            :has-more="$this->totalPhotos > $this->allPhotos->count()"
+                            :has-more="$this->filteredPhotoCount > $this->allPhotos->count()"
                         />
                     </div>
-                </div>
-                @if ($this->canUsePeopleFeature && $activeTab === 'people')
-                    <div class="pt-1" data-gallery-panel>
-                        @if ($this->totalPeople > 0)
-                            <div wire:key="shared-people-{{ implode('-', $personIds) }}">
-                                <x-gallery-people
-                                    :people="$this->people"
-                                    :$gallery
-                                    :active-person-ids="$personIds"
-                                    :can-manage="false"
-                                    :can-rename="$this->canUsePeopleFeature && (bool) $gallery->share_clients_can_rename_people"
-                                    :photo-count="$this->peoplePhotoCount"
-                                />
-
-                                @if ($this->peoplePhotoCount > 0)
-                                    <div wire:key="shared-people-photos-{{ implode('-', $personIds) }}" class="mt-3">
-                                        <x-photo-masonry
-                                            :photos="$this->peoplePhotos"
-                                            :$gallery
-                                            context="shared"
-                                            html-id-prefix="people"
-                                            :view-query="['navigatePeople' => 1] + $this->peopleQuery->toQuery()"
-                                        />
-
-                                        <x-auto-load-more
-                                            method="loadMore"
-                                            :args="['people']"
-                                            :has-more="$this->peoplePhotoCount > $this->peoplePhotos->count()"
-                                        />
-                                    </div>
-                                @elseif ($personIds !== [])
-                                    <div class="flex flex-col items-center justify-center py-14" data-people-empty>
-                                        <x-ts-heading size="lg" level="3">{{ __('No photos contain all selected people') }}</x-ts-heading>
-                                        <x-ts-text class="mt-2 mb-6 max-w-80 text-center">
-                                            {{ __('Clear the selection or pick fewer faces to see more photos.') }}
-                                        </x-ts-text>
-                                        <x-ts-button wire:click="clearPersonFilter" variant="primary" icon="x-mark">
-                                            {{ __('Clear selection') }}
-                                        </x-ts-button>
-                                    </div>
-                                @endif
-                            </div>
-                        @endif
+                @elseif ($favoritesOnly && $this->totalFavorites === 0)
+                    <div class="mx-auto flex max-w-7xl flex-col items-center justify-center px-4 py-14 lg:px-8" data-filter-empty>
+                        <x-ts-text class="max-w-72 text-center">
+                            {{ __('No favorites yet. Click on the heart icon to select your favorites.') }}
+                        </x-ts-text>
+                    </div>
+                @elseif ($personIds !== [])
+                    <div class="mx-auto flex max-w-7xl flex-col items-center justify-center px-4 py-14 lg:px-8" data-people-empty>
+                        <x-ts-heading size="lg" level="3">{{ __('No photos contain all selected people') }}</x-ts-heading>
+                        <x-ts-text class="mt-2 mb-6 max-w-80 text-center">
+                            {{ __('Clear the selection or pick fewer faces to see more photos.') }}
+                        </x-ts-text>
+                        <x-ts-button wire:click="clearPersonFilter" variant="primary" icon="x-mark">
+                            {{ __('Clear selection') }}
+                        </x-ts-button>
+                    </div>
+                @else
+                    <div class="mx-auto flex max-w-7xl flex-col items-center justify-center px-4 py-14 lg:px-8" data-filter-empty>
+                        <x-ts-heading size="lg" level="3">{{ __('No photos match these filters') }}</x-ts-heading>
+                        <x-ts-text class="mt-2 mb-6 max-w-72 text-center">
+                            {{ __('Try a different filter or clear them to see the whole gallery.') }}
+                        </x-ts-text>
+                        <x-ts-button wire:click="clearFilters" variant="primary" icon="x-mark">
+                            {{ __('Clear filters') }}
+                        </x-ts-button>
                     </div>
                 @endif
-            <div x-show="$wire.activeTab === 'commented'" class="pt-1" data-gallery-panel>
-                    <x-photo-masonry :photos="$this->commentedPhotos" :$gallery context="shared" html-id-prefix="commented" :as-commented="true" />
+            </div>
 
-                    <x-auto-load-more
-                        method="loadMore"
-                        :args="['commented']"
-                        :has-more="$this->commentedIds->count() > $this->commentedPhotos->count()"
-                    />
-                </div>
-            <div x-show="$wire.activeTab === 'favorited'" class="pt-1" data-gallery-panel>
-                    @if ($this->totalFavorites > 0)
-                        <x-photo-masonry :photos="$this->favorites" :$gallery context="shared" html-id-prefix="favorite" :as-favorite="true" />
-
-                        <x-auto-load-more
-                            method="loadMore"
-                            :args="['favorited']"
-                            :has-more="$this->totalFavorites > $this->favorites->count()"
-                        />
-                    @else
-                        <div class="flex flex-col items-center justify-center py-14">
-                            <x-ts-text class="max-w-72 text-center">
-                                {{ __('No favorites yet. Click on the heart icon to select your favorites.') }}
-                            </x-ts-text>
-                        </div>
-                    @endif
-                </div>
-            @if ($gallery->is_share_downloadable)
-            <div x-show="$wire.activeTab === 'download'" class="pt-1" data-gallery-panel>
+            @if ($gallery->is_share_downloadable && $activeTab === 'download')
+                <div class="pt-1" data-gallery-panel>
                     <div class="mx-auto w-full max-w-7xl px-4 lg:px-8">
                         <livewire:gallery-download-panel
                             :$gallery
@@ -643,6 +847,7 @@ new #[Layout('layouts.guest')] class extends Component
                             :images-count="$this->mediaCounts['images']"
                             :videos-count="$this->mediaCounts['videos']"
                             :pdfs-count="$this->mediaCounts['pdfs']"
+                            :selection="$this->downloadSelection"
                             :shared="true"
                             :key="'download-panel-'.$gallery->id"
                         />

@@ -17,6 +17,13 @@
 
 @php
     $hasPeople = $people->isNotEmpty();
+    $searchablePeople = $people
+        ->map(fn ($person) => [
+            'id' => (int) $person->id,
+            'label' => $person->displayName(),
+        ])
+        ->values()
+        ->all();
     $failedCount = (int) ($faceScanState['failed'] ?? 0);
     $doneCount = (int) ($faceScanState['done'] ?? 0);
     $pendingCount = (int) ($faceScanState['pending'] ?? 0);
@@ -45,16 +52,52 @@
 <section
     id="gallery-people"
     data-gallery-people
-    class="border-brand-green/10 dark:border-white/10 mt-2 rounded-2xl border bg-white/70 p-3 shadow-sm dark:bg-white/5"
+    x-data="{
+        peopleQuery: '',
+        peopleLimit: 12,
+        people: @js($searchablePeople),
+        get normalizedPeopleQuery() {
+            return this.peopleQuery.trim().toLocaleLowerCase()
+        },
+        get filteredPeopleIds() {
+            const query = this.normalizedPeopleQuery
+            const matches = query === ''
+                ? this.people
+                : this.people.filter((person) => person.label.toLocaleLowerCase().includes(query))
+
+            return matches.slice(0, this.peopleLimit).map((person) => person.id)
+        },
+        get peopleMatchCount() {
+            const query = this.normalizedPeopleQuery
+
+            return query === ''
+                ? this.people.length
+                : this.people.filter((person) => person.label.toLocaleLowerCase().includes(query)).length
+        },
+        get hasMorePeople() {
+            return this.peopleMatchCount > this.peopleLimit
+        },
+        get remainingPeople() {
+            return Math.max(0, this.peopleMatchCount - this.peopleLimit)
+        },
+        personVisible(id) {
+            return this.filteredPeopleIds.includes(id)
+        },
+        loadMorePeople() {
+            this.peopleLimit += 12
+        },
+    }"
+    x-init="$watch('peopleQuery', () => peopleLimit = 12)"
+    class="border-brand-green/10 dark:border-white/10 mt-2 min-w-0 overflow-hidden rounded-2xl border bg-white/70 p-3 shadow-sm dark:bg-white/5"
 >
-    <div class="flex flex-wrap items-start justify-between gap-3">
-        <div class="flex min-w-0 items-center gap-2.5">
+    <div class="flex min-w-0 flex-wrap items-start justify-between gap-3">
+        <div class="flex min-w-0 flex-1 items-start gap-2.5">
             <span class="bg-brand-green/10 text-brand-green dark:bg-brand-sage/10 dark:text-brand-sage grid size-9 shrink-0 place-items-center rounded-full">
                 <x-icon name="user-group" class="size-5" />
             </span>
-            <div class="min-w-0">
+            <div class="min-w-0 flex-1">
                 <h2 class="text-sm font-semibold text-zinc-900 dark:text-white">{{ __('People') }}</h2>
-                <p class="text-xs text-zinc-500 dark:text-zinc-400" data-people-summary>
+                <p class="text-xs leading-5 break-words text-zinc-500 dark:text-zinc-400" data-people-summary>
                     @if ($selectedNames !== '' && $selectedPhotoCount !== null)
                         <span data-people-result-count="{{ $selectedPhotoCount }}">
                             {{ $selectedPhotoCount === 1
@@ -106,6 +149,38 @@
     @endif
 
     @if ($hasPeople)
+        <div class="relative mt-3 max-w-xs">
+            <span class="sr-only">{{ __('Search people') }}</span>
+            <x-icon name="magnifying-glass" class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-zinc-400" />
+            <input
+                type="search"
+                x-model.debounce.150ms="peopleQuery"
+                placeholder="{{ __('Search people') }}"
+                autocomplete="off"
+                class="h-8 w-full rounded-full border border-zinc-200/80 bg-white/80 pr-8 pl-8 text-xs text-zinc-700 placeholder:text-zinc-400 focus:border-brand-green focus:ring-2 focus:ring-brand-green/20 focus:outline-none dark:border-white/10 dark:bg-white/5 dark:text-zinc-200 dark:placeholder:text-zinc-500"
+                data-people-search
+            />
+            <button
+                type="button"
+                x-cloak
+                x-show="peopleQuery !== ''"
+                x-on:click="peopleQuery = ''"
+                class="absolute top-1/2 right-2 grid size-4 -translate-y-1/2 place-items-center rounded-full text-zinc-400 hover:text-zinc-700 dark:hover:text-white"
+                aria-label="{{ __('Clear search') }}"
+                data-people-search-clear
+            >
+                <x-icon name="x-mark" class="size-3.5" />
+            </button>
+        </div>
+        <p
+            x-cloak
+            x-show="peopleQuery.trim() !== '' && peopleMatchCount === 0"
+            class="mt-3 text-xs text-zinc-500 dark:text-zinc-400"
+            data-people-search-empty
+        >
+            {{ __('No people match your search.') }}
+        </p>
+
         @include('components.gallery-people-strip', [
             'people' => $people,
             'activePersonIds' => $activeIds,

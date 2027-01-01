@@ -72,11 +72,8 @@ run Alpine code instead of a Livewire action.
 
 Cameras upload photos to a gallery over FTP/SFTP. Whether the photos are
 stored at their original size is a gallery setting
-(`galleries.keep_original_size`) shared by:
-
-- the create gallery modal,
-- the edit gallery modal,
-- the camera upload modal.
+(`galleries.keep_original_size`) edit in the create gallery modal or in the
+Gallery section inside the owner gallery Manage view.
 
 `User::galleryDefaults()` remembers the last chosen value per user, so new
 galleries keep it. Galleries created by the camera flow (the *Connect camera*
@@ -84,5 +81,7 @@ action in the galleries list and `FtpAccount::resolveActiveGallery()`) are
 created with that preference as well, otherwise they would silently fall back
 to the database default and store resized photos.
 
-The camera upload modal and the edit gallery modal stay in sync without a
-reload: changing one updates the other immediately.
+The inline Camera upload tab reads the same value when it routes camera uploads
+and does not expose a second switch; the Gallery section is the single place
+to edit it. Both stay in sync through the component's `keepOriginalSize`
+property without a reload.

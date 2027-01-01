@@ -24,7 +24,7 @@
     // Gallery::isShareSaveProtected().
     $isSaveProtected = $isShared && $gallery->isShareSaveProtected();
     $imageSizes = $isOwner
-        ? '(max-width: 640px) 50vw, (max-width: 1280px) 33vw, 25vw'
+        ? '(max-width: 640px) 100vw, (max-width: 1280px) 33vw, 25vw'
         : '(max-width: 640px) 100vw, (max-width: 768px) 50vw, (max-width: 1024px) 33vw, (max-width: 1536px) 25vw, 20vw';
     $placeholder = asset('app-logo-icon.png');
     $statusLabel = match ($photo->status) {

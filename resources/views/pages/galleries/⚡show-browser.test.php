@@ -239,7 +239,7 @@ test('owner can switch between photos and download tabs', function () {
     $page = visit('/galleries/'.$gallery->id);
     waitForAlpine($page, '[role=tablist] button');
 
-    $page->click('[role=tablist] button[aria-label="Download"]');
+    $page->click('[data-download-tab]');
 
     $downloaded = waitForBrowserValue($page, <<<'JS'
         return document.body.innerText.includes('Download gallery') ? 1 : null;
@@ -256,7 +256,7 @@ test('owner can switch between photos and download tabs', function () {
     expect($photos)->toBe(1);
 })->group('browser');
 
-it('moves files selected in the add media modal to the upload dock', function () {
+it('moves files selected in the add files modal to the upload dock', function () {
     Storage::fake('s3');
 
     $gallery = Gallery::factory()->for($this->team)->create();
@@ -271,7 +271,7 @@ it('moves files selected in the add media modal to the upload dock', function ()
         return window.PicstomeUploads ? 1 : null;
     JS, 10000);
 
-    $page->click('Add media');
+    $page->click('[data-test="open-add-files"]');
 
     // The browser runs on a remote Playwright server, so local file paths
     // cannot be attached. Dispatch a real File through the input instead.
@@ -798,11 +798,10 @@ test('editing a gallery searches the photoshoot list instead of scrolling it', f
 
     waitForAlpine($page, '[role=tablist] button');
 
-    $page->click('[data-gallery-actions]')
-        ->click('[role=menuitem]:has-text("Edit")');
+    $page->click('[data-test="open-manage"]');
 
     waitForBrowserValue($page, <<<'JS'
-        const button = document.querySelector('[dusk="tallstackui_select_open_close"]');
+        const button = document.querySelector('#gallery-edit-form [dusk="tallstackui_select_open_close"]');
 
         return button && button.offsetParent !== null ? 1 : null;
     JS, 15000);
@@ -1083,16 +1082,17 @@ test('switching from a People photo anchor to Photos clears the stale target', f
     $page = visit('/galleries/'.$gallery->id.'?activeTab=people&photo='.$photo->id);
 
     $ready = waitForBrowserValue($page, <<<JS
-        return document.querySelector('#people-{$photo->id}')
+        return document.querySelector('#photo-{$photo->id}')
+            && document.querySelector('[data-gallery-people]')
             && decodeURIComponent(window.location.search).includes('photo={$photo->id}') ? 1 : null;
     JS, 10000);
 
     expect($ready)->toBe(1);
 
-    $page->script("window.location.hash = '#people-{$photo->id}'");
+    $page->script("window.location.hash = '#photo-{$photo->id}'");
 
     $anchored = waitForBrowserValue($page, <<<JS
-        return window.location.hash === '#people-{$photo->id}' ? 1 : null;
+        return window.location.hash === '#photo-{$photo->id}' ? 1 : null;
     JS, 10000);
 
     expect($anchored)->toBe(1);
@@ -1102,14 +1102,17 @@ test('switching from a People photo anchor to Photos clears the stale target', f
     $cleaned = waitForBrowserValue($page, <<<'JS'
         const url = new URL(window.location.href);
 
-        return url.searchParams.get('activeTab') === 'all'
+        const activeTab = url.searchParams.get('activeTab');
+
+        return (activeTab === 'all' || activeTab === null)
             && ! url.searchParams.has('photo')
+            && ! url.searchParams.has('people')
             && url.hash === ''
             ? { search: decodeURIComponent(url.search), hash: url.hash }
             : null;
     JS, 15000);
 
-    expect($cleaned['search'])->toContain('activeTab=all')
+    expect($cleaned['search'])->not->toContain('people')
         ->and($cleaned['hash'])->toBe('');
 
     $page->assertNoJavaScriptErrors();
@@ -1186,7 +1189,8 @@ test('the owner pages inside a multi-person selection and returns to the same Pe
     JS, 10000);
 
     expect($viewer['position'])->toBe('1 / 2')
-        ->and($viewer['next'])->toContain('navigatePeople=1&people%5B0%5D='.$ana->id.'&people%5B1%5D='.$bob->id)
+        ->and($viewer['next'])->toContain('people%5B0%5D='.$ana->id.'&people%5B1%5D='.$bob->id)
+        ->and($viewer['next'])->not->toContain('navigatePeople')
         ->and($viewer['next'])->not->toContain('&amp;');
 
     // Paging next must stay inside the two-photo selection.
@@ -1201,7 +1205,7 @@ test('the owner pages inside a multi-person selection and returns to the same Pe
         return { back: back.getAttribute('href') };
     JS, 10000);
 
-    expect($nextViewer['back'])->toContain('activeTab=people')
+    expect($nextViewer['back'])->not->toContain('activeTab=people')
         ->and($nextViewer['back'])->toContain('people%5B0%5D='.$ana->id)
         ->and($nextViewer['back'])->toContain('people%5B1%5D='.$bob->id)
         ->and($nextViewer['back'])->toContain('photo='.$photoB->id);
@@ -1223,12 +1227,266 @@ test('the owner pages inside a multi-person selection and returns to the same Pe
         };
     JS, 10000);
 
-    expect($returned['url'])->toContain('activeTab=people')
-        ->and($returned['url'])->toContain('people[0]='.$ana->id)
+    expect($returned['url'])->toContain('people[0]='.$ana->id)
         ->and($returned['url'])->toContain('people[1]='.$bob->id)
         ->and($returned['ids'])->toBe([$photoA->id, $photoB->id])
         ->and($returned['ana'])->toBe('true')
         ->and($returned['bob'])->toBe('true');
+
+    $page->assertNoJavascriptErrors();
+})->group('browser');
+
+test('the People panel searches by name, loads more people and does not overflow horizontally', function () {
+    $gallery = Gallery::factory()->for($this->team)->create();
+    $photo = Photo::factory()->for($gallery)->create(['name' => 'group.jpg', 'status' => 'processed']);
+
+    foreach (range(1, 15) as $index) {
+        $person = GalleryPerson::factory()->for($gallery)->create([
+            'name' => 'Face '.$index,
+            'position' => $index,
+        ]);
+        PhotoFace::factory()->for($photo)->create([
+            'gallery_id' => $gallery->id,
+            'person_id' => $person->id,
+        ]);
+    }
+
+    $this->actingAs($this->user);
+
+    $page = visit('/galleries/'.$gallery->id);
+    waitForAlpine($page, '[role=tablist] button');
+
+    $page->click('[data-people-tab]');
+
+    $initial = waitForBrowserValue($page, <<<'JS'
+        const section = document.querySelector('[data-gallery-people]');
+        const tiles = Array.from(document.querySelectorAll('[data-person-tile]'));
+
+        if (! section || tiles.length !== 15) return null;
+
+        return {
+            visible: tiles.filter((tile) => tile.offsetParent !== null).length,
+            overflow: section.scrollWidth > section.clientWidth + 1,
+            loadMore: Boolean(document.querySelector('[data-people-load-more]')?.offsetParent),
+        };
+    JS, 10000);
+
+    expect($initial['visible'])->toBe(12)
+        ->and($initial['overflow'])->toBeFalse()
+        ->and($initial['loadMore'])->toBeTrue();
+
+    $page->click('[data-people-load-more]');
+
+    $expanded = waitForBrowserValue($page, <<<'JS'
+        const tiles = Array.from(document.querySelectorAll('[data-person-tile]'));
+
+        if (tiles.filter((tile) => tile.offsetParent !== null).length !== 15) return null;
+
+        return {
+            visible: 15,
+            loadMore: Boolean(document.querySelector('[data-people-load-more]')?.offsetParent),
+        };
+    JS, 10000);
+
+    expect($expanded['visible'])->toBe(15)
+        ->and($expanded['loadMore'])->toBeFalse();
+
+    $page->fill('[data-people-search]', 'Face 15');
+
+    $searched = waitForBrowserValue($page, <<<'JS'
+        const tiles = Array.from(document.querySelectorAll('[data-person-tile]'));
+        const visible = tiles.filter((tile) => tile.offsetParent !== null);
+
+        if (visible.length !== 1) return null;
+
+        return {
+            id: visible[0].dataset.personTile,
+            everyoneVisible: document.querySelector('[data-person-filter="all"]')?.offsetParent !== null,
+        };
+    JS, 10000);
+
+    expect($searched['id'])->not->toBeNull()
+        ->and($searched['everyoneVisible'])->toBeFalse();
+
+    $page->assertNoJavaScriptErrors();
+})->group('browser');
+
+test('the owner downloads only the photos matching the active filters', function () {
+    $gallery = Gallery::factory()->for($this->team)->create();
+    $match = Photo::factory()->for($gallery)->create([
+        'name' => 'boda.jpg',
+        'status' => 'processed',
+        'rating' => 5,
+        'favorited_at' => now(),
+    ]);
+    Photo::factory()->for($gallery)->create(['name' => 'otra.jpg', 'status' => 'processed']);
+
+    $this->actingAs($this->user);
+
+    $page = visit('/galleries/'.$gallery->id);
+    waitForAlpine($page, '[role=tablist] button');
+
+    $page->click('[data-favorites-tab]');
+
+    $filtered = waitForBrowserValue($page, <<<'JS'
+        const cards = document.querySelectorAll('[data-photo-card]');
+
+        if (cards.length !== 1) return null;
+
+        const tabs = document.querySelector('[role=tablist]');
+        const buttons = Array.from(tabs?.querySelectorAll('button') ?? []);
+
+        return {
+            cards: cards.length,
+            downloadFiltered: Boolean(document.querySelector('[data-download-filtered]')),
+            tabsOverflow: tabs ? tabs.scrollWidth > tabs.clientWidth + 1 : false,
+            wrappedTabs: buttons.some((button) => button.getBoundingClientRect().height > 48),
+        };
+    JS, 15000);
+
+    expect($filtered['cards'])->toBe(1)
+        ->and($filtered['downloadFiltered'])->toBeFalse()
+        ->and($filtered['tabsOverflow'])->toBeFalse()
+        ->and($filtered['wrappedTabs'])->toBeFalse();
+
+    // The Download tab in the main bar opens the chooser: whole gallery or
+    // the active selection preserved from the Photos filter.
+    $page->click('[data-download-tab]');
+
+    $chooser = waitForBrowserValue($page, <<<'JS'
+        const chooser = document.querySelector('[data-download-scope-chooser]');
+        const summary = document.querySelector('[data-download-selection]');
+
+        if (! chooser || chooser.offsetParent === null) return null;
+        if (! summary || summary.offsetParent === null) return null;
+
+        return {
+            all: chooser.querySelector('[data-download-scope="all"]')?.textContent.replace(/\s+/g, ' ').trim(),
+            selection: chooser.querySelector('[data-download-scope="selection"]')?.textContent.replace(/\s+/g, ' ').trim(),
+            summary: summary.textContent.replace(/\s+/g, ' ').trim(),
+        };
+    JS, 15000);
+
+    expect($chooser['all'])->toContain('Whole gallery')
+        ->and($chooser['selection'])->toContain('Filtered selection (1 photo)')
+        ->and($chooser['selection'])->toContain('Favorites')
+        ->and($chooser['summary'])->toContain('1 photo matches your filters');
+
+    $page->click('[data-download-scope="all"]');
+
+    $allScope = waitForBrowserValue($page, <<<'JS'
+        const summary = document.querySelector('[data-download-selection]');
+        const pressed = document.querySelector('[data-download-scope="all"]')?.getAttribute('aria-pressed');
+
+        return pressed === 'true' && (! summary || summary.offsetParent === null) ? 1 : null;
+    JS, 15000);
+
+    expect($allScope)->toBe(1);
+
+    $page->assertNoJavaScriptErrors();
+})->group('browser');
+
+test('the header opens manage sections with share link and no modal overflow', function () {
+    $gallery = Gallery::factory()->for($this->team)->shared()->create(['name' => 'Cumpleaños']);
+    Photo::factory()->for($gallery)->create(['status' => 'processed']);
+
+    $this->actingAs($this->user);
+
+    $page = visit('/galleries/'.$gallery->id);
+    waitForAlpine($page, '[role=tablist] button');
+
+    $headerButtons = waitForBrowserValue($page, <<<'JS'
+        const buttons = Array.from(document.querySelectorAll('header [data-test^="open-"]'))
+            .filter((button) => button.offsetParent !== null)
+            .map((button) => button.innerText.trim());
+
+        return buttons.length === 3 ? buttons : null;
+    JS, 10000);
+
+    expect($headerButtons)->toBe(['Manage', 'Share', 'Add files']);
+
+    $page->click('[data-test="open-share-modal"]');
+
+    $share = waitForBrowserValue($page, <<<'JS'
+        const manage = document.querySelector('[data-gallery-manage]');
+        const form = document.querySelector('#gallery-share-form');
+        const link = form?.querySelector('input[readonly]')?.value ?? '';
+        const stop = form?.querySelector('[data-test="stop-sharing"]');
+
+        return manage && link.includes('/shares/') && stop
+            ? { link, stop: stop.innerText.trim() }
+            : null;
+    JS, 15000);
+
+    expect($share['link'])->toContain('/shares/')
+        ->and($share['stop'])->toBe('Stop sharing');
+
+    $page->click('[data-manage-section="gallery"]');
+
+    $galleryForm = waitForBrowserValue($page, <<<'JS'
+        const form = document.querySelector('#gallery-edit-form');
+        const publicToggle = form?.querySelector('[data-test="gallery-public-toggle"]');
+        const deleteButton = document.querySelector('[data-test="delete-gallery"]');
+
+        return form && publicToggle && deleteButton && deleteButton.offsetParent !== null ? 1 : null;
+    JS, 15000);
+
+    expect($galleryForm)->toBe(1);
+
+    $galleryCameraShortcut = waitForBrowserValue($page, <<<'JS'
+        const shortcut = document.querySelector('#gallery-edit-form [data-camera-shortcut] button');
+        return shortcut && shortcut.offsetParent !== null ? 1 : null;
+    JS, 10000);
+
+    expect($galleryCameraShortcut)->toBe(1);
+
+    $page->click('[data-camera-shortcut-button]');
+
+    $camera = waitForBrowserValue($page, <<<'JS'
+        const panel = document.querySelector('[data-camera-upload]');
+        const inline = panel?.innerText.includes('Receive photos in this gallery');
+        const keepsOriginalSize = panel?.innerText.includes('Keep photos at their original size');
+        const modal = document.querySelector('#live-upload');
+
+        return panel && inline && ! keepsOriginalSize && ! modal ? 1 : null;
+    JS, 15000);
+
+    expect($camera)->toBe(1);
+    $page->assertNoJavascriptErrors();
+})->group('browser');
+
+test('the gallery details form saves from the manage section', function () {
+    $gallery = Gallery::factory()->for($this->team)->create([
+        'name' => 'Old name',
+        'expiration_date' => now()->addMonth(),
+    ]);
+    Photo::factory()->for($gallery)->create(['status' => 'processed']);
+
+    $this->actingAs($this->user);
+
+    $page = visit('/galleries/'.$gallery->id);
+    waitForAlpine($page, '[role=tablist] button');
+
+    $page->click('[data-test="open-manage"]');
+
+    waitForBrowserValue($page, <<<'JS'
+        return document.querySelector('#gallery-edit-form input[type="text"]') ? 1 : null;
+    JS, 15000);
+
+    $page->type('#gallery-edit-form input[type="text"]', 'New name')
+        ->keys('#gallery-edit-form input[type="text"]', 'Tab');
+
+    $saved = waitForBrowserValue($page, <<<'JS'
+        const heading = document.querySelector('main h1')?.innerText.includes('New name');
+        const saveButton = document.querySelector('[data-test="save-gallery-details"]');
+        const feedback = document.querySelector('[data-test="gallery-saved-feedback"]');
+        const style = feedback ? getComputedStyle(feedback) : null;
+
+        return heading && ! saveButton && feedback && style.display !== 'none' && style.visibility !== 'hidden' && Number(style.opacity) > 0 ? 1 : null;
+    JS, 15000);
+
+    expect($saved)->toBe(1);
+    expect($gallery->fresh()->name)->toBe('New name');
 
     $page->assertNoJavascriptErrors();
 })->group('browser');

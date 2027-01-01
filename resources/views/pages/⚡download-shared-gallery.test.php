@@ -69,7 +69,7 @@ test('visitors with unlocked gallery can request the password-protected download
 });
 
 test('a downloadable shared gallery can request only favorites as a zip archive', function () {
-    $gallery = Gallery::factory()->shared()->downloadable()->create(['ulid' => '1234ABC', 'name' => 'Example Gallery']);
+    $gallery = Gallery::factory()->shared()->selectable()->downloadable()->create(['ulid' => '1234ABC', 'name' => 'Example Gallery']);
     $gallery->addPhoto(UploadedFile::fake()->image('photo1.jpg'))->toggleFavorite();
     $gallery->addPhoto(UploadedFile::fake()->image('photo2.jpg'));
 
@@ -78,6 +78,7 @@ test('a downloadable shared gallery can request only favorites as a zip archive'
             'gallery' => $gallery,
             'slug' => $gallery->slug,
             'activeTab' => 'download',
+            'favorites' => 1,
         ]));
 
     $this->assertDatabaseHas('gallery_archives', [
@@ -104,7 +105,7 @@ test('a ready shared archive redirects to a presigned storage url', function () 
 });
 
 test('a shared favorites download queues a favorites archive', function () {
-    $gallery = Gallery::factory()->shared()->downloadable()->create(['ulid' => '1234ABC', 'name' => 'Example Gallery']);
+    $gallery = Gallery::factory()->shared()->selectable()->downloadable()->create(['ulid' => '1234ABC', 'name' => 'Example Gallery']);
     $gallery->addPhoto(UploadedFile::fake()->image('photo1.jpg'))->toggleFavorite();
 
     get(route('shares.download', ['gallery' => $gallery, 'favorites' => true]))
@@ -112,6 +113,7 @@ test('a shared favorites download queues a favorites archive', function () {
             'gallery' => $gallery,
             'slug' => $gallery->slug,
             'activeTab' => 'download',
+            'favorites' => 1,
         ]));
 
     $this->assertDatabaseHas('gallery_archives', [

@@ -341,7 +341,7 @@ describe('Live Session Original Size', function () {
         expect($component->get('keepOriginalSize'))->toBeTrue();
     });
 
-    it('syncs the edit gallery modal with the camera upload modal', function () {
+    it('syncs the gallery form with the inline camera upload state', function () {
         $gallery = Gallery::factory()->for($this->team)->create(['keep_original_size' => true]);
 
         $component = Livewire::actingAs($this->user)->test('pages::galleries.show', ['gallery' => $gallery])
@@ -351,7 +351,7 @@ describe('Live Session Original Size', function () {
         expect($component->get('form')->keepOriginalSize)->toBeFalse();
     });
 
-    it('syncs the camera upload modal when the gallery is edited', function () {
+    it('syncs the camera upload state when the gallery is edited', function () {
         $gallery = Gallery::factory()->for($this->team)->create([
             'keep_original_size' => true,
             'expiration_date' => now()->addMonth()->startOfDay(),
@@ -367,6 +367,41 @@ describe('Live Session Original Size', function () {
         expect($component->get('keepOriginalSize'))->toBeFalse();
     });
 
+    it('toggles the original size preference directly from the gallery manage section', function () {
+        $gallery = Gallery::factory()->for($this->team)->create(['keep_original_size' => true]);
+
+        $component = Livewire::actingAs($this->user)
+            ->test('pages::galleries.show', ['gallery' => $gallery])
+            ->call('openManage', 'gallery')
+            ->assertSeeHtml('data-test="gallery-keep-original-toggle"')
+            ->call('toggleKeepOriginalSize');
+
+        expect($gallery->fresh()->keep_original_size)->toBeFalse()
+            ->and($component->get('keepOriginalSize'))->toBeFalse()
+            ->and($component->get('form')->keepOriginalSize)->toBeFalse();
+
+        $component->call('toggleKeepOriginalSize');
+
+        expect($gallery->fresh()->keep_original_size)->toBeTrue()
+            ->and($component->get('keepOriginalSize'))->toBeTrue();
+    });
+
+    it('autosaves gallery details from the manage gallery form', function () {
+        $gallery = Gallery::factory()->for($this->team)->create([
+            'name' => 'Old name',
+            'expiration_date' => now()->addMonth(),
+        ]);
+
+        $component = Livewire::actingAs($this->user)
+            ->test('pages::galleries.show', ['gallery' => $gallery])
+            ->call('openManage', 'gallery')
+            ->set('form.name', 'New name')
+            ->assertHasNoErrors()
+            ->assertDispatched('gallery-settings-saved');
+
+        expect($gallery->fresh()->name)->toBe('New name');
+    });
+
     it('stores the choice on the gallery and remembers it for new galleries', function () {
         $gallery = Gallery::factory()->for($this->team)->create(['keep_original_size' => false]);
 
@@ -379,7 +414,7 @@ describe('Live Session Original Size', function () {
 });
 
 describe('Live Camera Upload', function () {
-    it('opens the live upload modal when arriving with the live flag', function () {
+    it('opens the inline camera upload tab when arriving with the live flag', function () {
         Subscription::factory()->for($this->user->currentTeam, 'owner')->create();
 
         $gallery = Gallery::factory()->for($this->team)->create();
@@ -388,6 +423,8 @@ describe('Live Camera Upload', function () {
         Livewire::actingAs($this->user)->withQueryParams(['live' => '1'])
             ->test('pages::galleries.show', ['gallery' => $gallery])
             ->assertHasNoErrors()
+            ->assertSet('activeTab', 'manage')
+            ->assertSet('manageSection', 'camera')
             ->assertSee('Camera setup');
     });
 
@@ -397,8 +434,10 @@ describe('Live Camera Upload', function () {
         $gallery = Gallery::factory()->for($this->team)->create();
 
         Livewire::actingAs($this->user)->test('pages::galleries.show', ['gallery' => $gallery])
+            ->call('openManage', 'camera')
             ->assertDontSee('Unlock camera upload')
-            ->assertSee('Camera upload');
+            ->assertSee('Camera upload')
+            ->assertSee('Receive photos in this gallery');
     });
 
     it('provisions a camera account for a free team', function () {
@@ -442,7 +481,8 @@ describe('Live Camera Upload', function () {
             expect($account->password)->toMatch('/^\d{8}$/');
         });
 
-        $component->assertSee(FtpAccount::first()->username);
+        $component->call('openManage', 'camera')
+            ->assertSee(FtpAccount::first()->username);
     });
 
     it('stops routing uploads when toggled again without touching the credentials', function () {
@@ -466,6 +506,7 @@ describe('Live Camera Upload', function () {
         FtpAccount::factory()->for($this->team)->create(['active_gallery_id' => $otherGallery->id]);
 
         Livewire::actingAs($this->user)->test('pages::galleries.show', ['gallery' => $gallery])
+            ->call('openManage', 'camera')
             ->assertSee('Other Gallery');
     });
 

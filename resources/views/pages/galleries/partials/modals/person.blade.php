@@ -5,7 +5,7 @@
         <div>
             <x-ts-heading size="lg">{{ __('Edit person') }}</x-ts-heading>
             <x-ts-subheading>
-                {{ __('Give this person a name or fix which faces belong together.') }}
+                {{ __('Give this person a name, link them to a client, or fix which faces belong together.') }}
             </x-ts-subheading>
         </div>
 
@@ -20,9 +20,29 @@
                 />
                 <x-ts-error name="personName" />
 
+                <div data-person-client-field>
+                    <x-ts-select
+                        wire:model="personCustomerId"
+                        :label="__('Client')"
+                        searchable
+                        data-person-client-select
+                    >
+                        <x-ts-select-option value="">{{ __('No client') }}</x-ts-select-option>
+                        @foreach ($this->customers as $customer)
+                            <x-ts-select-option value="{{ $customer->id }}">
+                                {{ $customer->name }}{{ $customer->email ? " ({$customer->email})" : '' }}
+                            </x-ts-select-option>
+                        @endforeach
+                    </x-ts-select>
+                    <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                        {{ __('Linking a client uses the client name in the gallery. Only the photographer can change this link.') }}
+                    </p>
+                    <x-ts-error name="personCustomerId" />
+                </div>
+
                 <div class="flex justify-end">
                     <x-ts-button type="submit" variant="primary" icon="check" data-person-save>
-                        {{ __('Save name') }}
+                        {{ __('Save person') }}
                     </x-ts-button>
                 </div>
             </form>

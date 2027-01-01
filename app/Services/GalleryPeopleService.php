@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Customer;
 use App\Models\Gallery;
 use App\Models\GalleryPerson;
 use App\Models\Photo;
@@ -20,6 +21,39 @@ use Illuminate\Validation\ValidationException;
  */
 class GalleryPeopleService
 {
+    /**
+     * Normalize a list of person ids and keep only people from this gallery
+     * that still have at least one visible face. Shared by the owner/shared
+     * filters and download validation so every entry point accepts the same
+     * ids in the same canonical order.
+     *
+     * @param  array<int, mixed>  $ids
+     * @return list<int>
+     */
+    public function validPersonIds(Gallery $gallery, array $ids): array
+    {
+        $requested = collect($ids)
+            ->map(fn ($id) => (int) $id)
+            ->filter(fn (int $id) => $id > 0)
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+
+        if ($requested === []) {
+            return [];
+        }
+
+        $valid = $gallery->people()
+            ->whereKey($requested)
+            ->whereHas('faces', fn ($query) => $query->where('is_ignored', false))
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        return array_values(array_intersect($requested, $valid));
+    }
+
     /**
      * People that still have at least one face, ordered by how many photos
      * they appear in (most useful first) and then by stable gallery position.
@@ -57,6 +91,7 @@ class GalleryPeopleService
         }
 
         $people = $gallery->people()
+            ->with('customer:id,name')
             ->whereKey(array_keys($counts))
             ->orderBy('position')
             ->orderBy('id')
@@ -154,12 +189,13 @@ class GalleryPeopleService
 
         return [
             'people' => $gallery->people()
+                ->with('customer:id,name')
                 ->whereIn('id', $faces->pluck('person_id')->filter()->unique()->values()->all())
                 ->orderBy('id')
-                ->get(['id', 'name'])
+                ->get(['id', 'name', 'customer_id'])
                 ->map(fn (GalleryPerson $person) => [
                     'id' => $person->id,
-                    'name' => $person->name,
+                    'name' => $person->displayName(),
                 ])
                 ->values()
                 ->all(),
@@ -187,7 +223,7 @@ class GalleryPeopleService
      */
     public function applyClusters(Gallery $gallery, array $clusters, array $ignoredFaceIds = []): array
     {
-        return DB::transaction(function () use ($gallery, $clusters, $ignoredFaceIds) {
+        $result = DB::transaction(function () use ($gallery, $clusters, $ignoredFaceIds) {
             Gallery::query()->whereKey($gallery->id)->lockForUpdate()->first();
 
             $unassigned = PhotoFace::query()
@@ -267,6 +303,12 @@ class GalleryPeopleService
 
             return ['created' => $created, 'assigned' => $assigned, 'ignored' => $ignored];
         });
+
+        if ($result['assigned'] > 0 || $result['ignored'] > 0) {
+            app(GalleryArchiveService::class)->invalidate($gallery, ['selection']);
+        }
+
+        return $result;
     }
 
     /**
@@ -291,7 +333,7 @@ class GalleryPeopleService
             return null;
         }
 
-        return DB::transaction(function () use ($gallery, $sourceId, $targetId) {
+        $target = DB::transaction(function () use ($gallery, $sourceId, $targetId) {
             Gallery::query()->whereKey($gallery->id)->lockForUpdate()->first();
 
             $people = $gallery->people()->whereKey([$sourceId, $targetId])->get()->keyBy('id');
@@ -314,6 +356,12 @@ class GalleryPeopleService
 
             return $target->fresh();
         });
+
+        if ($target) {
+            app(GalleryArchiveService::class)->invalidate($gallery, ['selection']);
+        }
+
+        return $target;
     }
 
     /**
@@ -322,7 +370,9 @@ class GalleryPeopleService
      */
     public function ignoreFace(Gallery $gallery, int $faceId): void
     {
-        DB::transaction(function () use ($gallery, $faceId) {
+        $changed = false;
+
+        DB::transaction(function () use ($gallery, $faceId, &$changed) {
             Gallery::query()->whereKey($gallery->id)->lockForUpdate()->first();
 
             $face = PhotoFace::query()
@@ -333,6 +383,8 @@ class GalleryPeopleService
             if (! $face) {
                 return;
             }
+
+            $changed = true;
 
             $personId = $face->person_id;
             $face->forceFill(['person_id' => null, 'is_ignored' => true])->save();
@@ -351,6 +403,10 @@ class GalleryPeopleService
             self::reposition($gallery);
             Photo::invalidateGalleryQueryCache($gallery->id);
         });
+
+        if ($changed) {
+            app(GalleryArchiveService::class)->invalidate($gallery, ['selection']);
+        }
     }
 
     /**
@@ -420,10 +476,10 @@ class GalleryPeopleService
     }
 
     /**
-     * Validate and apply a name submitted from the UI. Returns a validation
-     * error instead of silently truncating an over-long label.
+     * Save the owner-managed identity of a person: custom fallback name and
+     * optional team client link. Client names take precedence in displayName().
      */
-    public function renameFromInput(Gallery $gallery, int $personId, ?string $name): GalleryPerson
+    public function updatePersonIdentity(Gallery $gallery, int $personId, ?string $name, ?int $customerId = null): GalleryPerson
     {
         $person = $gallery->people()->whereKey($personId)->firstOrFail();
 
@@ -435,6 +491,26 @@ class GalleryPeopleService
             ]);
         }
 
-        return $this->rename($person, $name);
+        $customer = null;
+
+        if ($customerId !== null) {
+            $customer = Customer::query()
+                ->where('team_id', $gallery->team_id)
+                ->whereKey($customerId)
+                ->first();
+
+            if (! $customer) {
+                throw ValidationException::withMessages([
+                    'personCustomerId' => __('The selected client does not belong to this team.'),
+                ]);
+            }
+        }
+
+        $person->forceFill([
+            'name' => $name === '' ? null : $name,
+            'customer_id' => $customer?->id,
+        ])->save();
+
+        return $person->load('customer');
     }
 }

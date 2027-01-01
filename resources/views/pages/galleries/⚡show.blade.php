@@ -41,15 +41,6 @@ new class extends Component
 
     public bool $adjustingCover = false;
 
-    /**
-     * Kept for the shared `RevealsGalleryPhoto` trait, which still knows the
-     * legacy `favorited` tab. The owner wall normalises that tab to the
-     * favourites filter on All photos before revealing a photo.
-     */
-    public int $favoritePhotoLimit = self::PHOTO_PAGE_SIZE;
-
-    public int $commentedPhotoLimit = self::PHOTO_PAGE_SIZE;
-
     public int $archivedPhotoLimit = self::PHOTO_PAGE_SIZE;
 
     /** Archived photo ids awaiting the "delete all" confirmation. */
@@ -69,9 +60,6 @@ new class extends Component
      */
     #[Url(as: 'rating')]
     public ?int $ratingFilter = null;
-
-    #[Url(as: 'favorites')]
-    public bool $favoritesOnly = false;
 
     #[Url(as: 'sort')]
     public string $sortField = 'name';
@@ -107,7 +95,17 @@ new class extends Component
             $this->favoritesOnly = true;
         }
 
+        if ($this->activeTab === 'commented') {
+            $this->activeTab = 'all';
+            $this->commentsOnly = true;
+        }
+
         $this->normalizePeopleFilter();
+        $this->normalizeShortcutFilters();
+
+        if ($this->activeTab === 'sync' && ! $this->syncEnabled) {
+            $this->activeTab = 'all';
+        }
 
         // The Archived tab only exists while something is archived. A stale
         // link (`?activeTab=archived` after a restore, or browser back) would
@@ -117,7 +115,8 @@ new class extends Component
         $this->revealRequestedPhoto();
 
         if (request()->boolean('live')) {
-            $this->openModal('live-upload');
+            $this->activeTab = 'manage';
+            $this->manageSection = 'camera';
         }
     }
 
@@ -125,16 +124,7 @@ new class extends Component
 
     public function update()
     {
-        $this->authorize('update', $this->gallery);
-
-        $this->form->update();
-
-        $this->gallery = $this->gallery->fresh();
-
-        // The camera upload modal shows the same gallery setting.
-        $this->keepOriginalSize = (bool) $this->gallery->keep_original_size;
-
-        $this->closeModal('edit');
+        $this->saveGalleryDetails();
     }
 
     public function delete()
@@ -157,12 +147,7 @@ new class extends Component
      */
     protected function revealIds(string $tab): \Illuminate\Support\Collection
     {
-        return match ($tab) {
-            'commented' => $this->commentedIds,
-            'archived' => $this->archivedIds,
-            'people' => $this->peoplePhotoIds,
-            default => $this->filteredPhotoIds,
-        };
+        return $tab === 'archived' ? $this->archivedIds : $this->filteredPhotoIds;
     }
 
     public bool $showFtpPassword = false;
@@ -186,7 +171,7 @@ new class extends Component
     x-on:drop.window="onDrop($event)"
 >
     {{-- Full-page drop target: files can be dropped anywhere in the gallery,
-         without opening the Add media modal first. --}}
+         without opening the Add files modal first. --}}
     <div
         x-show="dragActive"
         x-cloak
@@ -252,116 +237,42 @@ new class extends Component
             @endif
         </x-slot>
 
-        <div class="flex flex-wrap justify-end gap-4 max-sm:justify-start">
-            <x-dropdown position="bottom-end">
-                <x-slot:action>
-                    <x-ts-button
-                        icon="ellipsis-horizontal"
-                        variant="subtle"
-                        x-on:click="show = ! show"
-                        :aria-label="__('Actions')"
-                        data-gallery-actions
-                    />
-                </x-slot:action>
+        @php
+            $manageIsActive = $activeTab === 'manage';
+            $shareIsActive = $manageIsActive && $manageSection === 'share';
+        @endphp
 
-                <x-dropdown.items
-                    :text="__('Download')"
-                    icon="cloud-arrow-down"
-                    wire:click="showTab('download')"
-                    x-on:click="show = false"
-                />
+        <div class="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:justify-end">
+            <x-ts-button
+                variant="outline"
+                icon="cog-6-tooth"
+                wire:click="openManage('gallery')"
+                class="max-sm:w-full border-zinc-300! bg-white! text-zinc-700! dark:border-white/15! dark:bg-white/5! dark:text-zinc-300! {{ $manageIsActive ? 'border-brand-green/40! bg-brand-sage-soft! text-brand-green! dark:border-brand-sage/40! dark:bg-brand-sage/10! dark:text-brand-sage!' : '' }}"
+                data-test="open-manage"
+            >
+                {{ __('Manage') }}
+            </x-ts-button>
 
-                @if ($gallery->coverPhoto)
-                    <x-dropdown.items
-                        :text="__('Adjust Cover Focus')"
-                        icon="viewfinder-circle"
-                        wire:click="$set('adjustingCover', true)"
-                        x-on:click="show = false"
-                    />
-                    <x-dropdown.items
-                        :text="__('Remove as Cover')"
-                        icon="x-mark"
-                        wire:click="removeAsCover({{ $gallery->coverPhoto->id }})"
-                        x-on:click="show = false"
-                    />
-                @endif
-
-                @if ($this->totalFavorites > 0)
-                    <x-dropdown.items
-                        :text="__('Export favorites')"
-                        icon="arrow-path"
-                        x-on:click="show = false; $tsui.open.modal('favorite-list')"
-                        data-export-favorites-menu
-                    />
-                @endif
-
-                @if ($this->canUsePeopleFeature && $this->facesNeedWork)
-                    <x-dropdown.items
-                        :text="__('Detect people')"
-                        icon="user-group"
-                        x-on:click="show = false; window.loadPicstomeFaces({{ $gallery->id }}, {{ Illuminate\Support\Js::from($gallery->name) }})"
-                        data-detect-people-menu
-                    />
-                @endif
-                <x-dropdown.items
-                    :text="__('Camera upload')"
-                    icon="camera"
-                    x-on:click="show = false; $tsui.open.modal('live-upload')"
-                />
-                <x-dropdown.items
-                    :text="__('Edit')"
-                    icon="pencil-square"
-                    x-on:click="show = false; $tsui.open.modal('edit')"
-                />
-                <x-dropdown.items
-                    :text="$gallery->is_public ? __('Make private') : __('Make public')"
-                    :icon="$gallery->is_public ? 'eye-slash' : 'eye'"
-                    wire:click="togglePublic"
-                    x-on:click="show = false"
-                />
-                <x-dropdown.items
-                    :text="__('Delete')"
-                    icon="trash"
-                    x-on:click="show = false; $tsui.open.modal('delete-gallery')"
-                    class="text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-500/10"
-                />
-            </x-dropdown>
-
-            @if ($gallery->is_shared)
-                <x-ts-button-group>
-                    <x-ts-button wire:click="disableSharing" variant="primary" class="btn-ink rounded-e-none!">
-                        {{ __('Stop sharing') }}
-                    </x-ts-button>
-                    <x-dropdown position="bottom-end">
-                        <x-slot:action>
-                            <x-ts-button icon="chevron-down" variant="primary" class="btn-ink -ms-px rounded-s-none!" x-on:click="show = ! show" />
-                        </x-slot:action>
-
-                        <x-dropdown.items
-                            :text="__('Get share link')"
-                            icon="link"
-                            x-on:click="show = false; $tsui.open.modal('share-link')"
-                        />
-                        <x-dropdown.items
-                            :text="__('Share settings')"
-                            icon="cog"
-                            x-on:click="show = false; $tsui.open.modal('share')"
-                        />
-                    </x-dropdown>
-                </x-ts-button-group>
-            @else
-                <x-ts-modal-trigger name="share">
-                    <x-ts-button variant="primary" class="btn-ink" data-test="open-share-modal">{{ __('Share') }}</x-ts-button>
-                </x-ts-modal-trigger>
-            @endif
+            <x-ts-button
+                variant="outline"
+                icon="share"
+                wire:click="openManage('share')"
+                class="max-sm:w-full btn-outline-brand {{ $shareIsActive ? 'bg-brand-sage-soft! border-brand-green/40!' : '' }}"
+                data-test="open-share-modal"
+            >
+                {{ __('Share') }}
+            </x-ts-button>
 
             <span
+                class="max-sm:col-span-2"
                 x-data
                 x-bind:class="$store.uploads.faceScanBusy ? 'pointer-events-none opacity-50' : ''"
                 x-bind:aria-disabled="$store.uploads.faceScanBusy ? 'true' : 'false'"
             >
                 <x-ts-modal-trigger name="add-photos">
-                    <x-ts-button variant="primary">{{ __('Add media') }}</x-ts-button>
+                    <x-ts-button variant="primary" icon="arrow-up-tray" class="max-sm:w-full" data-test="open-add-files">
+                        {{ __('Add files') }}
+                    </x-ts-button>
                 </x-ts-modal-trigger>
             </span>
         </div>
@@ -370,9 +281,6 @@ new class extends Component
     @include('pages.galleries.partials.photo-wall')
 
     @include('pages.galleries.partials.modals.add-photos')
-    @include('pages.galleries.partials.modals.share')
-    @include('pages.galleries.partials.modals.live-upload')
-    @include('pages.galleries.partials.modals.edit')
     @include('pages.galleries.partials.modals.favorites')
     @if ($this->canUsePeopleFeature)
         @include('pages.galleries.partials.modals.person')

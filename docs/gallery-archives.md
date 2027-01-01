@@ -1,16 +1,23 @@
 # Gallery ZIP archives
 
-Full-gallery downloads are generated on demand and served as a single ZIP from
-object storage. The application never builds a gallery ZIP while a gallery is
-being viewed, shared or edited.
+Downloads are generated on demand and served as a single ZIP from object
+storage. The application never builds a gallery ZIP while a gallery is being
+viewed, shared or edited. The Download tab can prepare the whole gallery or the
+exact set matched by the active grid filters.
 
 ## Content rules
 
-The ZIP contains one entry per current gallery photo:
+The ZIP contains one entry per current gallery photo, narrowed to the active
+selection when the user chooses a filtered download:
 
 - processed images (JPG, PNG or TIFF) stored on `photos.path`;
 - videos stored on `photos.path`;
-- PDFs stored on `photos.path`.
+- PDFs stored on `photos.path`;
+- filters use the same `GalleryPhotoQuery` criteria as the grid: favorites,
+  owner rating (never exposed to shared clients), comments, and people (all
+  selected people must appear on the photo, ignoring ignored faces). Sorting
+  and direction do not change the selected set and are not part of the archive
+  fingerprint.
 
 It never contains RAW files. When a RAW was processed, the extracted JPEG is
 already stored on `photos.path` and is the entry that goes into the ZIP. If a
@@ -25,9 +32,11 @@ are deduplicated.
 
 ## Lifecycle
 
-1. A download is requested from the owner or shared gallery Download tab. The
-   Prepare download button opens a confirmation modal; nothing is generated
-   until the visitor confirms.
+1. A download is requested from the owner or shared gallery Download tab. With
+   active filters the panel asks whether to download the whole gallery or the
+   filtered selection (showing the active filter labels). The Prepare download
+   button opens a confirmation modal; nothing is generated until the visitor
+   confirms.
 2. `GalleryArchiveService` creates or reuses a `gallery_archives` row and
    dispatches `BuildGalleryArchive`.
 3. The job builds the ZIP in a temporary file on the queue worker and uploads
@@ -38,28 +47,51 @@ are deduplicated.
 6. `gallery-archives:prune --force`, scheduled daily, deletes expired objects
    and old archive rows.
 
-The archive row keeps the filename, size, content counts, generated date,
-expiry, download count and failure reason. The owner and shared Download tabs
-show this information.
+The archive row keeps the filename, canonical `selection` JSON criteria,
+fingerprint, size, content counts, generated date, expiry, download count and
+failure reason. The owner and shared Download tabs show this information plus
+an "Available downloads" list of the latest active archive per distinct
+selection, each labelled with its filters and direct download link when ready.
+Shared viewers never see archives containing the internal rating filter.
 
 ## Invalidation
 
 A ZIP is immutable, so changing a photo invalidates the whole archive:
 
-- photo created, updated (name/path/raw path/disk/size/status/versions) or
-  deleted;
-- gallery renamed or its `keep_original_size` setting changed.
+- photo created, updated (name/path/raw path/disk/size/status/versions),
+  favorited, rated, archived/unarchived or deleted;
+- comments created or deleted (for the comments filter);
+- gallery renamed or its `keep_original_size` setting changed;
+- gallery people changed by clustering, merge, removing a face or a new face
+  scan (for people-filtered archives).
 
 The archive is marked `expired` immediately and an object-deletion job is
 queued. The archive stops being served at once; the queue worker removes the
 S3 object shortly afterwards, outside the web request. The next download
 request generates a new archive. Rows are kept as history until pruned.
-Favorite changes only invalidate the `favorites` variant; they do not invalidate
-the full-gallery archive.
+Favorite changes only invalidate the `favorites` and `selection` variants; they
+do not invalidate the full-gallery archive.
 
 If a photo changes while a ZIP is being built, the build checks the archive
 status every 25 photos and again before/after upload. A cancelled build does
 not upload a stale ZIP.
+
+## Filtered selections
+
+`GalleryArchiveService` accepts either the legacy `'all'`/`'favorites'`
+variants or a canonical criteria array (`favorites`, `rating`, `comments`,
+`people`). All/favorites fingerprints stay stable for existing rows; any other
+combination uses `variant = 'selection'` and stores the criteria in the nullable
+`gallery_archives.selection` JSON column added by
+`2026_12_31_165509_add_selection_to_gallery_archives_table`. The migration is
+additive. Its `down()` removes `variant = 'selection'` rows (their criteria
+cannot be reconstructed without the column) and drops the column; existing
+whole-gallery and favorites archive rows remain usable.
+
+Downloads for a selection reuse the same fingerprint and cached grid query
+semantics. Invalidating `selection` archives is deliberately conservative: any
+photo, comment, rating, favorite, archive-state or people-membership change
+marks active selection archives expired so the next request rebuilds them.
 
 ## Storage accounting
 
@@ -180,6 +212,13 @@ does not override FPM's request timeout.
 Gallery downloads always go through on-demand archives. The old streamed ZIP
 fallback and its feature flag have been removed. The `gallery_archives` table is
 additive, so it can remain in place if the application code is rolled back.
+
+Rolling back `2026_12_31_165509_add_selection_to_gallery_archives_table` deletes
+`variant = 'selection'` archive rows and drops the `selection` JSON column.
+Whole-gallery and favorites archives stay valid; filtered archives are rebuilt
+on demand if the migration is applied again. Stored ZIP objects from deleted
+selection rows are cleaned up by the normal archive prune job / storage
+lifecycle.
 
 ## Operations
 

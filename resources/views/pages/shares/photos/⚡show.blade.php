@@ -4,6 +4,7 @@ use App\Models\Gallery;
 use App\Models\Photo;
 use App\Models\PhotoComment;
 use App\Notifications\GuestPhotoCommented;
+use App\Services\GalleryPeopleService;
 use App\Services\GalleryPhotoQuery;
 use App\Traits\InteractsWithTallStackModals;
 use Illuminate\Support\Facades\Auth;
@@ -37,6 +38,12 @@ new #[Layout('layouts.guest', ['fullScreen' => true])] class extends Component
 
     #[Url(as: 'people')]
     public array $personIds = [];
+
+    #[Url(as: 'favorites')]
+    public bool $favoritesOnly = false;
+
+    #[Url(as: 'comments')]
+    public bool $commentsOnly = false;
 
     public $commentText = '';
 
@@ -79,52 +86,80 @@ new #[Layout('layouts.guest', ['fullScreen' => true])] class extends Component
             $this->personIds = [];
         }
 
-        $valid = $this->canUsePeopleFeature
-            ? $this->gallery->people()
-                ->whereIn('id', array_map('intval', $this->personIds))
-                ->whereHas('faces', fn ($query) => $query->where('is_ignored', false))
-                ->pluck('id')
-                ->map(fn ($id) => (int) $id)
-                ->all()
+        $this->personIds = $this->canUsePeopleFeature
+            ? app(GalleryPeopleService::class)->validPersonIds($this->gallery, $this->personIds)
             : [];
 
-        $selected = array_values(array_intersect(array_map('intval', $this->personIds), $valid));
-        sort($selected);
-        $this->personIds = $selected;
-
-        if ($this->navigateFavorites) {
-            $this->next = $this->photo->nextFavorite();
-            $this->previous = $this->photo->previousFavorite();
-        } elseif ($this->navigateCommented) {
-            $this->next = $this->photo->nextCommented();
-            $this->previous = $this->photo->previousCommented();
-        } elseif (filter_var($this->navigatePeople, FILTER_VALIDATE_BOOLEAN)) {
-            $ids = $this->peoplePhotoIds;
-            $this->next = $this->photo->neighborIn($ids, 1);
-            $this->previous = $this->photo->neighborIn($ids, -1);
-        } else {
-            $this->next = $this->photo->next();
-            $this->previous = $this->photo->previous();
+        // Legacy navigation flags map to the unified grid filters.
+        if (filter_var($this->navigateFavorites, FILTER_VALIDATE_BOOLEAN)) {
+            $this->favoritesOnly = true;
         }
+
+        if (filter_var($this->navigateCommented, FILTER_VALIDATE_BOOLEAN)) {
+            $this->commentsOnly = true;
+        }
+
+        if (! $this->gallery->is_share_selectable) {
+            $this->favoritesOnly = false;
+        }
+
+        if (! $this->gallery->are_comments_enabled) {
+            $this->commentsOnly = false;
+        }
+
+        if ($this->favoritesOnly) {
+            $this->commentsOnly = false;
+            $this->personIds = [];
+        } elseif ($this->commentsOnly) {
+            $this->personIds = [];
+        }
+
+        $this->navigateFavorites = false;
+        $this->navigateCommented = false;
+        $this->navigatePeople = false;
+
+        $ids = $this->currentIds;
+
+        $this->next = $this->photo->neighborIn($ids, 1);
+        $this->previous = $this->photo->neighborIn($ids, -1);
 
         $this->focusRequestedComment();
     }
 
+    #[Computed]
+    public function photoQuery(): GalleryPhotoQuery
+    {
+        return GalleryPhotoQuery::fromArray([
+            'favorites' => $this->favoritesOnly && $this->gallery->is_share_selectable,
+            'comments' => $this->commentsOnly && $this->gallery->are_comments_enabled,
+            'people' => $this->canUsePeopleFeature ? $this->personIds : [],
+        ]);
+    }
+
     /**
-     * Ordered ids for the client People tab. Uses the same cached query as the
-     * gallery grid so previous/next and the back link match what was clicked.
+     * Ordered ids for the currently active grid filters, shared with the
+     * gallery grid so previous/next match exactly what was clicked.
      *
      * @return \Illuminate\Support\Collection<int, int>
      */
     #[Computed]
-    public function peoplePhotoIds(): \Illuminate\Support\Collection
+    public function currentIds(): \Illuminate\Support\Collection
     {
-        if (! $this->canUsePeopleFeature || $this->personIds === []) {
+        if (! $this->photoQuery->hasFilters()) {
             return $this->gallery->readyPhotoIds();
         }
 
-        return GalleryPhotoQuery::fromArray(['people' => $this->personIds])
-            ->idsFor($this->gallery, 'all');
+        return $this->photoQuery->idsFor($this->gallery, 'all')
+            ->intersect($this->gallery->readyPhotoIds())
+            ->values();
+    }
+
+    protected function viewerUrl(Photo $photo): string
+    {
+        return route('shares.photos.show', [
+            'gallery' => $photo->gallery,
+            'photo' => $photo,
+        ] + $this->photoQuery->toQuery());
     }
 
     /**
@@ -169,19 +204,10 @@ new #[Layout('layouts.guest', ['fullScreen' => true])] class extends Component
     #[Computed]
     public function galleryUrl()
     {
-        $people = filter_var($this->navigatePeople, FILTER_VALIDATE_BOOLEAN)
-            && $this->canUsePeopleFeature;
-
-        $query = array_filter([
-            'activeTab' => $this->navigateFavorites ? 'favorited' : ($this->navigateCommented ? 'commented' : ($people ? 'people' : null)),
-            'people' => $people && $this->personIds !== [] ? array_values($this->personIds) : null,
-            'photo' => $this->photo->id,
-        ]);
-
-        $anchor = $this->navigateFavorites ? 'favorite-' : ($this->navigateCommented ? 'commented-' : ($people ? 'people-' : 'photo-'));
+        $query = $this->photoQuery->toQuery() + ['photo' => $this->photo->id];
 
         return route('shares.show', ['gallery' => $this->photo->gallery, 'slug' => $this->photo->gallery->slug] + $query)
-            .'#'.$anchor.$this->photo->id;
+            .'#photo-'.$this->photo->id;
     }
 
     /**
@@ -833,7 +859,7 @@ new #[Layout('layouts.guest', ['fullScreen' => true])] class extends Component
             {{-- Navigation first: previous / next live in the dock now. --}}
             @if ($previous)
                 <x-dock-button
-                    :href="route('shares.photos.show', ['gallery' => $photo->gallery, 'photo' => $previous, 'navigateCommented' => $navigateCommented ? true : null, 'navigateFavorites' => $navigateFavorites ? true : null, 'navigatePeople' => $navigatePeople ? true : null, 'people' => $navigatePeople && $personIds !== [] ? array_values($personIds) : null])"
+                    :href="$this->viewerUrl($previous)"
                     icon="chevron-left"
                     :label="__('Previous photo')"
                     hint="←"
@@ -844,7 +870,7 @@ new #[Layout('layouts.guest', ['fullScreen' => true])] class extends Component
 
             @if ($next)
                 <x-dock-button
-                    :href="route('shares.photos.show', ['gallery' => $photo->gallery, 'photo' => $next, 'navigateCommented' => $navigateCommented ? true : null, 'navigateFavorites' => $navigateFavorites ? true : null, 'navigatePeople' => $navigatePeople ? true : null, 'people' => $navigatePeople && $personIds !== [] ? array_values($personIds) : null])"
+                    :href="$this->viewerUrl($next)"
                     icon="chevron-right"
                     :label="__('Next photo')"
                     hint="→"

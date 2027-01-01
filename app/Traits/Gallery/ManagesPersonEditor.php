@@ -2,11 +2,13 @@
 
 namespace App\Traits\Gallery;
 
+use App\Models\Customer;
 use App\Models\Gallery;
 use App\Models\GalleryPerson;
 use App\Services\GalleryPeopleService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 
 /**
@@ -19,6 +21,9 @@ trait ManagesPersonEditor
     public ?int $editingPersonId = null;
 
     public string $personName = '';
+
+    /** Selected team client for this person, or '' for no client link. */
+    public $personCustomerId = '';
 
     public ?int $mergePersonInto = null;
 
@@ -60,6 +65,27 @@ trait ManagesPersonEditor
         return app(GalleryPeopleService::class)->peopleForGallery($this->personGallery());
     }
 
+    /**
+     * Team clients selectable from the owner person editor. Only gallery
+     * editors can load the customer list; shared visitors never reach this.
+     *
+     * @return Collection<int, Customer>
+     */
+    #[Computed]
+    public function customers(): Collection
+    {
+        $user = Auth::user();
+
+        if (! $user?->canSeePeopleFeature() || ! $user->can('update', $this->personGallery())) {
+            return new Collection;
+        }
+
+        return Customer::query()
+            ->where('team_id', $this->personGallery()->team_id)
+            ->orderBy('name')
+            ->get(['id', 'name', 'email']);
+    }
+
     #[Computed]
     public function editingPerson(): ?GalleryPerson
     {
@@ -69,11 +95,14 @@ trait ManagesPersonEditor
 
         return $this->personGallery()->people()
             ->whereKey($this->editingPersonId)
-            ->with(['faces' => fn ($query) => $query
-                ->where('is_ignored', false)
-                ->with('photo')
-                ->orderByDesc('quality')
-                ->orderBy('id')])
+            ->with([
+                'customer:id,name',
+                'faces' => fn ($query) => $query
+                    ->where('is_ignored', false)
+                    ->with('photo')
+                    ->orderByDesc('quality')
+                    ->orderBy('id'),
+            ])
             ->first();
     }
 
@@ -151,6 +180,7 @@ trait ManagesPersonEditor
 
         $this->editingPersonId = $person->id;
         $this->personName = (string) ($person->name ?? '');
+        $this->personCustomerId = $person->customer_id ?? '';
         $this->mergePersonInto = null;
         $this->mergeSearch = '';
         $this->resetValidation();
@@ -162,6 +192,7 @@ trait ManagesPersonEditor
     {
         $this->editingPersonId = null;
         $this->personName = '';
+        $this->personCustomerId = '';
         $this->mergePersonInto = null;
         $this->mergeSearch = '';
         $this->closeModal('edit-person');
@@ -178,20 +209,32 @@ trait ManagesPersonEditor
             return;
         }
 
+        $this->personCustomerId = filled($this->personCustomerId) ? $this->personCustomerId : null;
+
         $this->validate([
             'personName' => ['nullable', 'string', 'max:100'],
+            'personCustomerId' => [
+                'nullable',
+                'integer',
+                Rule::exists('customers', 'id')->where(
+                    fn ($query) => $query->where('team_id', $this->personGallery()->team_id)
+                ),
+            ],
+        ], [
+            'personCustomerId.exists' => __('The selected client does not belong to this team.'),
         ]);
 
-        app(GalleryPeopleService::class)->renameFromInput(
+        app(GalleryPeopleService::class)->updatePersonIdentity(
             $this->personGallery(),
             $this->editingPersonId,
             $this->personName,
+            $this->personCustomerId !== null ? (int) $this->personCustomerId : null,
         );
 
-        $this->toast()->success(__('Person renamed.'))->send();
+        $this->toast()->success(__('Person saved.'))->send();
         $this->closePersonEditor();
         $this->forgetPersonEditorComputed();
-        $this->afterPersonEditorMutation('rename');
+        $this->afterPersonEditorMutation('update');
     }
 
     public function mergePerson(): void
@@ -235,6 +278,7 @@ trait ManagesPersonEditor
         $this->toast()->success(__('People merged.'))->send();
         $this->editingPersonId = null;
         $this->personName = '';
+        $this->personCustomerId = '';
         $this->mergePersonInto = null;
         $this->mergeSearch = '';
         $this->closeModal('edit-person');
@@ -281,6 +325,7 @@ trait ManagesPersonEditor
     {
         unset(
             $this->people,
+            $this->customers,
             $this->editingPerson,
             $this->mergeTargets,
             $this->filteredMergeTargets,

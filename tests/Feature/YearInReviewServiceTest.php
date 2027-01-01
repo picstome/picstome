@@ -15,6 +15,14 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
+beforeEach(function () {
+    $this->travelTo('2026-12-31 12:00:00');
+});
+
+afterEach(function () {
+    $this->travelBack();
+});
+
 function yirSetCreatedAt(Model $model, string $date): void
 {
     $model->timestamps = false;

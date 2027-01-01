@@ -2,8 +2,10 @@
 
 use App\Jobs\ProcessPhoto;
 use App\Models\Gallery;
+use App\Models\GalleryPerson;
 use App\Models\Photo;
 use App\Models\PhotoComment;
+use App\Models\PhotoFace;
 use App\Models\PhotoVersion;
 use App\Models\Team;
 use App\Models\User;
@@ -164,6 +166,7 @@ describe('Gallery Viewing', function () {
         Photo::factory()->for($gallery)->create();
 
         $component = Livewire::actingAs($this->user)->test('pages::galleries.show', ['gallery' => $gallery])
+            ->assertSeeHtml('data-sync-tab')
             ->set('activeTab', 'sync');
 
         $component->assertSee('Sync with Picstome Sync')
@@ -206,7 +209,10 @@ describe('Gallery Viewing', function () {
 
         $component = Livewire::actingAs($this->user)->test('pages::galleries.show', ['gallery' => $gallery]);
 
-        $component->assertDontSee('Sync with Picstome Sync')
+        $component->assertDontSeeHtml('data-sync-tab')
+            ->set('activeTab', 'sync')
+            ->assertSet('activeTab', 'all')
+            ->assertDontSee('Sync with Picstome Sync')
             ->assertDontSee('Sync this gallery')
             ->assertDontSeeHtml('picstome://sync')
             ->assertSee('Rate your favorited images with the Picstome Rater desktop app.')
@@ -224,6 +230,7 @@ describe('Gallery Viewing', function () {
         Photo::factory()->for($gallery)->create();
 
         $component = Livewire::actingAs($this->user)->test('pages::galleries.show', ['gallery' => $gallery])
+            ->assertSeeHtml('data-sync-tab')
             ->set('activeTab', 'sync');
 
         $component->assertSee('Sync with Picstome Sync')
@@ -240,7 +247,10 @@ describe('Gallery Viewing', function () {
         $gallery = Gallery::factory()->for($this->team)->create();
         Photo::factory()->for($gallery)->create();
 
-        $component = Livewire::actingAs($this->user)->test('pages::galleries.show', ['gallery' => $gallery]);
+        $component = Livewire::actingAs($this->user)->test('pages::galleries.show', ['gallery' => $gallery])
+            ->assertDontSeeHtml('data-sync-tab')
+            ->set('activeTab', 'sync')
+            ->assertSet('activeTab', 'all');
 
         $component->assertDontSee('Sync with Picstome Sync')
             ->assertDontSeeHtml('picstome://sync');
@@ -321,21 +331,34 @@ describe('Gallery Viewing', function () {
         JS))->toBe(['centred' => true, 'nearBottom' => 6, 'radius' => true]);
     })->group('browser');
 
-    it('opens the favorite list from the actions menu', function () {
+    it('keeps export favorites in the tab bar and out of the manage gallery section', function () {
         $gallery = Gallery::factory()->for($this->team)->create();
         Photo::factory()->for($gallery)->favorited()->create();
 
         $this->actingAs($this->user);
 
         $page = visit("/galleries/{$gallery->id}");
+        waitForAlpine($page, '[role=tablist] button');
 
-        $page->click('[data-gallery-actions]');
+        $page->click('[data-test="open-manage"]');
 
-        waitForBrowserValue($page, <<<'JS'
-            return document.querySelector('[data-export-favorites-menu]') ? 1 : null;
+        $manage = waitForBrowserValue($page, <<<'JS'
+            const form = document.querySelector('#gallery-edit-form');
+            const duplicateActions = document.querySelectorAll('#gallery-edit-form [data-export-favorites-action]').length;
+
+            return form && duplicateActions === 0 ? 1 : null;
         JS, 10000);
 
-        $page->click('[data-export-favorites-menu]');
+        expect($manage)->toBe(1);
+
+        $page->click('[data-photos-tab]');
+
+        waitForBrowserValue($page, <<<'JS'
+            const exportIcon = document.querySelector('[data-export-favorites]');
+            return exportIcon && exportIcon.offsetParent !== null ? 1 : null;
+        JS, 10000);
+
+        $page->click('[data-export-favorites]');
 
         $opened = waitForBrowserValue($page, <<<'JS'
             const modal = document.querySelector('#favorite-list');
@@ -543,8 +566,9 @@ describe('Rating filters and sorting', function () {
             ->call('showFavorites')
             ->call('showTab', 'commented');
 
-        expect($component->get('activeTab'))->toBe('commented')
-            ->and($component->get('favoritesOnly'))->toBeFalse();
+        expect($component->get('activeTab'))->toBe('all')
+            ->and($component->get('favoritesOnly'))->toBeFalse()
+            ->and($component->get('commentsOnly'))->toBeTrue();
     });
 
     it('clears every filter and restarts paging', function () {
@@ -801,6 +825,93 @@ describe('Gallery Public Access', function () {
     });
 });
 
+describe('Unified gallery filters and filtered download', function () {
+    it('switches shortcut filters while keeping the rating filter and sends the active selection to download', function () {
+        config(['picstome.faces_feature_admin_only' => false]);
+
+        $gallery = Gallery::factory()->for($this->team)->create();
+        $match = Photo::factory()->for($gallery)->create(['name' => 'boda-ana.jpg', 'status' => 'processed', 'rating' => 5, 'favorited_at' => now()]);
+        $other = Photo::factory()->for($gallery)->create(['name' => 'retrato.jpg', 'status' => 'processed', 'rating' => 5, 'favorited_at' => now()]);
+        PhotoComment::factory()->for($match)->create();
+        $ana = GalleryPerson::factory()->for($gallery)->create(['name' => 'Ana']);
+        PhotoFace::factory()->for($match)->create(['gallery_id' => $gallery->id, 'person_id' => $ana->id]);
+
+        $component = Livewire::actingAs($this->user)->test('pages::galleries.show', ['gallery' => $gallery])
+            ->call('filterByRating', 5)
+            ->assertSet('ratingFilter', 5)
+            ->call('toggleFavorites')
+            ->assertSet('favoritesOnly', true)
+            ->assertSet('commentsOnly', false)
+            ->assertSet('personIds', []);
+
+        expect($component->instance()->downloadSelection)->toBe([
+            'favorites' => true,
+            'rating' => 5,
+        ]);
+
+        $component->call('toggleComments')
+            ->assertSet('commentsOnly', true)
+            ->assertSet('favoritesOnly', false)
+            ->assertSet('personIds', []);
+
+        expect($component->instance()->downloadSelection)->toBe([
+            'rating' => 5,
+            'comments' => true,
+        ]);
+
+        $component->call('filterByPerson', $ana->id)
+            ->assertSet('activeTab', 'all')
+            ->assertSet('peoplePanelOpen', true)
+            ->assertSet('favoritesOnly', false)
+            ->assertSet('commentsOnly', false)
+            ->assertSet('ratingFilter', 5);
+
+        expect($component->instance()->filteredPhotoIds->all())->toBe([$match->id])
+            ->and($component->instance()->filteredPhotoIds->contains($other->id))->toBeFalse()
+            ->and($component->instance()->downloadSelection)->toBe([
+                'rating' => 5,
+                'people' => [$ana->id],
+            ]);
+
+        // The owner toolbar is not widened by a filtered-download button; the
+        // Download tab carries the active selection into its chooser.
+        $component->assertDontSeeHtml('data-download-filtered');
+
+        $component->call('showFilteredDownload')
+            ->assertSet('activeTab', 'download')
+            ->assertSee('Filtered selection')
+            ->assertSee('1 photo matches your filters')
+            ->assertSee('5 stars')
+            ->assertSee('People: Ana');
+
+        $component->call('showAllPhotos')
+            ->assertSet('activeTab', 'all')
+            ->assertSet('favoritesOnly', false)
+            ->assertSet('commentsOnly', false)
+            ->assertSet('ratingFilter', null)
+            ->assertSet('personIds', [])
+            ->assertSet('peoplePanelOpen', false);
+    });
+
+    it('normalises legacy filter tabs to the unified photos view', function () {
+        $gallery = Gallery::factory()->for($this->team)->create();
+        $photo = Photo::factory()->for($gallery)->create(['status' => 'processed']);
+        PhotoComment::factory()->for($photo)->create();
+
+        Livewire::actingAs($this->user)
+            ->withQueryParams(['activeTab' => 'favorited'])
+            ->test('pages::galleries.show', ['gallery' => $gallery])
+            ->assertSet('activeTab', 'all')
+            ->assertSet('favoritesOnly', true);
+
+        Livewire::actingAs($this->user)
+            ->withQueryParams(['activeTab' => 'commented'])
+            ->test('pages::galleries.show', ['gallery' => $gallery])
+            ->assertSet('activeTab', 'all')
+            ->assertSet('commentsOnly', true);
+    });
+});
+
 describe('Portfolio Photo Public Access', function () {
     it('allows guests to view public portfolio photos', function () {
         $gallery = Gallery::factory()->for($this->team)->public()->create(['ulid' => 'PUBLICGALLERY']);
@@ -857,7 +968,8 @@ describe('Gallery page performance', function () {
             ->and($html)->not->toContain('gallery-download-panel');
 
         $component->call('showTab', 'commented');
-        expect($component->html())->toContain('id="commented-'.$commented->id.'"');
+        expect($component->html())->toContain('id="photo-'.$commented->id.'"')
+            ->and($component->get('commentsOnly'))->toBeTrue();
 
         $component->call('showTab', 'download');
         expect($component->html())->toContain('gallery-download-panel');

@@ -296,6 +296,10 @@ class GalleryFaceScanService
             return $changed;
         });
 
+        if ($changed) {
+            app(GalleryArchiveService::class)->invalidate($gallery, ['selection']);
+        }
+
         return $this->state($gallery);
     }
 
@@ -363,7 +367,7 @@ class GalleryFaceScanService
         return PhotoFace::query()
             ->where('photo_id', $photo->id)
             ->where('gallery_id', $photo->gallery_id)
-            ->with('person')
+            ->with('person.customer:id,name')
             ->orderBy('id')
             ->get()
             ->map(function (PhotoFace $face): array {

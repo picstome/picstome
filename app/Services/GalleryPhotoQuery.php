@@ -7,6 +7,7 @@ use App\Models\Gallery;
 use App\Models\Photo;
 use App\Models\PhotoVersion;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 
@@ -36,6 +37,7 @@ final readonly class GalleryPhotoQuery
     private function __construct(
         public ?int $rating = null,
         public bool $favoritesOnly = false,
+        public bool $commentsOnly = false,
         public string $sort = 'name',
         public string $direction = 'asc',
         /** @var list<int> */
@@ -74,12 +76,16 @@ final readonly class GalleryPhotoQuery
             }
         }
 
+        $people = array_values($people);
+        sort($people);
+
         return new self(
             rating: $rating === false ? null : $rating,
             favoritesOnly: filter_var($input['favorites'] ?? false, FILTER_VALIDATE_BOOLEAN),
+            commentsOnly: filter_var($input['comments'] ?? false, FILTER_VALIDATE_BOOLEAN),
             sort: $sort,
             direction: $direction,
-            people: array_values($people),
+            people: $people,
         );
     }
 
@@ -103,6 +109,7 @@ final readonly class GalleryPhotoQuery
         return array_filter([
             'rating' => $this->rating,
             'favorites' => $this->favoritesOnly ? 1 : null,
+            'comments' => $this->commentsOnly ? 1 : null,
             'people' => $this->people !== [] ? array_values($this->people) : null,
             'sort' => $this->sort === 'name' ? null : $this->sort,
             'direction' => $this->direction === self::defaultDirection($this->sort) ? null : $this->direction,
@@ -111,7 +118,39 @@ final readonly class GalleryPhotoQuery
 
     public function hasFilters(): bool
     {
-        return $this->rating !== null || $this->favoritesOnly || $this->people !== [];
+        return $this->rating !== null
+            || $this->favoritesOnly
+            || $this->commentsOnly
+            || $this->people !== [];
+    }
+
+    /**
+     * Canonical filter criteria for a bulk download. Sorting does not change
+     * which photos are included, so it is deliberately left out.
+     *
+     * @return array{favorites?: true, rating?: int, comments?: true, people?: list<int>}
+     */
+    public function downloadCriteria(): array
+    {
+        $criteria = [];
+
+        if ($this->favoritesOnly) {
+            $criteria['favorites'] = true;
+        }
+
+        if ($this->rating !== null) {
+            $criteria['rating'] = $this->rating;
+        }
+
+        if ($this->commentsOnly) {
+            $criteria['comments'] = true;
+        }
+
+        if ($this->people !== []) {
+            $criteria['people'] = array_values($this->people);
+        }
+
+        return $criteria;
     }
 
     /**
@@ -177,7 +216,7 @@ final readonly class GalleryPhotoQuery
         };
     }
 
-    protected function applyFilters(Builder $query): void
+    public function applyFilters(Builder|Relation $query): void
     {
         if ($this->favoritesOnly) {
             $query->whereNotNull('favorited_at');
@@ -185,6 +224,10 @@ final readonly class GalleryPhotoQuery
 
         if ($this->rating !== null) {
             $query->where('rating', $this->rating);
+        }
+
+        if ($this->commentsOnly) {
+            $query->whereHas('comments');
         }
 
         // Multiple selected people mean ALL of them must appear in the photo.
@@ -235,6 +278,7 @@ final readonly class GalleryPhotoQuery
             $tab,
             $this->rating,
             $this->favoritesOnly,
+            $this->commentsOnly,
             $this->people,
             $this->sort,
             $this->direction,
