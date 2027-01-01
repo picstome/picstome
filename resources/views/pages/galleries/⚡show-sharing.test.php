@@ -3,6 +3,7 @@
 use App\Models\Gallery;
 use App\Models\Photo;
 use App\Models\User;
+use App\Services\GalleryUnlockService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Cashier\Subscription;
 use Livewire\Livewire;
@@ -559,8 +560,8 @@ describe('Gallery Sharing', function () {
         $component->set('shareForm.commentsEnabled', false);
 
         expect($gallery->fresh()->share_password)->toBe('new-secret')
-            ->and(app(\App\Services\GalleryUnlockService::class)->passwordMatches($gallery->fresh()->share_password, 'new-secret'))->toBeTrue()
-            ->and(app(\App\Services\GalleryUnlockService::class)->passwordMatches($gallery->fresh()->share_password, 'wrong'))->toBeFalse();
+            ->and(app(GalleryUnlockService::class)->passwordMatches($gallery->fresh()->share_password, 'new-secret'))->toBeTrue()
+            ->and(app(GalleryUnlockService::class)->passwordMatches($gallery->fresh()->share_password, 'wrong'))->toBeFalse();
 
         $component->set('shareForm.password', '')
             ->assertHasErrors('shareForm.password')
