@@ -39,6 +39,12 @@ new class extends Component
 
     public bool $shared = false;
 
+    /** Canonical grid-filter criteria represented by this archive. */
+    public array $selection = [];
+
+    /** Which scope the panel is currently preparing: all or the filtered selection. */
+    public string $scope = 'all';
+
     public string $variant = 'all';
 
     public ?int $archiveId = null;
@@ -46,6 +52,14 @@ new class extends Component
     public ?string $archiveStatus = null;
 
     public ?string $pendingAction = null;
+
+    /**
+     * Per-request memo for normalized selection. Protected so Livewire does not
+     * persist it between requests; selection updates clear it explicitly.
+     *
+     * @var array<string, mixed>|null
+     */
+    protected ?array $normalizedSelectionCache = null;
 
     public function mount(
         Gallery $gallery,
@@ -56,6 +70,7 @@ new class extends Component
         int $pdfsCount = 0,
         bool $shared = false,
         string $variant = 'all',
+        array $selection = [],
     ): void {
         $this->gallery = $gallery;
         $this->count = $count;
@@ -64,25 +79,154 @@ new class extends Component
         $this->videosCount = $videosCount;
         $this->pdfsCount = $pdfsCount;
         $this->shared = $shared;
-        $this->variant = $variant === 'favorites' ? 'favorites' : 'all';
 
         $this->ensureAccess();
 
-        $this->archiveId = $this->latestArchive()?->id;
-        $this->archiveStatus = $this->archive?->status;
+        $service = app(GalleryArchiveService::class);
+        $criteria = $selection !== []
+            ? $service->normalizeSelection($selection)
+            : ($variant === 'favorites' ? ['favorites' => true] : []);
+        $this->selection = $this->shared
+            ? $service->normalizeSharedSelection($this->gallery, $criteria)
+            : $criteria;
+        $this->normalizedSelectionCache = $this->selection;
+        $this->scope = $this->selection === [] ? 'all' : 'selection';
+        $this->variant = $service->variantForSelection($this->activeSelection());
+
+        $latest = $this->latestArchive();
+        $this->archiveId = $latest?->id;
+        $this->archiveStatus = $latest?->status;
+    }
+
+    public function updatedSelection(): void
+    {
+        $this->normalizedSelectionCache = null;
+        $this->selection = $this->normalizedSelection();
+
+        if ($this->selection === []) {
+            $this->scope = 'all';
+        }
+
+        $this->syncSelectedScope();
+    }
+
+    public function chooseScope(string $scope): void
+    {
+        $this->ensureAccess();
+
+        if (! in_array($scope, ['all', 'selection'], true)) {
+            return;
+        }
+
+        if ($scope === 'selection' && $this->normalizedSelection() === []) {
+            return;
+        }
+
+        $this->scope = $scope;
+        $this->syncSelectedScope();
+    }
+
+    protected function syncSelectedScope(): void
+    {
+        $this->variant = app(GalleryArchiveService::class)->variantForSelection($this->activeSelection());
+        $this->pendingAction = null;
+        $this->resetArchiveComputed();
+        $latest = $this->latestArchive();
+        $this->archiveId = $latest?->id;
+        $this->archiveStatus = $latest?->status;
+        $this->resetErrorBag('archive');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function normalizedSelection(): array
+    {
+        if ($this->normalizedSelectionCache !== null) {
+            return $this->normalizedSelectionCache;
+        }
+
+        $service = app(GalleryArchiveService::class);
+
+        return $this->normalizedSelectionCache = $this->shared
+            ? $service->normalizeSharedSelection($this->gallery, $this->selection)
+            : $service->normalizeSelection($this->selection);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function activeSelection(): array
+    {
+        return $this->scope === 'selection' ? $this->normalizedSelection() : [];
+    }
+
+    #[Computed]
+    public function hasSelection(): bool
+    {
+        return $this->normalizedSelection() !== [];
+    }
+
+    #[Computed]
+    public function selectionLabel(): string
+    {
+        $selection = $this->normalizedSelection();
+
+        if ($selection === []) {
+            return '';
+        }
+
+        return app(GalleryArchiveService::class)->selectionLabel($this->gallery, $selection);
+    }
+
+    #[Computed]
+    public function selectionSummary(): array
+    {
+        $selection = $this->normalizedSelection();
+
+        if ($selection === []) {
+            return [];
+        }
+
+        return app(GalleryArchiveService::class)->summary($this->gallery, $selection);
+    }
+
+    #[Computed]
+    public function availableDownloads(): \Illuminate\Support\Collection
+    {
+        return app(GalleryArchiveService::class)->availableArchives($this->gallery, $this->shared);
     }
 
     #[Computed]
     public function archive(): ?GalleryArchive
     {
-        if ($this->archiveId === null) {
+        return $this->findArchive($this->archiveId);
+    }
+
+    protected function findArchive(?int $archiveId): ?GalleryArchive
+    {
+        if ($archiveId === null) {
             return null;
         }
 
-        return GalleryArchive::query()
+        $archive = GalleryArchive::query()
             ->where('gallery_id', $this->gallery->id)
             ->where('variant', $this->variant)
-            ->find($this->archiveId);
+            ->find($archiveId);
+
+        if (! $archive) {
+            return null;
+        }
+
+        if ($this->shared) {
+            $service = app(GalleryArchiveService::class);
+
+            if (! $service->isSelectionVisibleToShared($this->gallery, $service->selectionForArchive($archive))) {
+                return null;
+            }
+        }
+
+        return $archive;
     }
 
     #[Computed]
@@ -118,7 +262,7 @@ new class extends Component
         try {
             $archive = app(GalleryArchiveService::class)->findOrCreate(
                 $this->gallery,
-                $this->variant,
+                $this->activeSelection(),
                 $this->shared ? null : Auth::user(),
             );
 
@@ -164,7 +308,7 @@ new class extends Component
     public function refreshArchive(): void
     {
         $previousStatus = $this->archiveStatus;
-        $archive = $this->latestArchive();
+        $archive = $this->findArchive($this->archiveId);
 
         if (! $archive) {
             return;
@@ -237,16 +381,20 @@ new class extends Component
 
     protected function resetArchiveComputed(): void
     {
-        unset($this->archive, $this->downloadUrl, $this->temporaryStorage);
+        unset(
+            $this->archive,
+            $this->downloadUrl,
+            $this->temporaryStorage,
+            $this->selectionSummary,
+            $this->selectionLabel,
+            $this->hasSelection,
+            $this->availableDownloads,
+        );
     }
 
     protected function latestArchive(): ?GalleryArchive
     {
-        return GalleryArchive::query()
-            ->where('gallery_id', $this->gallery->id)
-            ->where('variant', $this->variant)
-            ->latest('id')
-            ->first();
+        return app(GalleryArchiveService::class)->latestForSelection($this->gallery, $this->activeSelection());
     }
 
     protected function ensureAccess(): void
@@ -299,17 +447,84 @@ new class extends Component
     @endif
     class="mx-auto max-w-3xl space-y-5 py-8"
 >
+    @php
+        $hasAvailableSelection = $this->hasSelection;
+        $usingSelection = $hasAvailableSelection && $this->scope === 'selection';
+        $selectionSummary = $hasAvailableSelection ? $this->selectionSummary : null;
+    @endphp
+
+    @if ($hasAvailableSelection)
+        <div
+            class="rounded-2xl border border-zinc-200 p-4 dark:border-white/10"
+            data-download-scope-chooser
+        >
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+                <x-ts-heading size="lg">{{ __('What do you want to download?') }}</x-ts-heading>
+                <span class="text-xs text-zinc-500 dark:text-zinc-400">{{ __('Choose the gallery or the active filters.') }}</span>
+            </div>
+
+            <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                <button
+                    type="button"
+                    wire:click="chooseScope('all')"
+                    aria-pressed="{{ $this->scope === 'all' ? 'true' : 'false' }}"
+                    class="rounded-xl border p-3 text-left transition {{ $this->scope === 'all' ? 'border-brand-green bg-brand-green/5 ring-brand-green/30 ring-1 dark:border-brand-sage dark:bg-brand-sage/10' : 'border-zinc-200 hover:border-zinc-300 hover:bg-zinc-50 dark:border-white/10 dark:hover:border-white/20 dark:hover:bg-white/5' }}"
+                    data-download-scope="all"
+                    data-download-whole-gallery
+                >
+                    <div class="flex items-center gap-2 text-sm font-semibold text-zinc-900 dark:text-white">
+                        <x-icon name="photo" class="size-4 shrink-0" />
+                        {{ __('Whole gallery') }}
+                    </div>
+                    <div class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                        {{ trans_choice(':count photo|:count photos', $count) }} · {{ $size }}
+                    </div>
+                </button>
+
+                <button
+                    type="button"
+                    wire:click="chooseScope('selection')"
+                    aria-pressed="{{ $this->scope === 'selection' ? 'true' : 'false' }}"
+                    class="rounded-xl border p-3 text-left transition {{ $this->scope === 'selection' ? 'border-brand-green bg-brand-green/5 ring-brand-green/30 ring-1 dark:border-brand-sage dark:bg-brand-sage/10' : 'border-zinc-200 hover:border-zinc-300 hover:bg-zinc-50 dark:border-white/10 dark:hover:border-white/20 dark:hover:bg-white/5' }}"
+                    data-download-scope="selection"
+                >
+                    <div class="flex items-center gap-2 text-sm font-semibold text-zinc-900 dark:text-white">
+                        <x-icon name="funnel" class="size-4 shrink-0" />
+                        {{ trans_choice('Filtered selection (:count photo)|Filtered selection (:count photos)', $selectionSummary['count']) }}
+                    </div>
+                    <div class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                        {{ $selectionSummary['count'] }} / {{ $count }} · {{ $gallery->formatFileSize($selectionSummary['bytes']) }}
+                    </div>
+                    <div class="mt-1 text-xs font-medium text-brand-green dark:text-brand-sage" data-download-selection-filters>
+                        {{ $this->selectionLabel }}
+                    </div>
+                </button>
+            </div>
+        </div>
+    @endif
+
     <x-ts-callout variant="secondary" icon="information-circle">
-        <x-ts-callout-heading>{{ __('Download gallery') }}</x-ts-callout-heading>
+        <x-ts-callout-heading>
+            {{ $usingSelection ? __('Download selection') : __('Download gallery') }}
+        </x-ts-callout-heading>
         <x-ts-callout-text>
             @if ($shared)
                 <p>
                     {{ __('We recommend using a computer to download the gallery, as it may take up a lot of space. You can also download photos individually.') }}
                 </p>
+                @if ($usingSelection)
+                    <p class="mt-1">
+                        {{ __('This ZIP includes only the photos, videos and PDFs matching the active filters.') }}
+                    </p>
+                @endif
             @else
                 <div class="space-y-2">
                     <p>
-                        {{ __('This ZIP includes processed images, videos and PDFs. It does not include RAW files and only contains the current version of each photo.') }}
+                        @if ($usingSelection)
+                            {{ __('This ZIP includes only the processed images, videos and PDFs matching the active filters. It does not include RAW files and only contains the current version of each photo.') }}
+                        @else
+                            {{ __('This ZIP includes processed images, videos and PDFs. It does not include RAW files and only contains the current version of each photo.') }}
+                        @endif
                     </p>
                     <p>
                         {{ __('On iPhone or iPad, make sure you have enough free space. The Files app may need extra space to unzip the archive. You can also download photos individually.') }}
@@ -319,6 +534,28 @@ new class extends Component
         </x-ts-callout-text>
     </x-ts-callout>
 
+    @if ($usingSelection)
+        <div
+            class="border-brand-green/30 bg-brand-green/5 dark:border-brand-sage/30 dark:bg-brand-sage/10 rounded-xl border p-4"
+            data-download-selection
+        >
+            <div class="flex flex-wrap items-start justify-between gap-3">
+                <div class="min-w-0">
+                    <div class="text-brand-green dark:text-brand-sage text-xs font-semibold tracking-wide uppercase">
+                        {{ __('Filtered selection') }}
+                    </div>
+                    <div class="mt-1 text-sm font-semibold text-zinc-900 dark:text-white">
+                        {{ trans_choice(':count photo matches your filters|:count photos match your filters', $selectionSummary['count']) }}
+                    </div>
+                    @if ($this->selectionLabel !== '')
+                        <div class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{{ $this->selectionLabel }}</div>
+                    @endif
+                </div>
+
+            </div>
+        </div>
+    @endif
+
     @php
         $archive = $this->archive;
         $ready = $archive?->isReady() ?? false;
@@ -326,13 +563,16 @@ new class extends Component
         $failed = $archive?->isFailed() ?? false;
         $building = $archive?->isBuilding() ?? false;
         $pending = $archive?->isPending() ?? false;
-        $total = $ready ? $archive->photos_total : $count;
+        $total = $ready ? $archive->photos_total : ($usingSelection ? $selectionSummary['count'] : $count);
         $processed = $archive?->photos_processed ?? 0;
         $skipped = $archive?->photos_skipped ?? 0;
-        $images = $ready ? $archive->images_count : $imagesCount;
-        $videos = $ready ? $archive->videos_count : $videosCount;
-        $pdfs = $ready ? $archive->pdfs_count : $pdfsCount;
-        $progressTotal = $archive?->photos_total ?: $count;
+        $images = $ready ? $archive->images_count : ($usingSelection ? $selectionSummary['images'] : $imagesCount);
+        $videos = $ready ? $archive->videos_count : ($usingSelection ? $selectionSummary['videos'] : $videosCount);
+        $pdfs = $ready ? $archive->pdfs_count : ($usingSelection ? $selectionSummary['pdfs'] : $pdfsCount);
+        $displaySize = $ready
+            ? $archive->formattedSize()
+            : ($usingSelection ? $gallery->formatFileSize($selectionSummary['bytes']) : $size);
+        $progressTotal = $archive?->photos_total ?: $total;
         $completedItems = $processed + $skipped;
         $packing = $building && $progressTotal > 0 && $completedItems >= $progressTotal;
         $progress = $progressTotal > 0 ? min(100, (int) round($completedItems / $progressTotal * 100)) : 0;
@@ -363,7 +603,7 @@ new class extends Component
             </div>
 
             <div class="mt-1 text-sm text-zinc-500">
-                {{ $ready ? $archive->formattedSize() : $size }}
+                {{ $displaySize }}
                 @if (! $ready)
                     <span>({{ __('approx.') }})</span>
                 @endif
@@ -399,7 +639,7 @@ new class extends Component
             <div class="rounded-xl border border-zinc-200 p-4 dark:border-white/10">
                 <div class="text-xs font-medium text-zinc-500">{{ __('Size') }}</div>
                 <div class="mt-1 text-sm font-semibold">
-                    {{ $ready ? $archive->formattedSize() : $size }}
+                    {{ $displaySize }}
                     @if (! $ready)
                         <span class="font-normal text-zinc-500">({{ __('approx.') }})</span>
                     @endif
@@ -516,6 +756,55 @@ new class extends Component
         @endunless
         </div>
 
+        @if ($this->availableDownloads->isNotEmpty())
+            <div class="space-y-2" data-available-downloads>
+                <h3 class="text-sm font-semibold text-zinc-900 dark:text-white">{{ __('Available downloads') }}</h3>
+                <div class="divide-y divide-zinc-200/80 rounded-xl border border-zinc-200 dark:divide-white/10 dark:border-white/10">
+                    @foreach ($this->availableDownloads as $download)
+                        @php
+                            $downloadArchive = $download['archive'];
+                        @endphp
+                        <div class="flex flex-wrap items-center justify-between gap-3 p-3" data-available-download data-selection-label="{{ $download['label'] }}">
+                            <div class="min-w-0">
+                                <div class="text-sm font-medium text-zinc-900 dark:text-white">{{ $download['label'] }}</div>
+                                <div class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400">
+                                    @if ($downloadArchive->photos_total > 0)
+                                        <span>{{ trans_choice(':count photo|:count photos', $downloadArchive->photos_total) }}</span>
+                                        <span>·</span>
+                                    @endif
+                                    @if ($downloadArchive->size_bytes)
+                                        <span>{{ $downloadArchive->formattedSize() }}</span>
+                                        <span>·</span>
+                                    @endif
+                                    @if ($downloadArchive->isReady())
+                                        <x-ts-badge color="green" inset>{{ __('Ready') }}</x-ts-badge>
+                                    @elseif ($downloadArchive->isPending())
+                                        <x-ts-badge color="amber" inset>{{ __('Queued') }}</x-ts-badge>
+                                    @else
+                                        <x-ts-badge color="amber" inset>{{ __('Preparing') }}</x-ts-badge>
+                                    @endif
+                                </div>
+                            </div>
+
+                            @if ($downloadArchive->isReady())
+                                <x-ts-button
+                                    :href="$this->shared
+                                        ? route('shares.archives.download', ['gallery' => $this->gallery, 'archive' => $downloadArchive])
+                                        : route('galleries.archives.download', ['gallery' => $this->gallery, 'archive' => $downloadArchive])"
+                                    size="sm"
+                                    variant="secondary"
+                                    icon="cloud-arrow-down"
+                                    data-available-download-link
+                                >
+                                    {{ __('Download ZIP') }}
+                                </x-ts-button>
+                            @endif
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+        @endif
+
         @unless ($shared)
             <div class="space-y-1 text-xs text-zinc-500">
                 <p>
@@ -542,6 +831,8 @@ new class extends Component
                     <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
                         @if ($pendingAction === 'regenerate')
                             {{ __('The current ZIP will be deleted and a new one will be prepared. It may take a few minutes. The ZIP will be available for :days days.', ['days' => config('picstome.gallery_archives.ttl_days', 7)]) }}
+                        @elseif ($usingSelection)
+                            {{ __('We will prepare a ZIP with only the photos matching the active filters. It may take a few minutes. You can keep browsing and come back later; the ZIP will be available for :days days.', ['days' => config('picstome.gallery_archives.ttl_days', 7)]) }}
                         @elseif ($shared)
                             {{ __('We will prepare a ZIP with the photos, videos and PDFs of the gallery. It may take a few minutes. You can keep browsing and come back later; the ZIP will be available for :days days.', ['days' => config('picstome.gallery_archives.ttl_days', 7)]) }}
                         @else

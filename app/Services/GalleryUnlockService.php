@@ -20,7 +20,7 @@ class GalleryUnlockService
 
     public function unlock(Gallery $seed, string $password): bool
     {
-        if (! $seed->share_password || ! Hash::check($password, $seed->share_password)) {
+        if (! $this->passwordMatches($seed->share_password, $password)) {
             return false;
         }
 
@@ -42,13 +42,31 @@ class GalleryUnlockService
             ->whereNotIn('ulid', $this->unlockedUlids())
             ->get();
 
-        $matched = $locked->filter(fn (Gallery $gallery) => Hash::check($password, $gallery->share_password));
+        $matched = $locked->filter(fn (Gallery $gallery) => $this->passwordMatches($gallery->share_password, $password));
 
         if ($matched->isNotEmpty()) {
             $this->markUnlocked($matched->pluck('ulid')->all());
         }
 
         return $matched->count();
+    }
+
+    /**
+     * Match the visible password stored by the gallery form, while still
+     * accepting legacy bcrypt hashes from galleries saved before passwords
+     * became visible in the panel.
+     */
+    public function passwordMatches(?string $stored, string $password): bool
+    {
+        if (blank($stored)) {
+            return false;
+        }
+
+        if (Hash::isHashed($stored)) {
+            return Hash::check($password, $stored);
+        }
+
+        return hash_equals($stored, $password);
     }
 
     /**

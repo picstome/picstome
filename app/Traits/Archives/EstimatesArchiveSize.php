@@ -14,9 +14,9 @@ trait EstimatesArchiveSize
     /**
      * @return array{count: int, bytes: int}
      */
-    public function estimate(Gallery $gallery, string $variant = 'all'): array
+    public function estimate(Gallery $gallery, string|array $selection = 'all'): array
     {
-        $query = $this->photosQuery($gallery, $this->normalizeVariant($variant));
+        $query = $this->photosQuery($gallery, $selection);
 
         return [
             'count' => (clone $query)->count(),
@@ -32,9 +32,9 @@ trait EstimatesArchiveSize
      * `gallery_archives.size_bytes`, so nothing here may list or stat objects
      * in the bucket: that turned a 221-photo gallery into ~440 S3 HEADs.
      */
-    public function estimatedSize(Gallery $gallery, string $variant = 'all'): int
+    public function estimatedSize(Gallery $gallery, string|array $selection = 'all'): int
     {
-        return (int) $this->photosQuery($gallery, $this->normalizeVariant($variant))
+        return (int) $this->photosQuery($gallery, $selection)
             ->sum(DB::raw($this->estimatedBytesExpression()));
     }
 
@@ -101,13 +101,13 @@ trait EstimatesArchiveSize
      * Worst-case disk needed by the parallel download window: the largest
      * supported files that can be ahead of the sequential ZIP writer.
      */
-    protected function downloadBufferBytes(Gallery $gallery, string $variant, int $concurrency): int
+    protected function downloadBufferBytes(Gallery $gallery, string|array $selection, int $concurrency): int
     {
         if ($concurrency < 2) {
             return 0;
         }
 
-        return (int) $this->photosQuery($gallery, $variant)
+        return (int) $this->photosQuery($gallery, $selection)
             ->get(['id', 'path', 'raw_path', 'disk', 'size', 'stored_size'])
             ->map(fn (Photo $photo): int => $this->estimatedSizeForPhoto($photo))
             ->filter(fn (int $bytes): bool => $bytes > 0)

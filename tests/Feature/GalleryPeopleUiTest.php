@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Customer;
 use App\Models\Gallery;
 use App\Models\GalleryPerson;
 use App\Models\Photo;
@@ -39,7 +40,7 @@ function addPersonFace(Gallery $gallery, Photo $photo, ?GalleryPerson $person = 
     ]);
 }
 
-it('shows People as its own tab and only renders the strip inside it', function () {
+it('opens the People filter panel from the tab shortcut', function () {
     $photoA = Photo::factory()->for($this->gallery)->create(['name' => 'a.jpg']);
     $photoB = Photo::factory()->for($this->gallery)->create(['name' => 'b.jpg']);
     $ana = GalleryPerson::factory()->for($this->gallery)->create(['name' => 'Ana', 'position' => 1]);
@@ -54,7 +55,8 @@ it('shows People as its own tab and only renders the strip inside it', function 
         ->assertDontSeeHtml('data-people-strip');
 
     $component->call('showTab', 'people')
-        ->assertSet('activeTab', 'people')
+        ->assertSet('activeTab', 'all')
+        ->assertSet('peoplePanelOpen', true)
         ->assertSee('People')
         ->assertSee('Ana')
         ->assertSee('Person 2')
@@ -65,7 +67,7 @@ it('shows People as its own tab and only renders the strip inside it', function 
         ->assertSee('1 photo');
 
     // A finished gallery with no pending work hides the scan button.
-    expect($component->instance()->peoplePhotoIds->all())->toBe([$photoA->id, $photoB->id]);
+    expect($component->instance()->filteredPhotoIds->all())->toBe([$photoA->id, $photoB->id]);
 });
 
 it('shows the scan button only while there are photos left to analyze', function () {
@@ -111,28 +113,28 @@ it('multi-selects faces in the People tab and shows photos containing all of the
         ->call('showTab', 'people')
         ->assertSet('personIds', []);
 
-    expect($component->instance()->peoplePhotoCount)->toBe(3);
+    expect($component->instance()->filteredPhotoCount)->toBe(3);
 
     $component->call('filterByPerson', $ana->id)
         ->assertSet('personIds', [$ana->id]);
 
-    expect($component->instance()->peoplePhotoIds->all())->toBe([$photoA->id, $photoC->id]);
+    expect($component->instance()->filteredPhotoIds->all())->toBe([$photoA->id, $photoC->id]);
 
     $component->call('filterByPerson', $bob->id)
         ->assertSet('personIds', [$ana->id, $bob->id]);
 
     // Two faces mean photos containing both people.
-    expect($component->instance()->peoplePhotoIds->all())->toBe([$photoC->id]);
+    expect($component->instance()->filteredPhotoIds->all())->toBe([$photoC->id]);
 
     $component->call('filterByPerson', $ana->id)
         ->assertSet('personIds', [$bob->id]);
 
-    expect($component->instance()->peoplePhotoIds->all())->toBe([$photoB->id, $photoC->id]);
+    expect($component->instance()->filteredPhotoIds->all())->toBe([$photoB->id, $photoC->id]);
 
     $component->call('clearPersonFilter')
         ->assertSet('personIds', []);
 
-    expect($component->instance()->peoplePhotoCount)->toBe(3);
+    expect($component->instance()->filteredPhotoCount)->toBe(3);
 });
 
 it('shows how many photos match while filtering by people', function () {
@@ -190,7 +192,9 @@ it('gates the People feature to admins until the rollout flag is opened', functi
         ->assertDontSeeHtml('data-people-tab')
         ->assertDontSee('PicstomeFacesConfig', false)
         ->assertDontSeeHtml('face-scan-dock-template')
-        ->assertDontSeeHtml('data-detect-people-menu')
+        ->call('openManage', 'gallery')
+        ->assertDontSeeHtml('data-detect-people-action')
+        ->call('openManage', 'share')
         ->assertDontSee('Visitors can rename people')
         ->call('showTab', 'people')
         ->assertSet('activeTab', 'all');
@@ -237,7 +241,10 @@ it('gates the People feature to admins until the rollout flag is opened', functi
         ->test('pages::galleries.show', ['gallery' => $this->gallery])
         ->assertSeeHtml('data-people-tab')
         ->assertSeeHtml('face-scan-dock-template')
-        ->assertSee('Visitors can rename people');
+        ->call('openManage', 'share')
+        ->assertSee('Visitors can rename people')
+        ->call('openManage', 'gallery')
+        ->assertSeeHtml('data-detect-people-action');
 
     $this->actingAs($this->user)
         ->getJson(route('galleries.faces.state', $this->gallery))
@@ -306,7 +313,7 @@ it('restores valid selected people from the url and drops unknown ids', function
     Livewire::actingAs($this->user)
         ->withQueryParams(['activeTab' => 'people', 'people' => [$ana->id, $bob->id, 9999]])
         ->test('pages::galleries.show', ['gallery' => $this->gallery])
-        ->assertSet('activeTab', 'people')
+        ->assertSet('activeTab', 'all')
         ->assertSet('personIds', [$ana->id, $bob->id]);
 });
 
@@ -356,6 +363,99 @@ it('lets the owner rename, merge and remove faces through the editor', function 
         ->and($ana->faces()->count())->toBe(2);
 });
 
+it('lets the owner link a person to a client and keeps a custom name fallback', function () {
+    $photo = Photo::factory()->for($this->gallery)->create(['name' => 'ana.jpg']);
+    $person = GalleryPerson::factory()->for($this->gallery)->create(['name' => 'Ana', 'position' => 1]);
+    addPersonFace($this->gallery, $photo, $person);
+    $client = Customer::factory()->for($this->team)->create([
+        'name' => 'Ana García',
+        'email' => 'ana@example.com',
+    ]);
+    $foreignClient = Customer::factory()->create(['name' => 'Cliente ajeno']);
+
+    $component = Livewire::actingAs($this->user)
+        ->test('pages::galleries.show', ['gallery' => $this->gallery])
+        ->call('showTab', 'people')
+        ->call('openPersonEditor', $person->id)
+        ->assertSet('personCustomerId', '')
+        ->assertSeeHtml('data-person-client-field')
+        ->set('personCustomerId', $client->id)
+        ->call('savePerson')
+        ->assertHasNoErrors();
+
+    expect($component->instance()->customers->pluck('name')->all())->toContain('Ana García')
+        ->and($person->fresh()->customer_id)->toBe($client->id)
+        ->and($person->fresh()->name)->toBe('Ana')
+        ->and($person->fresh()->displayName())->toBe('Ana García')
+        ->and($client->people()->whereKey($person->id)->exists())->toBeTrue();
+    $component->assertSee('Ana García');
+
+    // Another team's client is rejected and does not overwrite the link.
+    $component->call('openPersonEditor', $person->id)
+        ->assertSet('personCustomerId', $client->id)
+        ->set('personCustomerId', $foreignClient->id)
+        ->call('savePerson')
+        ->assertHasErrors('personCustomerId');
+
+    expect($person->fresh()->customer_id)->toBe($client->id);
+
+    // Unlink and save a custom name instead.
+    $component->set('personCustomerId', '')
+        ->set('personName', 'Ana María')
+        ->call('savePerson')
+        ->assertHasNoErrors();
+
+    expect($person->fresh()->customer_id)->toBeNull()
+        ->and($person->fresh()->name)->toBe('Ana María')
+        ->and($person->fresh()->displayName())->toBe('Ana María');
+    $component->assertSee('Ana María');
+
+    // Deleting the client unlinks the person and falls back to the custom name.
+    $component->call('openPersonEditor', $person->id)
+        ->set('personCustomerId', $client->id)
+        ->call('savePerson')
+        ->assertHasNoErrors();
+
+    $client->delete();
+
+    expect($person->fresh()->customer_id)->toBeNull()
+        ->and($person->fresh()->displayName())->toBe('Ana María');
+});
+
+it('keeps client assignment owner-only on the shared gallery', function () {
+    $gallery = Gallery::factory()->for($this->team)->shared()->create([
+        'share_clients_can_rename_people' => true,
+    ]);
+    $photo = Photo::factory()->for($gallery)->create(['status' => 'processed']);
+    $client = Customer::factory()->for($this->team)->create(['name' => 'Ana García']);
+    $linked = GalleryPerson::factory()->for($gallery)->create([
+        'name' => null,
+        'customer_id' => $client->id,
+        'position' => 1,
+    ]);
+    $other = GalleryPerson::factory()->for($gallery)->create(['name' => 'Bob', 'position' => 2]);
+    addPersonFace($gallery, $photo, $linked);
+    addPersonFace($gallery, $photo, $other);
+
+    $component = Livewire::withQueryParams(['activeTab' => 'people'])
+        ->test('pages::shares.show', ['gallery' => $gallery, 'slug' => $gallery->slug])
+        ->assertSee('Ana García')
+        ->assertDontSeeHtml('data-person-client-field')
+        ->assertDontSeeHtml('data-person-edit="'.$linked->id.'"')
+        ->assertSeeHtml('data-person-edit="'.$other->id.'"')
+        ->call('openPersonRenamer', $linked->id)
+        ->assertSet('renamingPersonId', null);
+
+    $component->set('renamingPersonId', $linked->id)
+        ->set('renamingPersonName', 'Nombre nuevo')
+        ->call('saveClientPersonName')
+        ->assertHasErrors('renamingPersonName');
+
+    expect($linked->fresh()->customer_id)->toBe($client->id)
+        ->and($linked->fresh()->name)->toBeNull()
+        ->and($linked->fresh()->displayName())->toBe('Ana García');
+});
+
 it('keeps the next and previous photos inside the selected people set for the owner viewer', function () {
     $photoA = Photo::factory()->for($this->gallery)->create(['name' => 'a.jpg']);
     $photoB = Photo::factory()->for($this->gallery)->create(['name' => 'b.jpg']);
@@ -377,15 +477,15 @@ it('keeps the next and previous photos inside the selected people set for the ow
 
     expect($component->instance()->currentIds->all())->toBe([$photoA->id, $photoC->id])
         ->and($component->instance()->galleryUrl)
-        ->toContain('activeTab=people')
+        ->not->toContain('activeTab=people')
         ->toContain('people%5B0%5D='.$ana->id)
         ->toContain('people%5B1%5D='.$bob->id)
-        ->toContain('#people-'.$photoA->id);
+        ->toContain('#photo-'.$photoA->id);
 
     // The dock links are rendered as HTML: query separators must be escaped
     // exactly once, otherwise Livewire navigation breaks the second parameter.
     $component->assertSeeHtml(
-        'navigatePeople=1&amp;people%5B0%5D='.$ana->id.'&amp;people%5B1%5D='.$bob->id
+        'people%5B0%5D='.$ana->id.'&amp;people%5B1%5D='.$bob->id
     )->assertDontSeeHtml('&amp;amp;');
 
     // A photo that does not contain every selected person has no neighbours
@@ -498,17 +598,18 @@ it('shows the People tab and multi-selects faces in the shared client gallery', 
         ->assertDontSeeHtml('data-person-edit')
         ->call('filterByPerson', $ana->id)
         ->assertSet('personIds', [$ana->id])
-        ->assertSet('activeTab', 'people');
+        ->assertSet('activeTab', 'all')
+        ->assertSet('peoplePanelOpen', true);
 
-    expect($component->instance()->peoplePhotoIds->all())->toBe([$photoA->id, $photoB->id]);
-    expect($component->instance()->peoplePhotoCount)->toBe(2);
+    expect($component->instance()->filteredPhotoIds->all())->toBe([$photoA->id, $photoB->id]);
+    expect($component->instance()->filteredPhotoCount)->toBe(2);
     expect(method_exists($component->instance(), 'openPersonEditor'))->toBeFalse();
 
     $component->call('filterByPerson', $bob->id);
-    expect($component->instance()->peoplePhotoIds)->toBeEmpty();
+    expect($component->instance()->filteredPhotoIds)->toBeEmpty();
 
     $component->call('clearPersonFilter');
-    expect($component->instance()->peoplePhotoIds->count())->toBe(3);
+    expect($component->instance()->filteredPhotoIds->count())->toBe(3);
 });
 
 it('orders people from most to fewest photo occurrences', function () {
@@ -561,17 +662,17 @@ it('keeps shared viewer navigation inside the selected people and returns to the
 
     $component = Livewire::withQueryParams(['navigatePeople' => 1, 'people' => [$ana->id, $bob->id]])
         ->test('pages::shares.photos.show', ['gallery' => $gallery, 'photo' => $photoA])
-        ->assertSet('navigatePeople', 1)
+        ->assertSet('navigatePeople', false)
         ->assertSet('personIds', [$ana->id, $bob->id])
         ->assertSet('next.id', $photoC->id)
         ->assertSet('previous', null);
 
-    expect($component->instance()->peoplePhotoIds->all())->toBe([$photoA->id, $photoC->id])
+    expect($component->instance()->currentIds->all())->toBe([$photoA->id, $photoC->id])
         ->and($component->instance()->galleryUrl)
-        ->toContain('activeTab=people')
+        ->not->toContain('activeTab=people')
         ->toContain('people%5B0%5D='.$ana->id)
         ->toContain('people%5B1%5D='.$bob->id)
-        ->toContain('#people-'.$photoA->id);
+        ->toContain('#photo-'.$photoA->id);
 
     Livewire::withQueryParams(['navigatePeople' => 1, 'people' => [$ana->id, $bob->id]])
         ->test('pages::shares.photos.show', ['gallery' => $gallery, 'photo' => $photoB])

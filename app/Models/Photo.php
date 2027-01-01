@@ -147,7 +147,7 @@ class Photo extends Model
             static::forgetGalleryCaches((int) $photo->gallery_id);
             StorageUsageService::forgetForGallery($photo->gallery_id);
 
-            static::invalidateGalleryArchives($photo, ['all']);
+            static::invalidateGalleryArchives($photo, ['all', 'selection']);
         });
 
         static::updated(function (Photo $photo) {
@@ -156,6 +156,7 @@ class Photo extends Model
 
             if ($photo->wasChanged($contentFields)) {
                 $variants[] = 'all';
+                $variants[] = 'selection';
 
                 Cache::forget("gallery:{$photo->gallery_id}:media_counts");
                 Cache::forget("gallery:{$photo->gallery_id}:download_size");
@@ -180,18 +181,21 @@ class Photo extends Model
                 // heart outside toggleFavorite().
                 Cache::forget("gallery:{$photo->gallery_id}:favorites:ids");
                 $variants[] = 'favorites';
+                $variants[] = 'selection';
             } elseif ($photo->wasChanged($contentFields) && ($photo->favorited_at || $photo->getOriginal('favorited_at'))) {
                 $variants[] = 'favorites';
             }
 
             if ($photo->wasChanged('rating')) {
                 Cache::forget("gallery:{$photo->gallery_id}:rated_count");
+                $variants[] = 'selection';
             }
 
             // Archiving changes what clients see and what the ZIP contains, so
             // the live lists, the counts and both archive variants go stale.
             if ($photo->wasChanged('archived_at')) {
                 $variants[] = 'all';
+                $variants[] = 'selection';
 
                 Cache::forget("gallery:{$photo->gallery_id}:photos:ids");
                 Cache::forget("gallery:{$photo->gallery_id}:photos:ready:ids");
@@ -227,7 +231,7 @@ class Photo extends Model
             static::forgetGalleryCaches((int) $photo->gallery_id);
             StorageUsageService::forgetForGallery($photo->gallery_id);
 
-            $variants = ['all'];
+            $variants = ['all', 'selection'];
 
             if ($photo->favorited_at) {
                 $variants[] = 'favorites';

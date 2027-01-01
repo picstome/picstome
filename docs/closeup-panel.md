@@ -327,7 +327,7 @@ public branding, so the main client action carries the studio's own accent.
 
 `tests/Feature/CloseupPanelTest.php` covers the photographer-only contract:
 the panel always renders in the owner viewer, never in the shared viewer (no
-panel, no trigger, no factory), the share modal has no closeup option, and the
+panel, no trigger, no factory), the Manage share tab has no closeup option, and the
 panel is fed the untouched original URL (no `width=`, no `format=`). It also
 verifies current stored People faces/person names are passed to Closeup,
 stale scans are ignored, the shared rename/merge/remove-face actions work from

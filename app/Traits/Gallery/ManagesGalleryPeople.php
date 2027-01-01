@@ -5,6 +5,7 @@ namespace App\Traits\Gallery;
 use App\Models\Gallery;
 use App\Models\GalleryPerson;
 use App\Services\GalleryFaceScanService;
+use App\Services\GalleryPeopleService;
 use Illuminate\Database\Eloquent\Collection;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Url;
@@ -17,9 +18,12 @@ trait ManagesGalleryPeople
 {
     use ManagesPersonEditor;
 
-    /** Selected people for the People tab filter (?people[]=1&people[]=2). */
+    /** Selected people for the unified People filter (?people[]=1&people[]=2). */
     #[Url(as: 'people')]
     public array $personIds = [];
+
+    /** Whether the People picker panel is open above the photo grid. */
+    public bool $peoplePanelOpen = false;
 
     /**
      * Normalise incoming ?people[] values before the photo walls are built.
@@ -38,8 +42,13 @@ trait ManagesGalleryPeople
 
         $this->personIds = $this->validPersonIds($this->personIds);
 
-        if ($this->personIds !== [] && $this->activeTab === 'all') {
-            $this->activeTab = 'people';
+        if ($this->activeTab === 'people') {
+            $this->activeTab = 'all';
+            $this->peoplePanelOpen = true;
+        }
+
+        if ($this->personIds !== []) {
+            $this->peoplePanelOpen = true;
         }
     }
 
@@ -49,27 +58,7 @@ trait ManagesGalleryPeople
      */
     protected function validPersonIds(array $ids): array
     {
-        $requested = collect($ids)
-            ->map(fn ($id) => (int) $id)
-            ->filter(fn (int $id) => $id > 0)
-            ->unique()
-            ->values();
-
-        if ($requested->isEmpty()) {
-            return [];
-        }
-
-        $valid = $this->gallery->people()
-            ->whereKey($requested->all())
-            ->whereHas('faces', fn ($query) => $query->where('is_ignored', false))
-            ->pluck('id')
-            ->map(fn ($id) => (int) $id)
-            ->all();
-
-        $valid = array_values(array_intersect($requested->all(), $valid));
-        sort($valid);
-
-        return $valid;
+        return app(GalleryPeopleService::class)->validPersonIds($this->gallery, $ids);
     }
 
     #[Computed]
@@ -148,11 +137,10 @@ trait ManagesGalleryPeople
         sort($selected);
 
         $this->personIds = array_values(array_unique($selected));
-        $this->activeTab = 'people';
-
-        if ($this->personIds === []) {
-            $this->personIds = [];
-        }
+        $this->activeTab = 'all';
+        $this->favoritesOnly = false;
+        $this->commentsOnly = false;
+        $this->peoplePanelOpen = true;
 
         $this->resetPhotoLimits();
     }
@@ -163,13 +151,42 @@ trait ManagesGalleryPeople
         $this->resetPhotoLimits();
     }
 
+    public function togglePeoplePanel(): void
+    {
+        abort_unless($this->canUsePeopleFeature, 403);
+
+        if ($this->activeTab !== 'all') {
+            $this->activeTab = 'all';
+            $this->favoritesOnly = false;
+            $this->commentsOnly = false;
+            $this->personIds = [];
+            $this->peoplePanelOpen = true;
+        } elseif ($this->peoplePanelOpen) {
+            $this->peoplePanelOpen = false;
+            $this->personIds = [];
+        } else {
+            $this->favoritesOnly = false;
+            $this->commentsOnly = false;
+            $this->personIds = [];
+            $this->peoplePanelOpen = true;
+        }
+
+        $this->resetPhotoLimits();
+    }
+
+    /**
+     * Open the People filter from a quick action (for example the face scan
+     * dock). Clears the other filters to show the full face picker.
+     */
     public function showPeople(): void
     {
         abort_unless($this->canUsePeopleFeature, 403);
 
-        $this->activeTab = 'people';
+        $this->activeTab = 'all';
+        $this->peoplePanelOpen = true;
         $this->personIds = [];
         $this->favoritesOnly = false;
+        $this->commentsOnly = false;
         $this->ratingFilter = null;
         $this->resetPhotoLimits();
     }

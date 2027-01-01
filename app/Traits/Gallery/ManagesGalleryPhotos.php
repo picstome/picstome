@@ -3,6 +3,7 @@
 namespace App\Traits\Gallery;
 
 use App\Models\Photo;
+use App\Services\GalleryArchiveService;
 use Illuminate\Support\Facades\Cache;
 use Livewire\Attributes\On;
 
@@ -138,6 +139,7 @@ trait ManagesGalleryPhotos
             $this->forgetPhotoCollections();
 
             $this->dispatch('gallery-cover-changed');
+            $this->dispatch('gallery-settings-saved');
         }
     }
 
@@ -182,6 +184,7 @@ trait ManagesGalleryPhotos
 
         Cache::forget("gallery:{$this->gallery->id}:favorites:ids");
         Photo::invalidateGalleryQueryCache((int) $this->gallery->id);
+        app(GalleryArchiveService::class)->invalidate($this->gallery, ['favorites', 'selection']);
 
         $this->forgetPhotoCollections();
         $this->favoriteFileNames = '';

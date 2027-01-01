@@ -40,6 +40,7 @@ class GalleryArchive extends Model
             'completed_at' => 'datetime',
             'superseded_at' => 'datetime',
             'storage_deleted_at' => 'datetime',
+            'selection' => 'array',
         ];
     }
 

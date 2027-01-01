@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Customer;
 use App\Models\Gallery;
 use App\Models\GalleryPerson;
 use App\Models\Photo;
@@ -433,6 +434,18 @@ it('shares rename merge and remove-face actions with the closeup person editor',
         ->assertDispatched('closeup-people-updated');
 
     expect($ana->fresh()->name)->toBe('Ana María');
+
+    $client = Customer::factory()->for($this->team)->create(['name' => 'Ana Cliente']);
+    $component->call('openPersonEditor', $ana->id)
+        ->assertSet('personCustomerId', '')
+        ->set('personCustomerId', $client->id)
+        ->call('savePerson')
+        ->assertHasNoErrors()
+        ->assertDispatched('closeup-people-updated');
+
+    expect($component->instance()->customers->pluck('name')->all())->toContain('Ana Cliente')
+        ->and($ana->fresh()->customer_id)->toBe($client->id)
+        ->and(app(GalleryFaceScanService::class)->storedFacesForPhoto($photo->fresh())[0]['personName'])->toBe('Ana Cliente');
 
     $component->call('openPersonEditor', $bob->id)
         ->call('chooseMergeTarget', $ana->id)

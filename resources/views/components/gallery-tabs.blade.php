@@ -1,24 +1,17 @@
 {{--
-    Gallery media tabs shared by the owner view and the public shared gallery.
+    Gallery views and filters shared by the owner and public shared gallery.
 
-    On mobile the labels are visually hidden so the tab bar only shows icons and
-    fits without horizontal scrolling. The full label stays available to screen
-    readers through aria-label.
+    Photos is the single photo grid. Favorites, People and Comments are filter
+    toggles on that same grid and can be combined with rating.
+    Archived, Sync and Download remain separate views because they change the
+    content scope or task.
 
-    Sync and Download are icon-only at every width: both icons are unambiguous
-    and the tab bar needs the horizontal room. Their name still reaches screen
-    readers through aria-label, and every tab carries a `x-tooltip` so the icon
-    is explained on hover.
-
-    `favoritesAsFilter` makes the Favorites tab a shortcut for the favourites
-    filter on Photos instead of a separate panel (owner gallery). The shared
-    gallery keeps the dedicated Favorites tab by leaving it false.
-
-    `showExport` adds an icon-only "Export favorites" shortcut right after the
-    Favorites tab (owner gallery only). It opens `exportModal`, the favorite
-    list modal, and mirrors the same action rendered inside the filtered grid.
-
-    `bordered` is disabled when the parent already draws the sticky row border.
+    On smaller screens the labels collapse to icons so the toolbar fits; owner
+    underline tabs collapse below 1450px because they carry more views and
+    share the row with filter actions, while the shared pills only do so on
+    mobile. The full label stays available through aria-label/title.
+    data-current reflects the active state so Alpine and the browser tests wait
+    for hydration before clicking.
 --}}
 
 @props([
@@ -38,8 +31,12 @@
     'variant' => 'underline',
     'centered' => false,
     'activeTab' => 'all',
-    'favoritesAsFilter' => false,
+    'favoritesAsFilter' => true,
     'favoritesFilterActive' => false,
+    'commentsFilterActive' => false,
+    'peopleFilterActive' => false,
+    'filtersActive' => false,
+    'manageActive' => false,
     'bordered' => true,
 ])
 
@@ -62,88 +59,88 @@
     $archivedLabel = __('Archived (:count)', ['count' => $archivedCount]);
 
     if ($variant === 'pills') {
-        $tabClass = 'inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium text-zinc-700 bg-white shadow-sm ring-1 ring-zinc-200 cursor-pointer transition hover:bg-zinc-50 data-[current=true]:bg-primary-500 data-[current=true]:text-white data-[current=true]:ring-primary-500 data-[current=true]:shadow-md dark:text-zinc-200 dark:bg-white/10 dark:ring-white/10 dark:hover:bg-white/20';
-        $activeClass = ' bg-primary-500 text-white ring-primary-500 shadow-md';
+        $labelClass = 'max-sm:sr-only';
+        $tabClass = 'inline-flex items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-sm font-medium cursor-pointer transition focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400/60 focus-visible:ring-offset-2 data-[current=true]:bg-primary-500 data-[current=true]:text-white data-[current=true]:shadow-sm dark:focus-visible:ring-offset-zinc-900';
+        $inactiveClass = ' text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-white/10 dark:hover:text-white';
+        $activeClass = ' bg-primary-500 text-white shadow-sm';
+        $downloadClass = $tabClass;
     } else {
-        $tabClass = 'inline-flex items-center gap-2 border-b-2 border-transparent px-3 py-2 text-sm font-medium text-zinc-500 cursor-pointer transition hover:text-zinc-800 data-[current=true]:border-brand-green data-[current=true]:text-brand-green dark:text-zinc-400 dark:hover:text-white dark:data-[current=true]:border-brand-sage dark:data-[current=true]:text-brand-sage';
+        $labelClass = 'max-[1449px]:sr-only';
+        $tabClass = 'inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 border-transparent px-2 py-2 text-sm font-medium cursor-pointer transition hover:text-zinc-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-green/40 focus-visible:ring-offset-2 data-[current=true]:border-brand-green data-[current=true]:text-brand-green sm:px-2.5 dark:hover:text-white dark:focus-visible:ring-offset-zinc-900 dark:data-[current=true]:border-brand-sage dark:data-[current=true]:text-brand-sage';
+        $inactiveClass = ' text-zinc-500 dark:text-zinc-400';
         $activeClass = ' border-brand-green text-brand-green dark:border-brand-sage dark:text-brand-sage';
+        $downloadClass = 'inline-flex shrink-0 items-center justify-center rounded-lg bg-primary-500 px-2.5 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-primary-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400/60 focus-visible:ring-offset-2 data-[current=true]:bg-primary-600 dark:focus-visible:ring-offset-zinc-900';
     }
 
-    $tabClassFor = fn (string $tab, ?bool $active = null): string => $tabClass.(($active ?? ($activeTab === $tab)) ? $activeClass : '');
-
-    // When Favorites is a filter instead of a panel, its button toggles the
-    // filter on the All photos grid and the two buttons share the active state.
-    $allClick = $favoritesAsFilter ? '$wire.showAllPhotos()' : '$wire.showTab(\'all\')';
-    $allCurrent = $favoritesAsFilter
-        ? '$wire.activeTab === \'all\' && ! $wire.favoritesOnly'
-        : '$wire.activeTab === \'all\'';
-    $favoritesClick = $favoritesAsFilter ? '$wire.showFavorites()' : '$wire.showTab(\'favorited\')';
-    $favoritesCurrent = $favoritesAsFilter
-        ? '$wire.activeTab === \'all\' && $wire.favoritesOnly'
-        : '$wire.activeTab === \'favorited\'';
-    $tabClick = fn (string $tab): string => '$wire.showTab(\''.$tab.'\')';
+    $tabClassFor = fn (string $tab, ?bool $active = null): string => $tabClass.(($active ?? ($activeTab === $tab)) ? $activeClass : $inactiveClass);
 @endphp
 
 <nav
-    class="{{ $variant === 'pills' ? 'flex flex-wrap items-center justify-center gap-2' : 'flex items-center gap-1 overflow-x-auto '.($bordered ? 'border-b border-zinc-800/10 dark:border-white/20' : '') }} {{ $centered ? 'justify-center' : '' }}"
+    class="{{ $variant === 'pills' ? 'border-zinc-200/80 bg-white/90 dark:border-white/10 dark:bg-zinc-900/85 inline-flex max-w-full flex-wrap items-center justify-center gap-1 rounded-2xl border p-1.5 shadow-sm backdrop-blur-md' : 'flex items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:gap-1 '.($bordered ? 'border-b border-zinc-800/10 dark:border-white/20' : '') }} {{ $centered ? 'justify-center' : '' }}"
     role="tablist"
 >
     <button
         type="button"
-        @click="{{ $allClick }}; $dispatch('gallery-tab-changed')"
-        x-bind:data-current="{{ $allCurrent }}"
-        class="{{ $tabClassFor('all', $favoritesAsFilter ? ! $favoritesFilterActive : null) }}"
+        @click="
+            $wire.showAllPhotos().then(() => {
+                const url = new URL(window.location.href);
+                url.searchParams.delete('photo');
+                url.hash = '';
+                window.history.replaceState(window.history.state, '', url);
+            });
+            $dispatch('gallery-tab-changed');
+            $el.setAttribute('data-tooltip-disabled', 'true'); setTimeout(() => $el.removeAttribute('data-tooltip-disabled'), 300);
+        "
+        x-bind:data-current="$wire.activeTab === 'all' && ! $wire.favoritesOnly && ! $wire.commentsOnly && ! $wire.peoplePanelOpen && $wire.personIds.length === 0 && ($wire.ratingFilter ?? null) === null"
+        class="{{ $tabClassFor('all', $activeTab === 'all' && ! $filtersActive && ! $peopleFilterActive) }}"
         aria-label="{{ __('Photos') }}"
         x-tooltip="{{ __('Photos') }}"
+        data-photos-tab
     >
-        <x-icon name="camera" class="size-5" />
-        <span class="max-sm:sr-only">{{ __('Photos') }}</span>
+        <x-icon name="camera" class="size-5 shrink-0" />
+        <span class="{{ $labelClass }}">{{ __('Photos') }}</span>
     </button>
 
-    {{-- Owner only: the archived tab only exists when something is archived. --}}
+    {{-- Owner only: the archived view only exists when something is archived. --}}
     @if ($archivedCount > 0)
         <button
             type="button"
-            @click="{{ $tabClick('archived') }}; $dispatch('gallery-tab-changed')"
+            @click="$wire.showTab('archived'); $dispatch('gallery-tab-changed'); $el.setAttribute('data-tooltip-disabled', 'true'); setTimeout(() => $el.removeAttribute('data-tooltip-disabled'), 300);"
             x-bind:data-current="$wire.activeTab === 'archived'"
             class="{{ $tabClassFor('archived') }}"
             aria-label="{{ $archivedLabel }}"
             x-tooltip="{{ $archivedLabel }}"
             data-archived-tab
         >
-            <x-icon name="archive-box" class="size-5" />
-            <span class="max-sm:sr-only">{{ $archivedLabel }}</span>
+            <x-icon name="archive-box" class="size-5 shrink-0" />
+            <span class="{{ $labelClass }}">{{ $archivedLabel }}</span>
         </button>
     @endif
 
     @if ($showFavorites)
         <button
             type="button"
-            @click="{{ $favoritesClick }}; $dispatch('gallery-tab-changed')"
-            x-bind:data-current="{{ $favoritesCurrent }}"
-            class="{{ $tabClassFor('favorited', $favoritesAsFilter ? $favoritesFilterActive : null) }}"
+            @click="$wire.toggleFavorites(); $dispatch('gallery-tab-changed'); $el.setAttribute('data-tooltip-disabled', 'true'); setTimeout(() => $el.removeAttribute('data-tooltip-disabled'), 300);"
+            x-bind:data-current="$wire.activeTab === 'all' && $wire.favoritesOnly"
+            class="{{ $tabClassFor('favorited', $favoritesFilterActive) }}"
             aria-label="{{ $favoritesLabel }}"
             x-tooltip="{{ $favoritesLabel }}"
             data-favorites-tab
         >
-            <x-icon name="heart" class="size-5" />
-            <span class="max-sm:sr-only">{{ $favoritesLabel }}</span>
+            <x-icon name="heart" class="size-5 shrink-0" />
+            <span class="{{ $labelClass }}">{{ $favoritesLabel }}</span>
         </button>
 
-        {{-- Export favorites shortcut: icon only, using the same sync symbol as
-             the desktop app. It sits right after the Favorites tab because that
-             is the list it exports. The full label stays on aria-label and the
-             tooltip. --}}
         @if ($showExport)
             <x-ts-modal-trigger :name="$exportModal">
                 <button
                     type="button"
                     x-tooltip="{{ __('Export favorites') }}"
                     aria-label="{{ __('Export favorites') }}"
-                    class="ms-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-full text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-green/50 dark:text-zinc-400 dark:hover:bg-white/10 dark:hover:text-white"
+                    class="ms-0.5 inline-flex size-9 shrink-0 items-center justify-center rounded-full text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-green/50 dark:text-zinc-400 dark:hover:bg-white/10 dark:hover:text-white"
                     data-export-favorites
                 >
-                    <x-icon name="arrow-path" class="size-4" />
+                    <x-icon name="arrow-down-tray" class="size-4" />
                 </button>
             </x-ts-modal-trigger>
         @endif
@@ -152,57 +149,76 @@
     @if ($showPeople)
         <button
             type="button"
-            @click="{{ $tabClick('people') }}; $dispatch('gallery-tab-changed')"
-            x-bind:data-current="$wire.activeTab === 'people'"
-            class="{{ $tabClassFor('people') }}"
+            @click="$wire.togglePeoplePanel(); $dispatch('gallery-tab-changed'); $el.setAttribute('data-tooltip-disabled', 'true'); setTimeout(() => $el.removeAttribute('data-tooltip-disabled'), 300);"
+            x-bind:data-current="$wire.activeTab === 'all' && ($wire.peoplePanelOpen || $wire.personIds.length > 0)"
+            class="{{ $tabClassFor('people', $peopleFilterActive) }}"
             aria-label="{{ $peopleLabel }}"
             x-tooltip="{{ $peopleLabel }}"
             data-people-tab
         >
-            <x-icon name="user-group" class="size-5" />
-            <span class="max-sm:sr-only">{{ $peopleLabel }}</span>
+            <x-icon name="user-group" class="size-5 shrink-0" />
+            <span class="{{ $labelClass }}">{{ $peopleLabel }}</span>
         </button>
     @endif
 
     @if ($showComments)
         <button
             type="button"
-            @click="{{ $tabClick('commented') }}; $dispatch('gallery-tab-changed')"
-            x-bind:data-current="$wire.activeTab === 'commented'"
-            class="{{ $tabClassFor('commented') }}"
+            @click="$wire.toggleComments(); $dispatch('gallery-tab-changed'); $el.setAttribute('data-tooltip-disabled', 'true'); setTimeout(() => $el.removeAttribute('data-tooltip-disabled'), 300);"
+            x-bind:data-current="$wire.activeTab === 'all' && $wire.commentsOnly"
+            class="{{ $tabClassFor('commented', $commentsFilterActive) }}"
             aria-label="{{ $commentsLabel }}"
             x-tooltip="{{ $commentsLabel }}"
+            data-comments-tab
         >
-            <x-icon name="envelope" class="size-5" />
-            <span class="max-sm:sr-only">{{ $commentsLabel }}</span>
+            <x-icon name="envelope" class="size-5 shrink-0" />
+            <span class="{{ $labelClass }}">{{ $commentsLabel }}</span>
+        </button>
+    @endif
+
+    @if ($manageActive)
+        <button
+            type="button"
+            @click="$wire.setManageSection($wire.manageSection); $el.setAttribute('data-tooltip-disabled', 'true'); setTimeout(() => $el.removeAttribute('data-tooltip-disabled'), 300);"
+            x-bind:data-current="$wire.activeTab === 'manage'"
+            class="{{ $tabClassFor('manage', true) }}"
+            aria-label="{{ __('Manage gallery') }}"
+            x-tooltip="{{ __('Manage gallery') }}"
+            data-manage-tab
+        >
+            <x-icon name="cog-6-tooth" class="size-5 shrink-0" />
+            <span class="{{ $labelClass }}">{{ __('Manage') }}</span>
         </button>
     @endif
 
     @if ($showSync)
         <button
             type="button"
-            @click="{{ $tabClick('sync') }}; $dispatch('gallery-tab-changed')"
+            @click="$wire.showTab('sync'); $dispatch('gallery-tab-changed'); $el.setAttribute('data-tooltip-disabled', 'true'); setTimeout(() => $el.removeAttribute('data-tooltip-disabled'), 300);"
             x-bind:data-current="$wire.activeTab === 'sync'"
             class="{{ $tabClassFor('sync') }}"
             aria-label="{{ __('Sync') }}"
             x-tooltip="{{ __('Sync') }}"
             data-sync-tab
         >
-            <x-icon name="arrow-path" class="size-5" />
+            <x-icon name="arrow-path" class="size-5 shrink-0" />
         </button>
     @endif
 
     @if ($showDownload || $downloadUrl)
         <button
             type="button"
-            @click="{{ $tabClick('download') }}; $dispatch('gallery-tab-changed')"
+            @click="$wire.showTab('download'); $dispatch('gallery-tab-changed'); $el.setAttribute('data-tooltip-disabled', 'true'); setTimeout(() => $el.removeAttribute('data-tooltip-disabled'), 300);"
             x-bind:data-current="$wire.activeTab === 'download'"
-            class="{{ $tabClassFor('download') }}"
-            style="background-color: var(--color-primary-500); color: white;"
+            class="{{ $variant === 'pills' ? $tabClassFor('download') : $downloadClass }}"
             aria-label="{{ __('Download') }}"
             x-tooltip="{{ __('Download') }}"
+            data-download-tab
         >
-            <x-icon name="cloud-arrow-down" class="size-5" />
+            <x-icon name="cloud-arrow-down" class="size-5 shrink-0" />
+            @if ($variant === 'pills')
+                <span class="max-sm:sr-only">{{ __('Download') }}</span>
+            @endif
         </button>
     @endif
 </nav>

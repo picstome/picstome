@@ -2,11 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\GalleryDownloadRequest;
 use App\Models\Gallery;
 use App\Models\GalleryArchive;
 use App\Services\GalleryArchiveService;
+use App\Services\GalleryPhotoQuery;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
 /**
@@ -18,15 +19,12 @@ use Illuminate\Support\Facades\Auth;
 class GalleryDownloadController extends Controller
 {
     public function __invoke(
-        Request $request,
+        GalleryDownloadRequest $request,
         Gallery $gallery,
         GalleryArchiveService $service,
     ): RedirectResponse {
-        $archive = $service->findOrCreate(
-            $gallery,
-            $request->boolean('favorites') ? 'favorites' : 'all',
-            Auth::user(),
-        );
+        $selection = $request->selectionFor($gallery);
+        $archive = $service->findOrCreate($gallery, $selection, Auth::user());
 
         if ($archive->isReady()) {
             $archive->recordDownload();
@@ -37,7 +35,7 @@ class GalleryDownloadController extends Controller
         return redirect()->route('galleries.show', [
             'gallery' => $gallery,
             'activeTab' => 'download',
-        ]);
+        ] + GalleryPhotoQuery::fromArray($selection)->toQuery());
     }
 
     public function archive(

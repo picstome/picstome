@@ -30,7 +30,7 @@ test('shared gallery never exposes photographer ratings', function () {
     $component = Livewire::test('pages::shares.show', ['gallery' => $gallery, 'slug' => $gallery->slug]);
 
     $component->assertDontSeeHtml('data-photo-rating')
-        ->assertDontSeeHtml('data-gallery-filter-bar');
+        ->assertDontSeeHtml('data-rating-filter-trigger');
 });
 
 test('shared gallery can be viewed', function () {
@@ -82,8 +82,60 @@ test('shared gallery opens the requested tab from the url', function () {
         ->toContain('Comments');
 
     expect($page->script("Array.from(document.querySelectorAll('[data-gallery-panel]')).map(e => getComputedStyle(e).display).join('|')"))
-        ->toBe('none|block|none');
+        ->toBe('block');
 })->group('browser');
+
+test('shared gallery switches exclusive filters and downloads the active selection', function () {
+    $gallery = Gallery::factory()->shared()->selectable()->downloadable()->for($this->team)->create([
+        'are_comments_enabled' => true,
+        'are_annotations_enabled' => true,
+    ]);
+    $match = Photo::factory()->for($gallery)->create(['name' => 'boda-ana.jpg', 'status' => 'processed', 'favorited_at' => now()]);
+    $other = Photo::factory()->for($gallery)->create(['name' => 'retrato.jpg', 'status' => 'processed', 'favorited_at' => now()]);
+    PhotoComment::factory()->for($match)->create();
+    $ana = GalleryPerson::factory()->for($gallery)->create(['name' => 'Ana']);
+    PhotoFace::factory()->for($match)->create(['gallery_id' => $gallery->id, 'person_id' => $ana->id]);
+
+    $component = Livewire::test('pages::shares.show', ['gallery' => $gallery, 'slug' => $gallery->slug])
+        ->call('toggleFavorites')
+        ->assertSet('favoritesOnly', true)
+        ->assertSet('commentsOnly', false)
+        ->assertSet('personIds', []);
+
+    expect($component->instance()->downloadSelection)->toBe(['favorites' => true]);
+
+    $component->call('toggleComments')
+        ->assertSet('commentsOnly', true)
+        ->assertSet('favoritesOnly', false)
+        ->assertSet('personIds', []);
+
+    expect($component->instance()->downloadSelection)->toBe(['comments' => true]);
+
+    $component->call('filterByPerson', $ana->id)
+        ->assertSet('activeTab', 'all')
+        ->assertSet('peoplePanelOpen', true)
+        ->assertSet('favoritesOnly', false)
+        ->assertSet('commentsOnly', false);
+
+    expect($component->instance()->filteredPhotoIds->all())->toBe([$match->id])
+        ->and($component->instance()->filteredPhotoIds->contains($other->id))->toBeFalse()
+        ->and($component->instance()->downloadSelection)->toBe(['people' => [$ana->id]]);
+
+    $component->call('showFilteredDownload')
+        ->assertSet('activeTab', 'download')
+        ->assertSee('What do you want to download?')
+        ->assertSee('Whole gallery')
+        ->assertSee('Filtered selection (1 photo)')
+        ->assertSee('1 photo matches your filters')
+        ->assertSee('People: Ana');
+
+    $component->call('showAllPhotos')
+        ->assertSet('activeTab', 'all')
+        ->assertSet('favoritesOnly', false)
+        ->assertSet('commentsOnly', false)
+        ->assertSet('personIds', [])
+        ->assertSet('peoplePanelOpen', false);
+});
 
 test('shared gallery applies the team brand color', function () {
     $this->team->update(['brand_color' => 'violet']);
@@ -172,13 +224,20 @@ test('visitors with unlocked gallery can view the password-protected gallery', f
     $response->assertStatus(200);
 });
 
-test('visitors can view shared gallery favorites', function () {
-    $gallery = Gallery::factory()->shared()->create();
+test('visitors can filter the shared gallery to favorites', function () {
+    $gallery = Gallery::factory()->shared()->selectable()->downloadable()->create();
     $favorite = Photo::factory()->for($gallery)->favorited()->create();
+    $other = Photo::factory()->for($gallery)->create();
 
-    $component = Livewire::test('pages::shares.show', ['gallery' => $gallery, 'slug' => $gallery->slug]);
+    $component = Livewire::test('pages::shares.show', ['gallery' => $gallery, 'slug' => $gallery->slug])
+        ->call('toggleFavorites')
+        ->assertDontSeeHtml('data-sort-trigger')
+        ->assertDontSeeHtml('data-sort-direction')
+        ->assertSeeHtml('data-gallery-filter-bar')
+        ->assertSeeHtml('data-download-filtered');
 
-    expect($component->favorites->contains($favorite))->toBeTrue();
+    expect($component->instance()->filteredPhotoIds->all())->toBe([$favorite->id])
+        ->and($component->instance()->filteredPhotoIds->contains($other->id))->toBeFalse();
 });
 
 test('shared gallery shows the download tab with the photo count and total size', function () {
@@ -799,7 +858,7 @@ test('clients can multi-select faces in the shared People tab without management
         return { back: back.getAttribute('href') };
     JS, 10000);
 
-    expect($viewer['back'])->toContain('activeTab=people')
+    expect($viewer['back'])->not->toContain('activeTab=people')
         ->and($viewer['back'])->toContain('people%5B0%5D='.$ana->id)
         ->and($viewer['back'])->toContain('people%5B1%5D='.$bob->id);
 
@@ -819,8 +878,7 @@ test('clients can multi-select faces in the shared People tab without management
         };
     JS, 10000);
 
-    expect($returned['url'])->toContain('activeTab=people')
-        ->and($returned['url'])->toContain('people[0]='.$ana->id)
+    expect($returned['url'])->toContain('people[0]='.$ana->id)
         ->and($returned['url'])->toContain('people[1]='.$bob->id)
         ->and($returned['ana'])->toBe('true')
         ->and($returned['bob'])->toBe('true');

@@ -79,7 +79,7 @@ test('the favorites parameter creates a favorites archive', function () {
 
     actingAs($this->user)
         ->get(route('galleries.download', ['gallery' => $gallery, 'favorites' => true]))
-        ->assertRedirect(route('galleries.show', ['gallery' => $gallery, 'activeTab' => 'download']));
+        ->assertRedirect(route('galleries.show', ['gallery' => $gallery, 'activeTab' => 'download', 'favorites' => 1]));
 
     $this->assertDatabaseHas('gallery_archives', [
         'gallery_id' => $gallery->id,

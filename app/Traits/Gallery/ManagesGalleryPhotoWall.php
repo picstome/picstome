@@ -7,14 +7,21 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\On;
+use Livewire\Attributes\Url;
 
 /**
- * Owner photo wall: tabs, filters, sorting, paging and computed collections.
+ * Owner photo wall: filters, sorting, paging and computed collections.
+ *
+ * Favorites, people, comments and rating are combinable filters on one
+ * shared grid. Archived, Sync and Download remain separate views.
  */
 trait ManagesGalleryPhotoWall
 {
-    /** Cards per batch in the People tab. */
-    public int $peoplePhotoLimit = self::PHOTO_PAGE_SIZE;
+    #[Url(as: 'favorites')]
+    public bool $favoritesOnly = false;
+
+    #[Url(as: 'comments')]
+    public bool $commentsOnly = false;
 
     #[On('photo-favorited')]
     public function getFavorites(): void
@@ -28,13 +35,61 @@ trait ManagesGalleryPhotoWall
     }
 
     /**
-     * Filtering and sorting always restarts paging: the old 60/120/180 windows
+     * Normalise legacy tab values assigned directly to the property (for
+     * example by an old link or client-side state update).
+     */
+    public function updatedActiveTab($value): void
+    {
+        if ($value === 'favorited') {
+            $this->activeTab = 'all';
+            $this->favoritesOnly = true;
+            $this->commentsOnly = false;
+            $this->personIds = [];
+            $this->peoplePanelOpen = false;
+        } elseif ($value === 'commented') {
+            $this->activeTab = 'all';
+            $this->commentsOnly = true;
+            $this->favoritesOnly = false;
+            $this->personIds = [];
+            $this->peoplePanelOpen = false;
+        } elseif ($value === 'people') {
+            $this->activeTab = 'all';
+            $this->favoritesOnly = false;
+            $this->commentsOnly = false;
+            $this->personIds = [];
+            $this->peoplePanelOpen = $this->canUsePeopleFeature;
+        } elseif ($value === 'sync' && ! $this->syncEnabled) {
+            $this->activeTab = 'all';
+        } elseif (! in_array($value, ['all', 'archived', 'sync', 'download', 'manage'], true)) {
+            $this->activeTab = 'all';
+        }
+
+        $this->resetPhotoLimits();
+    }
+
+    /**
+     * Filtering and sorting always restarts paging: the old 120/180 windows
      * belong to the previous list and would leak photos that no longer match.
      */
     public function updated(string $property): void
     {
-        if (in_array($property, ['ratingFilter', 'favoritesOnly', 'sortField', 'sortDirection', 'personIds'], true)) {
+        if (in_array($property, [
+            'ratingFilter',
+            'favoritesOnly',
+            'commentsOnly',
+            'personIds',
+            'sortField',
+            'sortDirection',
+        ], true)) {
             $this->resetPhotoLimits();
+        }
+
+        if (str_starts_with($property, 'shareForm.')) {
+            $this->autosaveShareOptions();
+        }
+
+        if (in_array($property, ['form.name', 'form.photoshoot_id', 'form.expirationDate'], true)) {
+            $this->autosaveGalleryDetails();
         }
     }
 
@@ -57,14 +112,61 @@ trait ManagesGalleryPhotoWall
     }
 
     /**
-     * The Favorites tab is a filter on All photos, not a separate panel. It
-     * keeps the same grid, sorting and rating filters, and the URL stays
-     * shareable as `?favorites=1`.
+     * Filter shortcuts (Favorites, Comments, People) behave like exclusive
+     * tabs: opening one replaces the previous shortcut. Rating remains a
+     * separate owner-only filter that can refine the active shortcut.
      */
+    public function toggleFavorites(): void
+    {
+        $this->activeTab = 'all';
+
+        if ($this->favoritesOnly) {
+            $this->favoritesOnly = false;
+        } else {
+            $this->favoritesOnly = true;
+            $this->commentsOnly = false;
+            $this->personIds = [];
+            $this->peoplePanelOpen = false;
+        }
+
+        $this->resetPhotoLimits();
+    }
+
     public function showFavorites(): void
     {
         $this->activeTab = 'all';
         $this->favoritesOnly = true;
+        $this->commentsOnly = false;
+        $this->personIds = [];
+        $this->peoplePanelOpen = false;
+
+        $this->resetPhotoLimits();
+    }
+
+    public function toggleComments(): void
+    {
+        $this->activeTab = 'all';
+
+        if ($this->commentsOnly) {
+            $this->commentsOnly = false;
+        } else {
+            $this->commentsOnly = true;
+            $this->favoritesOnly = false;
+            $this->personIds = [];
+            $this->peoplePanelOpen = false;
+        }
+
+        $this->resetPhotoLimits();
+    }
+
+    public function showComments(): void
+    {
+        $this->activeTab = 'all';
+        $this->favoritesOnly = false;
+        $this->ratingFilter = null;
+        $this->personIds = [];
+        $this->peoplePanelOpen = false;
+        $this->commentsOnly = true;
 
         $this->resetPhotoLimits();
     }
@@ -73,48 +175,111 @@ trait ManagesGalleryPhotoWall
     {
         $this->activeTab = 'all';
         $this->favoritesOnly = false;
+        $this->commentsOnly = false;
         $this->ratingFilter = null;
         $this->personIds = [];
+        $this->peoplePanelOpen = false;
 
         $this->resetPhotoLimits();
     }
 
     /**
-     * Switch to a real tab. Any tab outside All photos drops the favourites
-     * filter, so the filter never leaks into Comments or Archived.
+     * Switch between the real views. Legacy filter-tab values are normalised
+     * to the unified Photos grid so old bookmarks keep working.
      */
     public function showTab(string $tab): void
     {
-        if (! in_array($tab, ['all', 'people', 'commented', 'archived', 'sync', 'download'], true)) {
+        if (! in_array($tab, ['all', 'people', 'commented', 'favorited', 'archived', 'sync', 'download', 'manage'], true)) {
             return;
         }
 
         if ($tab === 'people' && ! $this->canUsePeopleFeature) {
+            $this->activeTab = 'all';
+
             return;
         }
 
-        $this->activeTab = $tab;
-        $this->favoritesOnly = false;
+        if ($tab === 'sync' && ! $this->syncEnabled) {
+            $this->activeTab = 'all';
 
-        if ($tab !== 'people') {
-            $this->personIds = [];
+            return;
         }
 
+        match ($tab) {
+            'all' => $this->showAllPhotos(),
+            'people' => $this->showPeople(),
+            'commented' => $this->showComments(),
+            'favorited' => $this->showFavorites(),
+            'archived' => $this->showArchivedView(),
+            'sync' => $this->showSyncView(),
+            'download' => $this->showFilteredDownload(),
+            'manage' => $this->openManage($this->manageSection),
+        };
+    }
+
+    protected function showArchivedView(): void
+    {
+        $this->activeTab = 'archived';
+        $this->favoritesOnly = false;
+        $this->commentsOnly = false;
+        $this->ratingFilter = null;
+        $this->personIds = [];
+        $this->peoplePanelOpen = false;
+
         $this->resetPhotoLimits();
+    }
+
+    protected function showSyncView(): void
+    {
+        $this->activeTab = 'sync';
+        $this->favoritesOnly = false;
+        $this->commentsOnly = false;
+        $this->ratingFilter = null;
+        $this->personIds = [];
+        $this->peoplePanelOpen = false;
+
+        $this->resetPhotoLimits();
+    }
+
+    /**
+     * Preserve the active filters so the Download tab can prepare a ZIP for
+     * the exact grid selection. With no filters this is the full gallery.
+     */
+    public function showFilteredDownload(): void
+    {
+        $this->activeTab = 'download';
     }
 
     public function clearFilters(): void
     {
         $this->ratingFilter = null;
         $this->favoritesOnly = false;
+        $this->commentsOnly = false;
         $this->personIds = [];
+        $this->peoplePanelOpen = false;
 
         $this->resetPhotoLimits();
     }
 
     /**
+     * Keep only one shortcut filter when a legacy or hand-edited URL carries
+     * more than one. Priority matches the tab order: favorites, comments, people.
+     */
+    protected function normalizeShortcutFilters(): void
+    {
+        if ($this->favoritesOnly) {
+            $this->commentsOnly = false;
+            $this->personIds = [];
+            $this->peoplePanelOpen = false;
+        } elseif ($this->commentsOnly) {
+            $this->personIds = [];
+            $this->peoplePanelOpen = false;
+        }
+    }
+
+    /**
      * Picking a field opens it in its natural direction (newest/highest first,
-     * names A-Z). The arrow next to the dropdown flips it afterwards.
+     * names A-Z). The arrow next to it flips it afterwards.
      */
     public function sortBy(string $field): void
     {
@@ -138,10 +303,7 @@ trait ManagesGalleryPhotoWall
     protected function resetPhotoLimits(): void
     {
         $this->allPhotoLimit = GalleryPhotoQuery::PAGE_SIZE;
-        $this->favoritePhotoLimit = GalleryPhotoQuery::PAGE_SIZE;
-        $this->commentedPhotoLimit = GalleryPhotoQuery::PAGE_SIZE;
         $this->archivedPhotoLimit = GalleryPhotoQuery::PAGE_SIZE;
-        $this->peoplePhotoLimit = GalleryPhotoQuery::PAGE_SIZE;
 
         $this->forgetPhotoCollections();
     }
@@ -154,29 +316,30 @@ trait ManagesGalleryPhotoWall
             $this->filteredPhotoIds,
             $this->filteredPhotoCount,
             $this->allPhotos,
-            $this->peoplePhotoIds,
-            $this->peoplePhotos,
-            $this->peoplePhotoCount,
-            $this->peopleQuery,
+            $this->hasActiveFilters,
+            $this->downloadSelection,
             $this->favoriteIds,
+            $this->totalFavorites,
             $this->favoriteNames,
-            $this->commentedIds,
-            $this->commentedPhotos,
             $this->archivedIds,
             $this->archivedPhotos,
             $this->totalArchived,
             $this->mediaCounts,
             $this->people,
+            $this->totalPeople,
+            $this->selectedPeople,
             $this->faceScanState,
+            $this->facesNeedWork,
+            $this->totalRated,
         );
 
         $this->fallBackFromEmptyArchivedTab();
     }
 
     /**
-     * The Archived tab is rendered only while at least one photo is archived.
-     * Restoring the last one hides the panel it was showing, so the grid must
-     * switch to All photos instead of rendering an empty tab.
+     * The Archived view is rendered only while at least one photo is archived.
+     * Restoring the last one hides the view, so the grid must fall back to
+     * Photos instead of rendering an empty screen.
      */
     protected function fallBackFromEmptyArchivedTab(): void
     {
@@ -197,13 +360,30 @@ trait ManagesGalleryPhotoWall
         return GalleryPhotoQuery::fromArray([
             'rating' => $this->ratingFilter,
             'favorites' => $this->favoritesOnly,
+            'comments' => $this->commentsOnly,
+            'people' => $this->personIds,
             'sort' => $this->sortField,
             'direction' => $this->sortDirection,
         ]);
     }
 
+    #[Computed]
+    public function hasActiveFilters(): bool
+    {
+        return $this->photoQuery->hasFilters();
+    }
+
     /**
-     * Stable key for the masonry wrapper. Changing the filter or sort must
+     * @return array<string, mixed>
+     */
+    #[Computed]
+    public function downloadSelection(): array
+    {
+        return $this->photoQuery->downloadCriteria();
+    }
+
+    /**
+     * Stable key for the masonry wrapper. Changing a filter or sort must
      * rebuild the wall (and its Alpine positioning), while rating or hearting
      * a tile must not.
      */
@@ -213,26 +393,26 @@ trait ManagesGalleryPhotoWall
         return implode('-', [
             $this->ratingFilter ?? 'any',
             $this->favoritesOnly ? 'fav' : 'all',
+            $this->commentsOnly ? 'comments' : 'any',
+            $this->personIds !== [] ? implode('.', $this->personIds) : 'people-any',
             $this->sortField,
             $this->sortDirection,
         ]);
     }
 
     /**
-     * Ordered ids for the All photos tab, after the active rating/favourite
-     * filters and the chosen sort. Cached per gallery version, not per request.
+     * Ordered ids for the Photos grid after all active filters.
      *
      * @return Collection<int, int>
      */
     #[Computed]
     public function filteredPhotoIds(): Collection
     {
-        // The default wall (all photos, no filters, A-Z) is exactly `photoIds()`,
-        // which is already cached for the header count. Reusing it avoids a
-        // second cache read and a duplicate sorted listing on every page view.
         if (
             $this->ratingFilter === null
             && ! $this->favoritesOnly
+            && ! $this->commentsOnly
+            && $this->personIds === []
             && $this->sortField === 'name'
             && $this->sortDirection === 'asc'
         ) {
@@ -240,45 +420,6 @@ trait ManagesGalleryPhotoWall
         }
 
         return $this->photoQuery->idsFor($this->gallery, 'all');
-    }
-
-    /**
-     * Query used by the People tab. An empty selection shows every photo;
-     * multiple selected people must all appear in the photo.
-     */
-    #[Computed]
-    public function peopleQuery(): GalleryPhotoQuery
-    {
-        return GalleryPhotoQuery::fromArray([
-            'people' => $this->personIds,
-            'sort' => $this->sortField,
-            'direction' => $this->sortDirection,
-        ]);
-    }
-
-    /**
-     * @return Collection<int, int>
-     */
-    #[Computed]
-    public function peoplePhotoIds(): Collection
-    {
-        if ($this->personIds === []) {
-            return $this->photoIds;
-        }
-
-        return $this->peopleQuery->idsFor($this->gallery, 'all');
-    }
-
-    #[Computed]
-    public function peoplePhotos()
-    {
-        return $this->gallery->photosInOrder($this->peoplePhotoIds->take($this->peoplePhotoLimit));
-    }
-
-    #[Computed]
-    public function peoplePhotoCount(): int
-    {
-        return $this->peoplePhotoIds->count();
     }
 
     #[Computed]
@@ -302,22 +443,17 @@ trait ManagesGalleryPhotoWall
     /**
      * Gallery-wide rated count for the header summary. Unfiltered on purpose:
      * it answers "how much of this shoot did I already cull?".
-     *
-     * Cached like its neighbours (`photoIds`, `favoriteIds`, `mediaCounts`):
-     * this ran `count(*)` on every render, including each 2-second upload
-     * poll. `Photo::galleryCacheKeys()` drops the key on every photo write,
-     * so rating a photo is reflected immediately.
      */
-    #[Computed]
-    public function totalRated(): int
-    {
-        return $this->gallery->ratedPhotoCount();
-    }
-
     #[Computed]
     public function syncEnabled(): bool
     {
         return (bool) Auth::user()?->canSeeSyncFeature();
+    }
+
+    #[Computed]
+    public function totalRated(): int
+    {
+        return $this->gallery->ratedPhotoCount();
     }
 
     #[Computed]
@@ -343,18 +479,6 @@ trait ManagesGalleryPhotoWall
             ->map(fn ($id) => $names[$id] ?? null)
             ->filter()
             ->values();
-    }
-
-    #[Computed]
-    public function commentedIds(): Collection
-    {
-        return $this->gallery->commentedPhotoIds();
-    }
-
-    #[Computed]
-    public function commentedPhotos()
-    {
-        return $this->gallery->photosInOrder($this->commentedIds->take($this->commentedPhotoLimit));
     }
 
     #[Computed]
@@ -389,12 +513,11 @@ trait ManagesGalleryPhotoWall
 
     public function loadMore(string $tab = 'all'): void
     {
-        match ($tab) {
-            'commented' => $this->commentedPhotoLimit += GalleryPhotoQuery::PAGE_SIZE,
-            'archived' => $this->archivedPhotoLimit += GalleryPhotoQuery::PAGE_SIZE,
-            'people' => $this->peoplePhotoLimit += GalleryPhotoQuery::PAGE_SIZE,
-            default => $this->allPhotoLimit += GalleryPhotoQuery::PAGE_SIZE,
-        };
+        if ($tab === 'archived') {
+            $this->archivedPhotoLimit += GalleryPhotoQuery::PAGE_SIZE;
+        } else {
+            $this->allPhotoLimit += GalleryPhotoQuery::PAGE_SIZE;
+        }
 
         $this->forgetPhotoCollections();
     }

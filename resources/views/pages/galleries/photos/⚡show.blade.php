@@ -74,6 +74,9 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
     #[Url(as: 'favorites')]
     public bool $favoritesOnly = false;
 
+    #[Url(as: 'comments')]
+    public bool $commentsOnly = false;
+
     #[Url(as: 'sort')]
     public string $sortField = 'name';
 
@@ -92,6 +95,27 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
             $this->navigatePeople = false;
             $this->personIds = [];
         }
+
+        // Legacy viewer links carried dedicated navigation flags. Map them to
+        // the unified grid filters so old bookmarks keep paging correctly.
+        if (filter_var($this->navigateFavorites, FILTER_VALIDATE_BOOLEAN)) {
+            $this->favoritesOnly = true;
+        }
+
+        if (filter_var($this->navigateCommented, FILTER_VALIDATE_BOOLEAN)) {
+            $this->commentsOnly = true;
+        }
+
+        if ($this->favoritesOnly) {
+            $this->commentsOnly = false;
+            $this->personIds = [];
+        } elseif ($this->commentsOnly) {
+            $this->personIds = [];
+        }
+
+        $this->navigateFavorites = false;
+        $this->navigateCommented = false;
+        $this->navigatePeople = false;
 
         $ids = $this->currentIds;
 
@@ -139,6 +163,7 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
         return GalleryPhotoQuery::fromArray([
             'rating' => $this->ratingFilter,
             'favorites' => $this->favoritesOnly,
+            'comments' => $this->commentsOnly,
             'people' => $this->personIds,
             'sort' => $this->sortField,
             'direction' => $this->sortDirection,
@@ -155,15 +180,11 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
     #[Computed]
     public function currentIds(): \Illuminate\Support\Collection
     {
-        $tab = match (true) {
-            filter_var($this->navigateFavorites, FILTER_VALIDATE_BOOLEAN) => 'favorited',
-            filter_var($this->navigateCommented, FILTER_VALIDATE_BOOLEAN) => 'commented',
-            filter_var($this->navigateArchived, FILTER_VALIDATE_BOOLEAN) => 'archived',
-            filter_var($this->navigatePeople, FILTER_VALIDATE_BOOLEAN) && $this->canUsePeopleFeature => 'people',
-            default => 'all',
-        };
+        if (filter_var($this->navigateArchived, FILTER_VALIDATE_BOOLEAN)) {
+            return $this->photo->gallery->archivedPhotoIds();
+        }
 
-        return $this->photoQuery->idsFor($this->photo->gallery, $tab);
+        return $this->photoQuery->idsFor($this->photo->gallery, 'all');
     }
 
     /**
@@ -339,15 +360,9 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
      */
     protected function galleryUrlWithoutPhoto(): string
     {
-        $query = $this->photoQuery->toQuery();
-
-        if (filter_var($this->navigatePeople, FILTER_VALIDATE_BOOLEAN) && $this->canUsePeopleFeature) {
-            $query['activeTab'] = 'people';
-        }
-
         return route('galleries.show', [
             'gallery' => $this->photo->gallery_id,
-        ] + $query);
+        ] + $this->photoQuery->toQuery());
     }
 
     public function delete()
@@ -377,12 +392,11 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
      */
     protected function viewerUrl(Photo $photo): string
     {
-        $query = array_filter([
-            'navigateFavorites' => filter_var($this->navigateFavorites, FILTER_VALIDATE_BOOLEAN) ? true : null,
-            'navigateCommented' => filter_var($this->navigateCommented, FILTER_VALIDATE_BOOLEAN) ? true : null,
-            'navigateArchived' => filter_var($this->navigateArchived, FILTER_VALIDATE_BOOLEAN) ? true : null,
-            'navigatePeople' => filter_var($this->navigatePeople, FILTER_VALIDATE_BOOLEAN) && $this->canUsePeopleFeature ? true : null,
-        ]) + $this->photoQuery->toQuery();
+        $query = $this->photoQuery->toQuery();
+
+        if (filter_var($this->navigateArchived, FILTER_VALIDATE_BOOLEAN)) {
+            $query['navigateArchived'] = true;
+        }
 
         return route('galleries.photos.show', [
             'gallery' => $photo->gallery_id,
@@ -499,38 +513,13 @@ new #[Layout('layouts.app', ['fullScreen' => true])] class extends Component
     #[Computed]
     public function galleryUrl()
     {
-        // `#[Url]` properties arrive as strings ("true"/"1"), so `match (true)`
-        // (strict comparison) needs real booleans.
-        $favorites = filter_var($this->navigateFavorites, FILTER_VALIDATE_BOOLEAN);
-        $commented = filter_var($this->navigateCommented, FILTER_VALIDATE_BOOLEAN);
         $archived = filter_var($this->navigateArchived, FILTER_VALIDATE_BOOLEAN);
-        $people = filter_var($this->navigatePeople, FILTER_VALIDATE_BOOLEAN) && $this->canUsePeopleFeature;
-
-        $tab = match (true) {
-            $people => 'people',
-            $commented => 'commented',
-            $archived => 'archived',
-            default => null,
-        };
-
-        // The old Favorites tab is now the favourites filter on All photos, so
-        // an old `navigateFavorites` viewer URL returns to that filtered grid
-        // and to the regular photo anchor.
         $query = array_filter([
-            'activeTab' => $tab,
-            'favorites' => $favorites ? 1 : null,
-            'photo' => $this->photo->id,
-        ]) + $this->photoQuery->toQuery();
-
-        $anchor = match (true) {
-            $people => 'people-',
-            $commented => 'commented-',
-            $archived => 'archived-',
-            default => 'photo-',
-        };
+            'activeTab' => $archived ? 'archived' : null,
+        ]) + $this->photoQuery->toQuery() + ['photo' => $this->photo->id];
 
         return route('galleries.show', ['gallery' => $this->photo->gallery] + $query)
-            .'#'.$anchor.$this->photo->id;
+            .'#'.($archived ? 'archived-' : 'photo-').$this->photo->id;
     }
 }; ?>
 

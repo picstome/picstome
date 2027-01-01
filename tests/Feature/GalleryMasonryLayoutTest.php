@@ -14,15 +14,23 @@ beforeEach(function () {
     $this->team = $this->user->currentTeam;
 });
 
-it('renders the owner gallery as a masonry wall', function () {
+it('renders the owner gallery as a masonry wall with full-width mobile tiles', function () {
     $gallery = Gallery::factory()->for($this->team)->create();
-    Photo::factory()->for($gallery)->create(['status' => 'processed']);
+    $photo = Photo::factory()->for($gallery)->create(['status' => 'processed']);
 
     Livewire::actingAs($this->user)
         ->test('pages::galleries.show', ['gallery' => $gallery])
         ->assertSeeHtml('data-photo-masonry')
-        ->assertSeeHtml('columns-2 sm:columns-3 xl:columns-4')
+        ->assertSeeHtml('columns-1 sm:columns-3 xl:columns-4')
+        ->assertSeeHtml('data-masonry-columns="1,3,4"')
         ->assertSeeHtml('break-inside-avoid');
+
+    $html = Blade::render('<x-photo-tile :photo="$photo" :gallery="$gallery" />', [
+        'photo' => $photo,
+        'gallery' => $gallery,
+    ]);
+
+    expect($html)->toContain('sizes="(max-width: 640px) 100vw, (max-width: 1280px) 33vw, 25vw"');
 });
 
 it('renders the public shared gallery as a full-width masonry wall', function () {
@@ -49,6 +57,42 @@ it('passes the tab argument to the auto-load-more action', function () {
 
     expect(html_entity_decode($html))->toContain('$wire.loadMore(\'people\')');
 });
+
+it('uses full-width tiles on the owner gallery on mobile', function () {
+    $gallery = Gallery::factory()->for($this->team)->create();
+    Photo::factory()->count(2)->for($gallery)->create(['status' => 'processed']);
+
+    $this->actingAs($this->user);
+
+    $page = visit('/galleries/'.$gallery->id);
+
+    foreach ([320, 375] as $width) {
+        $page->resize($width, 900);
+        $page->wait(0.1);
+
+        expect($page->script('document.documentElement.scrollWidth <= document.documentElement.clientWidth'))
+            ->toBeTrue();
+    }
+
+    expect($page->script(<<<'JS'
+        (() => {
+            const wall = document.querySelector('[data-photo-masonry]');
+
+            if (! wall) {
+                return false;
+            }
+
+            const tile = wall.querySelector(':scope > [data-photo-card]');
+
+            if (! tile) {
+                return false;
+            }
+
+            return Math.abs(tile.getBoundingClientRect().width - wall.getBoundingClientRect().width) < 2
+                && getComputedStyle(wall).columnCount === '1';
+        })()
+    JS))->toBeTrue();
+})->group('browser');
 
 it('reserves a stable scrollbar gutter for the masonry wall', function () {
     $gallery = Gallery::factory()->for($this->team)->create();

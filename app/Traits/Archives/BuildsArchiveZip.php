@@ -57,11 +57,12 @@ trait BuildsArchiveZip
             'pdfs_count' => 0,
         ]);
 
-        $query = $this->photosQuery($gallery, $archive->variant);
+        $selection = $this->selectionForArchive($archive);
+        $query = $this->photosQuery($gallery, $selection);
         $archive->update(['photos_total' => $query->count()]);
 
         $maxSize = (int) config('picstome.gallery_archives.max_size_bytes', 0);
-        $estimate = $this->estimate($gallery, $archive->variant);
+        $estimate = $this->estimate($gallery, $selection);
 
         if ($maxSize > 0 && $estimate['bytes'] > $maxSize) {
             $this->markFailed($archive, 'The gallery is larger than the configured archive limit.');
@@ -79,7 +80,7 @@ trait BuildsArchiveZip
 
         $freeSpace = @disk_free_space($tempDirectory);
         $concurrency = $this->downloadConcurrency();
-        $downloadBuffer = $this->downloadBufferBytes($gallery, $archive->variant, $concurrency);
+        $downloadBuffer = $this->downloadBufferBytes($gallery, $selection, $concurrency);
         $requiredSpace = (int) ceil($estimate['bytes'] * 1.05) + $downloadBuffer;
 
         if ($freeSpace !== false && $requiredSpace > 0 && $requiredSpace > $freeSpace * 0.9) {
@@ -321,7 +322,7 @@ trait BuildsArchiveZip
      */
     protected function addEntriesSequentially(ZipStream $zip, GalleryArchive $archive, array &$usedNames, array &$counts): bool
     {
-        $photos = $this->photosQuery($archive->gallery, $archive->variant)->orderBy('id')->cursor();
+        $photos = $this->photosQuery($archive->gallery, $this->selectionForArchive($archive))->orderBy('id')->cursor();
         $index = 0;
         $updatedAt = microtime(true);
 
@@ -624,7 +625,7 @@ trait BuildsArchiveZip
     {
         $entries = [];
 
-        foreach ($this->photosQuery($archive->gallery, $archive->variant)->orderBy('id')->cursor() as $photo) {
+        foreach ($this->photosQuery($archive->gallery, $this->selectionForArchive($archive))->orderBy('id')->cursor() as $photo) {
             if ($photo->isVideo()) {
                 $type = 'video';
                 $name = $photo->name;

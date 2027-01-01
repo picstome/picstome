@@ -32,7 +32,7 @@ beforeEach(function () {
     $this->team = $this->user->currentTeam;
 });
 
-it('adds a search box to the photoshoot select of the gallery edit modal', function () {
+it('adds a search box to the photoshoot select of the gallery edit form', function () {
     $gallery = Gallery::factory()->for($this->team)->create();
 
     Photoshoot::factory()->for($this->team)->create(['name' => 'Boda de Ana y Luis']);
@@ -40,6 +40,7 @@ it('adds a search box to the photoshoot select of the gallery edit modal', funct
 
     $html = Livewire::actingAs($this->user)
         ->test('pages::galleries.show', ['gallery' => $gallery])
+        ->call('openManage', 'gallery')
         ->html();
 
     $labels = collect(styledSelectOptions($html))->pluck('label');
@@ -55,6 +56,7 @@ it('keeps the native select when a team has only a couple of photoshoots', funct
 
     $html = Livewire::actingAs($this->user)
         ->test('pages::galleries.show', ['gallery' => $gallery])
+        ->call('openManage', 'gallery')
         ->html();
 
     expect($html)->not->toContain('dusk="tallstackui_select_search_input"')

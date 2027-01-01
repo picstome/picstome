@@ -6,10 +6,18 @@ photographer's browser runs the models in a Web Worker.
 
 ## Loading and isolation
 
-- People is a dedicated **tab** (`activeTab=people`) in owner and shared
-  galleries. Its markup (scan button, face strip, filtered photo grid) is only
-  rendered while that tab is active; the Photos tab has no face strip or scan
-  button. Clients only see the tab when the gallery has people.
+- People is a **filter on the single Photos grid** in owner and shared
+  galleries. Clicking the People button opens the People panel above the same
+  grid; selecting people filters that grid. Favorites, Comments and People act
+  as mutually exclusive shortcuts (opening one clears the previous shortcut);
+  in the owner panel the star rating filter still combines with the active
+  shortcut. The panel markup is only rendered while the People filter is open;
+  clients only see the button when the gallery has people.
+- The People panel includes a name search and renders 12 people per batch with
+  a "Load more people" button instead of a long horizontal strip. Client-side
+  search/limit avoids extra database queries; photo counts still come from the
+  cached gallery people summary. The shared group edge case (person count can
+  change) is refreshed on the next Livewire render.
 - `resources/js/faces.js` is a Vite entry but is **not** included in the app
   layout. It is imported on demand by `window.loadPicstomeFaces()` (or
   `window.retryPicstomeFaces()`), defined only on the owner gallery page.
@@ -83,12 +91,21 @@ Clustering has two modes (`CLUSTER_SETTINGS` in
   face per person.
 
 The People tab lists groups ordered by photo count (most frequent first).
-Owners can rename a person, remove wrong faces, or merge one person into
-another (searchable target list with cover thumbnails, photo counts and a
-confirmation).
+Owners can rename a person, remove wrong faces, merge one person into another
+(searchable target list with cover thumbnails, photo counts and a
+confirmation), or link the person to an existing client of the gallery's team
+(`gallery_people.customer_id`, nullable FK with `nullOnDelete`). When a client
+is linked, `GalleryPerson::displayName()` uses the client's current name and
+keeps the custom `name` as a fallback if the client is deleted or unlinked.
+Client linking is only available in the owner person editor (never in the
+shared rename modal) and every save re-checks gallery update authorization plus
+the team scope of the selected client. Shared visitors cannot see the edit
+control for linked people or rename them through the server action. Showing a
+client's photos in the client detail page is intentionally not implemented
+yet; `Customer::people()` is ready for that future query.
 
 Sharing has a per-gallery switch `share_clients_can_rename_people` (default
-off, configured in **Share settings**). When enabled, visitors on the shared
+off, configured in **Manage → Share**). When enabled, visitors on the shared
 gallery can rename people from the People tab through a name-only modal; the
 server enforces the switch (re-reading fresh sharing state), requires a
 non-empty name up to 100 characters and rate-limits changes to 10 per minute
@@ -142,7 +159,7 @@ Uploads and face analysis are mutually exclusive while either has unfinished
 work:
 
 - `uploads.faceScanBusy` / `faceScanGalleryId` (mirrored by an Alpine effect
-  in `faces.js`) disable "Add media", the file input, the drag/drop overlay and
+  in `faces.js`) disable "Add files", the file input, the drag/drop overlay and
   the "Detect people" controls, and `PicstomeUploads.enqueue()` refuses files.
 - `PicstomeFaces.start()` / `retryFailedFor()` refuse to run while
   `uploads.hasPendingUploads` is true and show a notice in the dock.
@@ -151,22 +168,24 @@ work:
 
 ## People UI
 
-- Owner gallery: the **People** tab renders `x-gallery-people` with the
-  conditional scan button, retry-failed action and multi-select face strip,
-  followed by the People photo grid. The tab is always present for owners; the
-  scan button only appears while `facesNeedWork` is true.
-- Shared gallery: the **People** tab appears only when the gallery has people,
-  renders the strip without management controls, and shows the filtered photo
-  grid. Clients can share/bookmark `?activeTab=people&people[]=…` URLs.
+- Owner gallery: the **People** filter renders `x-gallery-people` above the
+  unified photo grid, with the conditional scan button, retry-failed action,
+  search and multi-select face grid. The filter is always available to owners;
+  the scan button only appears while `facesNeedWork` is true.
+- Shared gallery: the **People** filter appears only when the gallery has
+  people, renders the selector without management controls, and filters the
+  same photo grid. Old `?activeTab=people&people[]=…` bookmarks are normalised
+  to the unified Photos view; canonical URLs keep `people[]=…`.
 - Multi-select: clicking faces toggles them in `personIds` (`?people[]=ID`).
   Multiple selected people are **ANDed**: only photos containing every
   selected person are shown. Names of selected people appear in the tab header,
   and the "Everyone / All photos" card clears the selection.
-- Viewers track `navigatePeople` plus `people[]`, keep previous/next inside the
-  People tab list, and return to `?activeTab=people&people[]=…#people-{id}`.
+- Viewers carry the active filter query (`favorites`, `comments`, `people[]`
+  and owner rating/sort), keep previous/next inside the filtered list, and
+  return to the Photos grid with the matching filter and `#photo-{id}` anchor.
 - `GalleryPhotoQuery` owns the `people` filter (ANDed `whereHas` clauses), its
-  cache key and combination with rating/favorites; `GalleryPeopleService` owns
-  all membership mutations and refreshes covers/positions/cache invalidation.
+  cache key and combination with rating; `GalleryPeopleService` owns all
+  membership mutations and refreshes covers/positions/cache invalidation.
 - `Person` labels are gallery-scoped: unnamed groups display as "Person N"
   using `position`; names are never shared across galleries.
 

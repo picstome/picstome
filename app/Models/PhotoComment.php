@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\GalleryArchiveService;
 use Database\Factories\PhotoCommentFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -27,17 +28,25 @@ class PhotoComment extends Model
 
     protected static function booted()
     {
-        static::created(function ($comment) {
-            $comment->load('photo');
-            Cache::forget("gallery:{$comment->photo->gallery_id}:commented:ids");
-            Cache::forget("gallery:{$comment->photo->gallery_id}:comments_count");
-        });
+        $invalidateSelectionArchive = function (PhotoComment $comment): void {
+            $comment->loadMissing('photo.gallery');
 
-        static::deleted(function ($comment) {
-            $comment->load('photo');
+            if (! $comment->photo) {
+                return;
+            }
+
             Cache::forget("gallery:{$comment->photo->gallery_id}:commented:ids");
             Cache::forget("gallery:{$comment->photo->gallery_id}:comments_count");
-        });
+            Photo::invalidateGalleryQueryCache((int) $comment->photo->gallery_id);
+
+            if ($comment->photo->gallery) {
+                app(GalleryArchiveService::class)
+                    ->invalidate($comment->photo->gallery, ['selection']);
+            }
+        };
+
+        static::created($invalidateSelectionArchive);
+        static::deleted($invalidateSelectionArchive);
     }
 
     /**
